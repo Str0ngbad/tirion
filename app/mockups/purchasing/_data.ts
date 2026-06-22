@@ -4,7 +4,7 @@
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 export type PurchaseSubStatus =
-  | "Stock Checked — No Material"
+  | "Stock Checked"
   | "RFQ Pending"
   | "Quote Received"
   | "Order Placed"
@@ -88,7 +88,7 @@ export const PURCHASING_ROWS: PrProductionRow[] = [
     demandQty: 2,
     plannedQty: 2,
     purchaseState: "Incomplete",
-    subStatus: "Stock Checked — No Material",
+    subStatus: "Stock Checked",
     supplyOrderRef: null,
     eta: null,
     routing: ["Machine"],
@@ -258,7 +258,7 @@ export const PURCHASING_ROWS: PrProductionRow[] = [
     demandQty: 2,
     plannedQty: 3,
     purchaseState: "Incomplete",
-    subStatus: "Stock Checked — No Material",
+    subStatus: "Stock Checked",
     supplyOrderRef: null,
     eta: null,
     routing: ["Machine"],
