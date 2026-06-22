@@ -65,7 +65,6 @@ type SessionState = {
   lockedWoIds: Set<number>;
   plannedQty: Record<number, number | null>;
   openRowChips: Record<number, number[]>;
-  showHiddenSingletons: boolean;
 };
 
 // ─── Data parsing helpers ───────────────────────────────────────────────────────
@@ -164,7 +163,6 @@ function buildInitialState(
     lockedWoIds,
     plannedQty,
     openRowChips: {},
-    showHiddenSingletons: false,
   };
 }
 
@@ -1075,7 +1073,6 @@ export default function BatchingPage() {
     lockedWoIds: new Set(),
     plannedQty: {},
     openRowChips: {},
-    showHiddenSingletons: false,
   });
 
   // Initialize / reinitialize session state from fresh API data
@@ -1230,11 +1227,11 @@ export default function BatchingPage() {
   const allVisibleWoIds = useMemo(() => {
     const ids: number[] = [];
     for (const g of filteredNonSingletonGroups) ids.push(...g.candidates.map((c) => c.workOrderId));
-    if (state.showHiddenSingletons || viewMode !== "Batching") {
+    if (viewMode !== "Batching") {
       for (const g of filteredSingletonGroups) ids.push(...g.candidates.map((c) => c.workOrderId));
     }
     return ids;
-  }, [filteredNonSingletonGroups, filteredSingletonGroups, state.showHiddenSingletons, viewMode]);
+  }, [filteredNonSingletonGroups, filteredSingletonGroups, viewMode]);
 
   // Confirmable count
   const confirmableCount = useMemo(() => {
@@ -1290,11 +1287,11 @@ export default function BatchingPage() {
   const candidatePartIds = useMemo(() => {
     const ids = new Set<number>();
     for (const g of filteredNonSingletonGroups) ids.add(g.partId);
-    if (state.showHiddenSingletons || viewMode !== "Batching") {
+    if (viewMode !== "Batching") {
       for (const g of filteredSingletonGroups) ids.add(g.partId);
     }
     return ids;
-  }, [filteredNonSingletonGroups, filteredSingletonGroups, state.showHiddenSingletons, viewMode]);
+  }, [filteredNonSingletonGroups, filteredSingletonGroups, viewMode]);
 
   const orphanOpenRows = useMemo(() => {
     return filteredOpenRows.filter((r) => !candidatePartIds.has(r.partId));
@@ -1474,7 +1471,7 @@ export default function BatchingPage() {
   // ─── Empty state ──────────────────────────────────────────────────────────────
 
   const hasAnyVisible = filteredNonSingletonGroups.some((g) => g.candidates.length > 0) ||
-    ((state.showHiddenSingletons || viewMode !== "Batching") && filteredSingletonGroups.length > 0) ||
+    (viewMode !== "Batching" && filteredSingletonGroups.length > 0) ||
     filteredOpenRows.length > 0;
 
   const hasAnyLockedNonSingleton = nonSingletonPartIds.some((pid) =>
@@ -1565,13 +1562,13 @@ export default function BatchingPage() {
                 <button
                   onClick={() => setRoutingFilterOpen((o) => !o)}
                   className={[
-                    "flex items-center gap-1.5 rounded border px-2.5 py-1 text-xs transition-colors",
+                    "flex items-center gap-1.5 rounded border px-2.5 py-1 text-xs font-medium transition-colors",
                     Object.keys(routingFilter).length > 0
                       ? "border-sky-500/50 bg-sky-500/10 text-foreground"
-                      : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground",
+                      : "border-border bg-background text-foreground hover:bg-muted",
                   ].join(" ")}
                 >
-                  Routing
+                  Routing Filters
                   {Object.keys(routingFilter).length > 0 && (
                     <span className="flex gap-0.5 font-medium">
                       {Object.values(routingFilter).filter((v) => v === "include").length > 0 && (
@@ -1652,20 +1649,6 @@ export default function BatchingPage() {
               </div>
             )}
 
-            {/* Show Unbatchable Parts toggle */}
-            <button
-              role="switch"
-              aria-checked={state.showHiddenSingletons}
-              aria-label="Show Unbatchable Parts"
-              onClick={() => setState((prev) => ({ ...prev, showHiddenSingletons: !prev.showHiddenSingletons }))}
-              className="flex items-center gap-1.5 text-xs cursor-pointer select-none focus:outline-none"
-            >
-              <span className={["relative inline-flex h-4 w-8 items-center rounded-full transition-colors shrink-0", state.showHiddenSingletons ? "bg-primary" : "bg-muted"].join(" ")}>
-                <span className={["inline-block h-3 w-3 transform rounded-full bg-white shadow transition-transform", state.showHiddenSingletons ? "translate-x-4" : "translate-x-0.5"].join(" ")} />
-              </span>
-              Show Unbatchable Parts
-            </button>
-
             <div className="flex-1" />
 
             {/* Auto-Batch dropdown */}
@@ -1730,19 +1713,16 @@ export default function BatchingPage() {
 
           {/* ── Count bar ── */}
           <div className="px-4 py-1.5 border-b border-border text-xs text-muted-foreground shrink-0">
-            {totalVisibleCandidates > 0 || ((state.showHiddenSingletons || viewMode !== "Batching") && visibleSingletonCount > 0) || filteredOpenRows.length > 0 ? (
+            {totalVisibleCandidates > 0 || (viewMode !== "Batching" && visibleSingletonCount > 0) || filteredOpenRows.length > 0 ? (
               <>
                 {totalVisibleCandidates > 0 && (
                   <><span className="text-foreground font-medium">{totalVisibleCandidates} candidates</span>{" "}</>
                 )}
-                {viewMode === "Batching" && !state.showHiddenSingletons && hiddenSingletonCount > 0 && (
-                  <span>{totalVisibleCandidates > 0 ? " · " : ""}<span className="text-muted-foreground">{hiddenSingletonCount} unbatchable part{hiddenSingletonCount !== 1 ? "s" : ""}</span></span>
-                )}
-                {(state.showHiddenSingletons || viewMode !== "Batching") && visibleSingletonCount > 0 && (
+                {viewMode !== "Batching" && visibleSingletonCount > 0 && (
                   <span>{totalVisibleCandidates > 0 ? " · " : ""}<span className="text-muted-foreground">{visibleSingletonCount} unbatchable part{visibleSingletonCount !== 1 ? "s" : ""}</span></span>
                 )}
                 {filteredOpenRows.length > 0 && (
-                  <span>{totalVisibleCandidates > 0 || visibleSingletonCount > 0 ? " · " : ""}<span className="text-muted-foreground">{filteredOpenRows.length} open production row{filteredOpenRows.length !== 1 ? "s" : ""}</span></span>
+                  <span>{totalVisibleCandidates > 0 || (viewMode !== "Batching" && visibleSingletonCount > 0) ? " · " : ""}<span className="text-muted-foreground">{filteredOpenRows.length} open production row{filteredOpenRows.length !== 1 ? "s" : ""}</span></span>
                 )}
               </>
             ) : (
@@ -1866,7 +1846,7 @@ export default function BatchingPage() {
                   ))}
 
                   {/* Unbatchable Parts (singletons) */}
-                  {(state.showHiddenSingletons || viewMode !== "Batching") && filteredSingletonGroups.length > 0 && (
+                  {viewMode !== "Batching" && filteredSingletonGroups.length > 0 && (
                     <>
                       <tr>
                         <td colSpan={10} className="px-4 py-2 text-xs font-semibold text-muted-foreground border-t-4 border-border bg-muted/20 uppercase tracking-wide">
