@@ -18,6 +18,8 @@ import { Lock, Unlock, Activity, ChevronDown } from "lucide-react";
 import { useBatchingViewData, useConfirmDraft, type BatchingViewDataWire } from "@/lib/api/batching";
 import ProjectChip, { ProjectChipOverlay, PROJECT_COLOR_MAP, type ProjectColor } from "@/components/batching/project-chip";
 import { RoutingPills } from "@/components/batching/routing-pills";
+import ProcessTypeChip from "@/components/process-type-chip";
+import { type ProcessTypeKey } from "@/lib/process-types";
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 
@@ -1626,7 +1628,7 @@ export default function BatchingPage() {
                                   </span>
                                 </button>
                               </div>
-                              <span className="text-xs text-foreground">{name}</span>
+                              <ProcessTypeChip processType={name as ProcessTypeKey} compact={false} />
                             </div>
                           );
                         })}
