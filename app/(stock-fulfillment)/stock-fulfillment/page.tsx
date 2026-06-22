@@ -340,7 +340,7 @@ export default function StockFulfillmentPage() {
       {
         onSuccess: (result) => {
           toast.success(
-            `Released ${result.woCount} WO${result.woCount !== 1 ? "s" : ""} to Open.`
+            `Released ${result.woCount} WO${result.woCount !== 1 ? "s" : ""} from Stock Fulfillment review — pending Batching.`
           );
           setReleaseAllConfirm(null);
         },
