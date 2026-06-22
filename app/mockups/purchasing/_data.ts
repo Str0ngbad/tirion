@@ -1,6 +1,5 @@
 // Purchasing Lens mockup — synthetic data
-// Phase 1: grid, grouping, toolbar, sub-status. No side panel. No Supply Order modal.
-// All data inline — no API calls, no database.
+// Phase 1 iter 2: new procurement types, plannedQty, routing, Vendor-primary grouping.
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -11,50 +10,43 @@ export type PurchaseSubStatus =
   | "Order Placed"
   | "Delayed";
 
-export type PurchaseState = "Incomplete" | "Blocked";
+export type PurchaseState = "Incomplete" | "Blocked" | "Complete";
 
-export type ProcurementType = "Make" | "Buy" | "MakeBuy";
+export type ProcurementType = "Purchased" | "Stock Cut" | "Pre-Cut" | "Sheet Metal";
 
 export type RowIndicator = "red" | "yellow" | "white";
 
 export type PrProductionRow = {
   rowId: string; // "B-042" or "WO-10030.03"
   rowType: "Batch" | "WO";
-  // Batch rows: list of project numbers. WO rows: single project number.
   projects: string[];
   partId: number;
   partNumber: string;
   partName: string;
   materialSpecName: string;
   stockSize: string;
-  procurementType: ProcurementType;
+  procurementType: ProcurementType | null;
   vendorName: string | null;
-  // WO-level vendor override (null = fall through to Part default)
   vendorOverride: string | null;
   priority: number;
   dueDate: string; // ISO date string
   demandQty: number;
+  plannedQty: number;
   purchaseState: PurchaseState;
   subStatus: PurchaseSubStatus | null;
   supplyOrderRef: string | null;
   eta: string | null; // ISO date string
+  routing: string[]; // operation names present in the routing template
   indicators: RowIndicator[];
 };
 
 // ─── Mock Data ────────────────────────────────────────────────────────────────
-// Parts sourced from real part master CSV data.
-// Material Spec + Vendor groupings:
-//   Group A: 1018 Flat | Ryerson (4 rows)
-//   Group B: 6061 Flat | National Aluminum (3 rows)
-//   Group C: 12L14 | Ryerson (1 row — lone in its group)
-//   Group D: 6061 Round | National Aluminum (2 rows)
-//
-// Cumulative Qty:
-//   partId 201 (Slotted Clamp Bar): B-042 (qty 4) + WO-10121.05 (qty 3) = 7
-//   All other parts appear once — cumul = demand.
+// Vendor → Material grouping (for default grouped view):
+//   Ryerson:           1018 Flat (4 rows), 12L14 (1 row)
+//   National Aluminum: 6061 Flat (3 rows), 6061 Round (2 rows)
 
 export const PURCHASING_ROWS: PrProductionRow[] = [
-  // ── Group A: 1018 Flat | Ryerson ─────────────────────────────────────────
+  // ── Ryerson → 1018 Flat ──────────────────────────────────────────────────
 
   {
     rowId: "B-042",
@@ -65,16 +57,18 @@ export const PURCHASING_ROWS: PrProductionRow[] = [
     partName: "Slotted Clamp Bar",
     materialSpecName: "1018 Flat",
     stockSize: "1.25\" x 1.25\"",
-    procurementType: "Buy",
+    procurementType: "Purchased",
     vendorName: "Ryerson",
     vendorOverride: null,
     priority: 2,
     dueDate: "2026-07-25",
     demandQty: 4,
+    plannedQty: 5,
     purchaseState: "Incomplete",
     subStatus: null,
     supplyOrderRef: null,
     eta: null,
+    routing: ["Machine", "Assemble"],
     indicators: [],
   },
   {
@@ -86,16 +80,18 @@ export const PURCHASING_ROWS: PrProductionRow[] = [
     partName: "Long Clamp Arm",
     materialSpecName: "1018 Flat",
     stockSize: "1.25\" x 1.25\"",
-    procurementType: "Buy",
+    procurementType: "Purchased",
     vendorName: "Ryerson",
     vendorOverride: null,
     priority: 3,
     dueDate: "2026-08-10",
     demandQty: 2,
+    plannedQty: 2,
     purchaseState: "Incomplete",
     subStatus: "Stock Checked — No Material",
     supplyOrderRef: null,
     eta: null,
+    routing: ["Machine"],
     indicators: ["yellow"],
   },
   {
@@ -107,16 +103,18 @@ export const PURCHASING_ROWS: PrProductionRow[] = [
     partName: "Slotted Clamp Bar",
     materialSpecName: "1018 Flat",
     stockSize: "1.25\" x 1.25\"",
-    procurementType: "Buy",
+    procurementType: "Stock Cut",
     vendorName: "Ryerson",
     vendorOverride: null,
     priority: 1,
     dueDate: "2026-07-15",
     demandQty: 3,
+    plannedQty: 4,
     purchaseState: "Incomplete",
     subStatus: "RFQ Pending",
     supplyOrderRef: null,
     eta: null,
+    routing: ["Machine"],
     indicators: [],
   },
   {
@@ -128,20 +126,48 @@ export const PURCHASING_ROWS: PrProductionRow[] = [
     partName: "Rotary Tail Pedestal Key",
     materialSpecName: "1018 Flat",
     stockSize: ".5\" x .625\"",
-    procurementType: "Buy",
+    procurementType: "Pre-Cut",
     vendorName: "Ryerson",
     vendorOverride: null,
     priority: 4,
     dueDate: "2026-09-05",
     demandQty: 1,
+    plannedQty: 1,
     purchaseState: "Blocked",
     subStatus: null,
     supplyOrderRef: null,
     eta: null,
+    routing: [],
     indicators: ["red"],
   },
 
-  // ── Group B: 6061 Flat | National Aluminum ────────────────────────────────
+  // ── Ryerson → 12L14 ──────────────────────────────────────────────────────
+
+  {
+    rowId: "WO-10489.03",
+    rowType: "WO",
+    projects: ["10489"],
+    partId: 401,
+    partNumber: "12-03-0-01",
+    partName: "Utility Bar",
+    materialSpecName: "12L14",
+    stockSize: "2\"D",
+    procurementType: null,
+    vendorName: "Ryerson",
+    vendorOverride: null,
+    priority: 5,
+    dueDate: "2026-10-15",
+    demandQty: 1,
+    plannedQty: 1,
+    purchaseState: "Incomplete",
+    subStatus: null,
+    supplyOrderRef: null,
+    eta: null,
+    routing: [],
+    indicators: ["white"],
+  },
+
+  // ── National Aluminum → 6061 Flat ─────────────────────────────────────────
 
   {
     rowId: "B-051",
@@ -152,16 +178,18 @@ export const PURCHASING_ROWS: PrProductionRow[] = [
     partName: "Tailstock Lower",
     materialSpecName: "6061 Flat",
     stockSize: "2\" x 10\"",
-    procurementType: "Make",
+    procurementType: "Purchased",
     vendorName: "National Aluminum",
     vendorOverride: null,
     priority: 2,
     dueDate: "2026-08-20",
     demandQty: 6,
+    plannedQty: 6,
     purchaseState: "Incomplete",
     subStatus: "Quote Received",
     supplyOrderRef: null,
     eta: null,
+    routing: ["Machine", "Weld", "Assemble"],
     indicators: [],
   },
   {
@@ -173,16 +201,18 @@ export const PURCHASING_ROWS: PrProductionRow[] = [
     partName: "Tailstock Upper",
     materialSpecName: "6061 Flat",
     stockSize: "2.25\" x 6.125\"",
-    procurementType: "Make",
+    procurementType: "Purchased",
     vendorName: "National Aluminum",
     vendorOverride: null,
     priority: 3,
     dueDate: "2026-09-01",
     demandQty: 2,
-    purchaseState: "Incomplete",
+    plannedQty: 2,
+    purchaseState: "Complete",
     subStatus: "Order Placed",
     supplyOrderRef: "SO-1042",
     eta: "2026-08-15",
+    routing: ["Machine"],
     indicators: [],
   },
   {
@@ -194,45 +224,22 @@ export const PURCHASING_ROWS: PrProductionRow[] = [
     partName: "Vise Plate",
     materialSpecName: "6061 Flat",
     stockSize: "1\" x 10\"",
-    procurementType: "Make",
-    // WO-level override to a different vendor for this specific procurement
+    procurementType: "Sheet Metal",
     vendorName: "National Aluminum",
     vendorOverride: "Midwest Metals",
     priority: 1,
     dueDate: "2026-07-30",
     demandQty: 3,
+    plannedQty: 4,
     purchaseState: "Incomplete",
     subStatus: "Delayed",
     supplyOrderRef: null,
     eta: null,
+    routing: ["Machine", "Weld"],
     indicators: [],
   },
 
-  // ── Group C: 12L14 | Ryerson (lone row) ──────────────────────────────────
-
-  {
-    rowId: "WO-10489.03",
-    rowType: "WO",
-    projects: ["10489"],
-    partId: 401,
-    partNumber: "12-03-0-01",
-    partName: "Utility Bar",
-    materialSpecName: "12L14",
-    stockSize: "2\"D",
-    procurementType: "Buy",
-    vendorName: "Ryerson",
-    vendorOverride: null,
-    priority: 5,
-    dueDate: "2026-10-15",
-    demandQty: 1,
-    purchaseState: "Incomplete",
-    subStatus: null,
-    supplyOrderRef: null,
-    eta: null,
-    indicators: ["white"],
-  },
-
-  // ── Group D: 6061 Round | National Aluminum ───────────────────────────────
+  // ── National Aluminum → 6061 Round ───────────────────────────────────────
 
   {
     rowId: "WO-10121.06",
@@ -243,16 +250,18 @@ export const PURCHASING_ROWS: PrProductionRow[] = [
     partName: "Eccentric Sleeve",
     materialSpecName: "6061 Round",
     stockSize: "5\"D",
-    procurementType: "Buy",
+    procurementType: "Purchased",
     vendorName: "National Aluminum",
     vendorOverride: null,
     priority: 2,
     dueDate: "2026-08-01",
     demandQty: 2,
+    plannedQty: 3,
     purchaseState: "Incomplete",
     subStatus: "Stock Checked — No Material",
     supplyOrderRef: null,
     eta: null,
+    routing: ["Machine"],
     indicators: [],
   },
   {
@@ -264,114 +273,60 @@ export const PURCHASING_ROWS: PrProductionRow[] = [
     partName: "Clamp Sleeve Housing",
     materialSpecName: "6061 Round",
     stockSize: "5\"D",
-    procurementType: "MakeBuy",
+    procurementType: "Stock Cut",
     vendorName: "National Aluminum",
     vendorOverride: null,
     priority: 1,
     dueDate: "2026-07-20",
     demandQty: 4,
+    plannedQty: 4,
     purchaseState: "Incomplete",
     subStatus: null,
     supplyOrderRef: null,
     eta: null,
+    routing: ["Machine", "Assemble"],
     indicators: [],
   },
 ];
 
-// ─── Derived: cumulative qty per partId ──────────────────────────────────────
+// ─── Grouping: Vendor primary, Material sub ───────────────────────────────────
 
-export function computeCumulativeQty(rows: PrProductionRow[]): Map<number, number> {
-  const map = new Map<number, number>();
-  for (const row of rows) {
-    map.set(row.partId, (map.get(row.partId) ?? 0) + row.demandQty);
-  }
-  return map;
-}
-
-// ─── Grouping ─────────────────────────────────────────────────────────────────
-
-export type PrSubGroup = {
-  vendorName: string;
+export type PrMaterialSubGroup = {
+  materialSpecName: string;
   rows: PrProductionRow[];
 };
 
-export type PrMaterialGroup = {
-  materialSpecName: string;
-  subGroups: PrSubGroup[];
+export type PrVendorGroup = {
+  vendorName: string;
+  subGroups: PrMaterialSubGroup[];
 };
 
-export function groupRows(rows: PrProductionRow[]): PrMaterialGroup[] {
-  // 1. Group by materialSpecName
-  const byMaterial = new Map<string, Map<string, PrProductionRow[]>>();
+export function groupByVendor(rows: PrProductionRow[]): PrVendorGroup[] {
+  const byVendor = new Map<string, Map<string, PrProductionRow[]>>();
 
   for (const row of rows) {
-    const effectiveVendor = row.vendorOverride ?? row.vendorName ?? "(No Vendor)";
-    if (!byMaterial.has(row.materialSpecName)) {
-      byMaterial.set(row.materialSpecName, new Map());
-    }
-    const byVendor = byMaterial.get(row.materialSpecName)!;
-    if (!byVendor.has(effectiveVendor)) {
-      byVendor.set(effectiveVendor, []);
-    }
-    byVendor.get(effectiveVendor)!.push(row);
+    const vendor = row.vendorOverride ?? row.vendorName ?? "(No Vendor)";
+    if (!byVendor.has(vendor)) byVendor.set(vendor, new Map());
+    const byMat = byVendor.get(vendor)!;
+    if (!byMat.has(row.materialSpecName)) byMat.set(row.materialSpecName, []);
+    byMat.get(row.materialSpecName)!.push(row);
   }
 
-  const groups: PrMaterialGroup[] = [];
-  for (const [mat, byVendor] of byMaterial) {
-    const subGroups: PrSubGroup[] = [];
-    for (const [vendor, vendorRows] of byVendor) {
-      // Sort within sub-group: priority ASC then dueDate ASC
-      const sorted = [...vendorRows].sort((a, b) => {
-        if (a.priority !== b.priority) return a.priority - b.priority;
-        return a.dueDate.localeCompare(b.dueDate);
+  const result: PrVendorGroup[] = [];
+  for (const [vendor, byMat] of byVendor) {
+    const subGroups: PrMaterialSubGroup[] = [];
+    for (const [mat, matRows] of byMat) {
+      const sorted = [...matRows].sort((a, b) => {
+        const ss = a.stockSize.localeCompare(b.stockSize);
+        return ss !== 0 ? ss : a.priority - b.priority;
       });
-      subGroups.push({ vendorName: vendor, rows: sorted });
+      subGroups.push({ materialSpecName: mat, rows: sorted });
     }
-    groups.push({ materialSpecName: mat, subGroups });
+    subGroups.sort((a, b) => a.materialSpecName.localeCompare(b.materialSpecName));
+    result.push({ vendorName: vendor, subGroups });
   }
-
-  return groups;
-}
-
-// ─── Filter helpers ───────────────────────────────────────────────────────────
-
-export function uniqueValues<T>(rows: PrProductionRow[], fn: (r: PrProductionRow) => T | null): T[] {
-  const seen = new Set<T>();
-  const result: T[] = [];
-  for (const row of rows) {
-    const v = fn(row);
-    if (v !== null && !seen.has(v)) {
-      seen.add(v);
-      result.push(v);
-    }
-  }
+  result.sort((a, b) => a.vendorName.localeCompare(b.vendorName));
   return result;
-}
-
-export function applyFilters(
-  rows: PrProductionRow[],
-  filters: {
-    materialSpec: string[];
-    vendor: string[];
-    subStatus: Array<PurchaseSubStatus | "__blank__">;
-    procurementType: ProcurementType[];
-    purchaseState: PurchaseState[];
-  }
-): PrProductionRow[] {
-  return rows.filter((row) => {
-    if (filters.materialSpec.length > 0 && !filters.materialSpec.includes(row.materialSpecName)) return false;
-    const effectiveVendor = row.vendorOverride ?? row.vendorName ?? "(No Vendor)";
-    if (filters.vendor.length > 0 && !filters.vendor.includes(effectiveVendor)) return false;
-    if (filters.subStatus.length > 0) {
-      const match = row.subStatus === null
-        ? filters.subStatus.includes("__blank__")
-        : filters.subStatus.includes(row.subStatus);
-      if (!match) return false;
-    }
-    if (filters.procurementType.length > 0 && !filters.procurementType.includes(row.procurementType)) return false;
-    if (filters.purchaseState.length > 0 && !filters.purchaseState.includes(row.purchaseState)) return false;
-    return true;
-  });
 }
 
 // ─── Date formatting ─────────────────────────────────────────────────────────

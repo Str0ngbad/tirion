@@ -1,941 +1,787 @@
 "use client";
 
-import React, { useState, useMemo, useCallback } from "react";
-import { toast } from "sonner";
+import React, { useState, useRef, useCallback, useMemo } from "react";
+import {
+  PURCHASING_ROWS,
+  groupByVendor,
+  formatDate,
+  type PrProductionRow,
+  type ProcurementType,
+  type PurchaseState,
+  type PurchaseSubStatus,
+} from "./_data";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import {
   ChevronDown,
   ChevronRight,
-  Columns3,
   AlertCircle,
   AlertTriangle,
   Flag,
+  OctagonAlert,
+  CheckCircle2,
+  Circle,
+  Columns3,
 } from "lucide-react";
-import { Switch } from "@/components/ui/switch";
-import { Label } from "@/components/ui/label";
-import { Button } from "@/components/ui/button";
-import {
-  PURCHASING_ROWS,
-  computeCumulativeQty,
-  groupRows,
-  applyFilters,
-  formatDate,
-  type PrProductionRow,
-  type PrMaterialGroup,
-  type PurchaseSubStatus,
-  type PurchaseState,
-  type ProcurementType,
-} from "./_data";
 
-// ─── Procurement Type Chip ────────────────────────────────────────────────────
-// Make/Buy/MakeBuy are not ProcessTypes — use a simple colored chip.
+// ─── Column definitions ───────────────────────────────────────────────────────
 
-const PROCUREMENT_META: Record<ProcurementType, { label: string; bg: string; text: string; border: string }> = {
-  Make:    { label: "Make",    bg: "bg-emerald-500/15", text: "text-emerald-700 dark:text-emerald-400", border: "border-emerald-500/30" },
-  Buy:     { label: "Buy",     bg: "bg-sky-500/15",     text: "text-sky-700 dark:text-sky-400",         border: "border-sky-500/30" },
-  MakeBuy: { label: "MakeBuy", bg: "bg-amber-500/15",   text: "text-amber-700 dark:text-amber-400",     border: "border-amber-500/30" },
+type ColId =
+  | "partNumber" | "partName" | "materialSpec" | "stockSize" | "procType"
+  | "vendor" | "demandQty" | "plannedQty" | "projectId" | "priority"
+  | "dueDate" | "purchaseState" | "subStatus" | "supplyOrderRef" | "eta"
+  | "routing" | "indicators";
+
+type FilterType = "categorical" | "date";
+
+type ColMeta = {
+  id: ColId;
+  label: string;
+  width: string;
+  sortable: boolean;
+  filterType?: FilterType;
+  hiddenByDefault?: boolean;
+  numeric?: boolean;
 };
 
-function ProcurementChip({ type }: { type: ProcurementType }) {
-  const m = PROCUREMENT_META[type];
+const COLUMNS: ColMeta[] = [
+  { id: "partNumber",     label: "Part #",          width: "min-w-[100px] w-[100px]",  sortable: true,  filterType: "categorical" },
+  { id: "partName",       label: "Part Name",        width: "min-w-[180px] w-[180px]",  sortable: true,  filterType: "categorical" },
+  { id: "materialSpec",   label: "Material Spec",    width: "min-w-[120px] w-[120px]",  sortable: true,  filterType: "categorical" },
+  { id: "stockSize",      label: "Stock Size",       width: "min-w-[110px] w-[110px]",  sortable: true,  filterType: "categorical" },
+  { id: "procType",       label: "Proc Type",        width: "min-w-[110px] w-[110px]",  sortable: true,  filterType: "categorical" },
+  { id: "vendor",         label: "Vendor",           width: "min-w-[140px] w-[140px]",  sortable: true,  filterType: "categorical" },
+  { id: "demandQty",      label: "Demand Qty",       width: "min-w-[90px] w-[90px]",    sortable: true,  numeric: true },
+  { id: "plannedQty",     label: "Planned Qty",      width: "min-w-[90px] w-[90px]",    sortable: true,  numeric: true },
+  { id: "projectId",      label: "Project ID",       width: "min-w-[90px] w-[90px]",    sortable: false, filterType: "categorical" },
+  { id: "priority",       label: "Priority",         width: "min-w-[70px] w-[70px]",    sortable: true,  numeric: true },
+  { id: "dueDate",        label: "Due Date",         width: "min-w-[90px] w-[90px]",    sortable: true,  filterType: "date" },
+  { id: "purchaseState",  label: "State",            width: "min-w-[60px] w-[60px]",    sortable: true,  filterType: "categorical" },
+  { id: "subStatus",      label: "Sub-Status",       width: "min-w-[160px] w-[160px]",  sortable: false, filterType: "categorical" },
+  { id: "supplyOrderRef", label: "SO Ref",           width: "min-w-[80px] w-[80px]",    sortable: false },
+  { id: "eta",            label: "ETA",              width: "min-w-[80px] w-[80px]",    sortable: true,  filterType: "date" },
+  { id: "routing",        label: "Routing",          width: "min-w-[140px] w-[140px]",  sortable: false, filterType: "categorical", hiddenByDefault: true },
+  { id: "indicators",     label: "",                 width: "min-w-[60px] w-[60px]",    sortable: false },
+];
+
+// ─── Filter types ─────────────────────────────────────────────────────────────
+
+type CatFilter  = { type: "cat";  values: string[] };
+type DateFilter = {
+  type: "date";
+  op: "before" | "after" | "between" | "isEmpty" | "isNotEmpty";
+  from: string;
+  to: string;
+};
+type ColFilter    = CatFilter | DateFilter;
+type FiltersState = Partial<Record<ColId, ColFilter>>;
+
+// ─── Row helpers ──────────────────────────────────────────────────────────────
+
+function getCatValues(row: PrProductionRow, col: ColId): string[] {
+  switch (col) {
+    case "partNumber":    return [row.partNumber];
+    case "partName":      return [row.partName];
+    case "materialSpec":  return [row.materialSpecName];
+    case "stockSize":     return [row.stockSize];
+    case "procType":      return [row.procurementType ?? "(None)"];
+    case "vendor":        return [row.vendorOverride ?? row.vendorName ?? "(No Vendor)"];
+    case "projectId":     return row.projects;
+    case "purchaseState": return [row.purchaseState];
+    case "subStatus":     return [row.subStatus ?? "(Blank)"];
+    case "routing":       return row.routing.length > 0 ? row.routing : ["(None)"];
+    default:              return [];
+  }
+}
+
+function getDateValue(row: PrProductionRow, col: ColId): string | null {
+  if (col === "dueDate") return row.dueDate;
+  if (col === "eta") return row.eta;
+  return null;
+}
+
+function getSortValue(row: PrProductionRow, col: ColId): string | number {
+  switch (col) {
+    case "partNumber":    return row.partNumber;
+    case "partName":      return row.partName;
+    case "materialSpec":  return row.materialSpecName;
+    case "stockSize":     return row.stockSize;
+    case "procType":      return row.procurementType ?? "";
+    case "vendor":        return row.vendorOverride ?? row.vendorName ?? "";
+    case "demandQty":     return row.demandQty;
+    case "plannedQty":    return row.plannedQty;
+    case "priority":      return row.priority;
+    case "dueDate":       return row.dueDate;
+    case "purchaseState": return row.purchaseState;
+    case "eta":           return row.eta ?? "";
+    default:              return "";
+  }
+}
+
+function getUniqueValues(col: ColId, rows: PrProductionRow[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const row of rows) {
+    for (const v of getCatValues(row, col)) {
+      if (!seen.has(v)) { seen.add(v); result.push(v); }
+    }
+  }
+  return result.sort();
+}
+
+function filterRow(row: PrProductionRow, col: ColId, filter: ColFilter): boolean {
+  if (filter.type === "cat") {
+    if (filter.values.length === 0) return true;
+    return filter.values.some((v) => getCatValues(row, col).includes(v));
+  }
+  const d = getDateValue(row, col);
+  if (filter.op === "isEmpty")    return !d;
+  if (filter.op === "isNotEmpty") return !!d;
+  if (!d) return false;
+  if (filter.op === "before")  return d < filter.from;
+  if (filter.op === "after")   return d > filter.from;
+  if (filter.op === "between") return d >= filter.from && d <= filter.to;
+  return true;
+}
+
+function applyAllFilters(rows: PrProductionRow[], filters: FiltersState): PrProductionRow[] {
+  return rows.filter((row) => {
+    for (const [col, f] of Object.entries(filters) as [ColId, ColFilter][]) {
+      if (f && !filterRow(row, col, f)) return false;
+    }
+    return true;
+  });
+}
+
+function sortRows(rows: PrProductionRow[], col: ColId, asc: boolean): PrProductionRow[] {
+  const factor = asc ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    const va = getSortValue(a, col);
+    const vb = getSortValue(b, col);
+    if (va === vb) return 0;
+    if (typeof va === "number" && typeof vb === "number") return factor * (va - vb);
+    return factor * (String(va) < String(vb) ? -1 : 1);
+  });
+}
+
+// ─── ProcurementChip ──────────────────────────────────────────────────────────
+
+const PROC_META: Record<NonNullable<ProcurementType>, { label: string; cls: string }> = {
+  "Purchased":   { label: "Purchased",   cls: "bg-sky-100 text-sky-700 dark:bg-sky-900/30 dark:text-sky-300" },
+  "Stock Cut":   { label: "Stock Cut",   cls: "bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300" },
+  "Pre-Cut":     { label: "Pre-Cut",     cls: "bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300" },
+  "Sheet Metal": { label: "Sheet Metal", cls: "bg-slate-100 text-slate-600 dark:bg-slate-700/30 dark:text-slate-300" },
+};
+
+function ProcurementChip({ type }: { type: ProcurementType | null }) {
+  if (!type) return <span className="text-muted-foreground/50 text-xs">—</span>;
+  const { label, cls } = PROC_META[type];
   return (
-    <span
-      className={`inline-flex items-center rounded-sm border px-1.5 py-0.5 text-xs font-medium whitespace-nowrap ${m.bg} ${m.text} ${m.border}`}
-    >
-      {m.label}
+    <span className={`inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-medium leading-none whitespace-nowrap ${cls}`}>
+      {label}
     </span>
   );
 }
 
-// ─── Purchase State Badge ─────────────────────────────────────────────────────
+// ─── PurchaseStateIcon ────────────────────────────────────────────────────────
 
-function PurchaseStateBadge({ state }: { state: PurchaseState }) {
-  if (state === "Blocked") {
-    return (
-      <span className="inline-flex items-center rounded-sm border border-destructive/40 bg-destructive/10 px-1.5 py-0.5 text-xs font-medium text-destructive">
-        Blocked
-      </span>
-    );
-  }
+function PurchaseStateIcon({ state }: { state: PurchaseState }) {
   return (
-    <span className="inline-flex items-center rounded-sm border border-border/60 bg-muted/50 px-1.5 py-0.5 text-xs text-muted-foreground">
-      Incomplete
+    <span title={state} className="flex items-center justify-center">
+      {state === "Incomplete" && <Circle       className="h-3.5 w-3.5 text-muted-foreground/50" />}
+      {state === "Blocked"    && <OctagonAlert className="h-3.5 w-3.5 text-red-500" />}
+      {state === "Complete"   && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />}
     </span>
   );
 }
 
-// ─── Sub-Status Cell ──────────────────────────────────────────────────────────
+// ─── SubStatusBadge ───────────────────────────────────────────────────────────
 
-function SubStatusCell({ subStatus }: { subStatus: PurchaseSubStatus | null }) {
-  if (subStatus === null) {
-    return (
-      <span className="text-xs text-muted-foreground/40 select-none" title="No stock check performed yet">
-        — unchecked
-      </span>
-    );
-  }
-  if (subStatus === "Delayed") {
-    return (
-      <span className="inline-flex items-center rounded-sm border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-xs font-medium text-amber-600 dark:text-amber-400">
-        {subStatus}
-      </span>
-    );
-  }
+const SUB_CLS: Record<PurchaseSubStatus, string> = {
+  "Stock Checked — No Material": "bg-muted text-muted-foreground",
+  "RFQ Pending":   "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300",
+  "Quote Received":"bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300",
+  "Order Placed":  "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300",
+  "Delayed":       "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300",
+};
+
+function SubStatusBadge({ subStatus }: { subStatus: PurchaseSubStatus | null }) {
+  if (!subStatus) return <span className="text-muted-foreground/30 text-xs">—</span>;
   return (
-    <span className="text-xs text-foreground">{subStatus}</span>
+    <span className={`inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-medium leading-none whitespace-nowrap ${SUB_CLS[subStatus]}`}>
+      {subStatus}
+    </span>
   );
 }
 
-// ─── Indicator Column ─────────────────────────────────────────────────────────
+// ─── IndicatorCell ────────────────────────────────────────────────────────────
 
-function IndicatorCell({ indicators }: { indicators: Array<"red" | "yellow" | "white"> }) {
+function IndicatorCell({ indicators }: { indicators: string[] }) {
   if (indicators.length === 0) return null;
-
-  // Display order: Red → Yellow → White
-  const order: Array<"red" | "yellow" | "white"> = ["red", "yellow", "white"];
-  const sorted = order.filter((i) => indicators.includes(i));
-
   return (
-    <div className="flex items-center gap-1">
-      {sorted.map((ind) => {
-        if (ind === "red") {
-          return (
-            <span
-              key="red"
-              title="Blocker — Red Flag"
-              className="inline-flex items-center justify-center h-5 w-5 rounded-sm bg-destructive/15 border border-destructive/40 text-destructive"
-            >
-              <AlertCircle className="h-3 w-3" />
-            </span>
-          );
-        }
-        if (ind === "yellow") {
-          return (
-            <span
-              key="yellow"
-              title="Definition Change — Yellow Flag"
-              className="inline-flex items-center justify-center h-5 w-5 rounded-sm bg-amber-500/15 border border-amber-500/40 text-amber-600 dark:text-amber-400"
-            >
-              <AlertTriangle className="h-3 w-3" />
-            </span>
-          );
-        }
-        // white
-        return (
-          <span
-            key="white"
-            title="Supply Order Exception — White Flag"
-            className="inline-flex items-center justify-center h-5 w-5 rounded-sm bg-background border border-border/80 text-muted-foreground"
-          >
-            <Flag className="h-3 w-3" />
-          </span>
-        );
-      })}
-    </div>
+    <span className="flex items-center gap-1">
+      {indicators.includes("red")    && <AlertCircle   className="h-3.5 w-3.5 text-red-500"          title="Urgent" />}
+      {indicators.includes("yellow") && <AlertTriangle className="h-3.5 w-3.5 text-amber-400"        title="Warning" />}
+      {indicators.includes("white")  && <Flag          className="h-3.5 w-3.5 text-foreground/40"    title="Flagged" />}
+    </span>
   );
 }
 
-// ─── Multi-Select Filter Dropdown ─────────────────────────────────────────────
+// ─── FilterFunnel SVG ─────────────────────────────────────────────────────────
 
-function MultiSelectFilter<T extends string>({
-  label,
-  options,
-  selected,
-  onChange,
-}: {
-  label: string;
-  options: T[];
-  selected: T[];
-  onChange: (next: T[]) => void;
-}) {
-  const [open, setOpen] = useState(false);
-
-  const toggle = useCallback(
-    (val: T) => {
-      if (selected.includes(val)) {
-        onChange(selected.filter((v) => v !== val));
-      } else {
-        onChange([...selected, val]);
-      }
-    },
-    [selected, onChange]
-  );
-
-  const hasActive = selected.length > 0;
-
+function FilterFunnel({ className }: { className?: string }) {
   return (
-    <div className="relative">
-      <button
-        onClick={() => setOpen((o) => !o)}
-        className={[
-          "flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs transition-colors",
-          hasActive
-            ? "border-foreground/40 bg-foreground/5 text-foreground font-medium"
-            : "border-border bg-background text-muted-foreground hover:border-foreground/30 hover:text-foreground",
-        ].join(" ")}
-      >
-        {label}
-        {hasActive && (
-          <span className="inline-flex items-center justify-center h-4 w-4 rounded-full bg-foreground text-background text-[10px] font-bold">
-            {selected.length}
-          </span>
-        )}
-        <ChevronDown className="h-3 w-3 shrink-0" />
-      </button>
-
-      {open && (
-        <>
-          {/* Backdrop */}
-          <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
-          <div className="absolute left-0 top-full z-20 mt-1 min-w-[180px] rounded-md border border-border bg-background shadow-lg py-1">
-            {options.map((opt) => {
-              const checked = selected.includes(opt);
-              return (
-                <button
-                  key={opt}
-                  onClick={() => toggle(opt)}
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-xs text-left hover:bg-muted/60 transition-colors"
-                >
-                  <span
-                    className={[
-                      "h-3.5 w-3.5 rounded-sm border shrink-0 flex items-center justify-center",
-                      checked ? "bg-foreground border-foreground" : "border-border",
-                    ].join(" ")}
-                  >
-                    {checked && (
-                      <svg viewBox="0 0 10 10" className="h-2.5 w-2.5 text-background fill-current">
-                        <path d="M1.5 5l2.5 2.5 4.5-4.5" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-                      </svg>
-                    )}
-                  </span>
-                  {opt}
-                </button>
-              );
-            })}
-            {selected.length > 0 && (
-              <>
-                <div className="my-1 border-t border-border/60" />
-                <button
-                  onClick={() => { onChange([]); setOpen(false); }}
-                  className="w-full px-3 py-1.5 text-xs text-left text-muted-foreground hover:bg-muted/60 transition-colors"
-                >
-                  Clear filter
-                </button>
-              </>
-            )}
-          </div>
-        </>
-      )}
-    </div>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"
+      className={className}>
+      <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+    </svg>
   );
 }
 
-// ─── Column Picker ────────────────────────────────────────────────────────────
+// ─── CategoricalFilter ────────────────────────────────────────────────────────
 
-const ALL_COLUMNS = [
-  "Production Row ID",
-  "Part Number",
-  "Part Name",
-  "Material Spec",
-  "Stock Size",
-  "Procurement Type",
-  "Vendor",
-  "Priority",
-  "Due Date",
-  "Demand Qty",
-  "Cumulative Qty",
-  "Purchase State",
-  "Sub-Status",
-  "Supply Order Ref",
-  "ETA",
-  "Indicators",
-] as const;
-
-type ColumnName = (typeof ALL_COLUMNS)[number];
-
-const DEFAULT_HIDDEN: ColumnName[] = ["Supply Order Ref", "ETA", "Cumulative Qty"];
-
-function ColumnPicker({
-  hiddenColumns,
-  onChange,
-}: {
-  hiddenColumns: Set<ColumnName>;
-  onChange: (next: Set<ColumnName>) => void;
+function CategoricalFilter({ col, allRows, existing, onApply, onRemove, onCancel }: {
+  col: ColId;
+  allRows: PrProductionRow[];
+  existing: ColFilter | null;
+  onApply: (f: ColFilter) => void;
+  onRemove: () => void;
+  onCancel: () => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const options = getUniqueValues(col, allRows);
+  const existingVals = existing?.type === "cat" ? existing.values : [];
+  const [checked, setChecked] = useState<Set<string>>(() => new Set(existingVals));
+  const [search, setSearch]   = useState("");
 
-  const toggle = (col: ColumnName) => {
-    const next = new Set(hiddenColumns);
-    if (next.has(col)) next.delete(col);
-    else next.add(col);
-    onChange(next);
-  };
+  const filtered = options.filter((o) => o.toLowerCase().includes(search.toLowerCase()));
+
+  function toggle(v: string) {
+    setChecked((prev) => {
+      const next = new Set(prev);
+      next.has(v) ? next.delete(v) : next.add(v);
+      return next;
+    });
+  }
 
   return (
-    <div className="relative">
-      <button
-        onClick={() => setOpen((o) => !o)}
-        title="Show/hide columns"
-        className="flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1 text-xs text-muted-foreground hover:border-foreground/30 hover:text-foreground transition-colors"
-      >
-        <Columns3 className="h-3.5 w-3.5" />
-        Columns
-      </button>
-      {open && (
-        <>
-          <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 top-full z-20 mt-1 w-52 rounded-md border border-border bg-background shadow-lg py-1">
-            {ALL_COLUMNS.map((col) => {
-              const visible = !hiddenColumns.has(col);
-              return (
-                <button
-                  key={col}
-                  onClick={() => toggle(col)}
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-xs text-left hover:bg-muted/60 transition-colors"
-                >
-                  <span
-                    className={[
-                      "h-3.5 w-3.5 rounded-sm border shrink-0 flex items-center justify-center",
-                      visible ? "bg-foreground border-foreground" : "border-border",
-                    ].join(" ")}
-                  >
-                    {visible && (
-                      <svg viewBox="0 0 10 10" className="h-2.5 w-2.5 text-background fill-current">
-                        <path d="M1.5 5l2.5 2.5 4.5-4.5" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-                      </svg>
-                    )}
-                  </span>
-                  {col}
-                </button>
-              );
-            })}
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
-
-// ─── Group Header Row ─────────────────────────────────────────────────────────
-
-function MaterialGroupHeader({
-  materialSpec,
-  totalRows,
-  collapsed,
-  onToggle,
-  colSpan,
-}: {
-  materialSpec: string;
-  totalRows: number;
-  collapsed: boolean;
-  onToggle: () => void;
-  colSpan: number;
-}) {
-  return (
-    <tr
-      className="bg-muted/40 hover:bg-muted/60 cursor-pointer select-none"
-      onClick={onToggle}
-    >
-      <td colSpan={colSpan} className="px-3 py-1.5">
-        <div className="flex items-center gap-2">
-          {collapsed ? (
-            <ChevronRight className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-          ) : (
-            <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-          )}
-          <span className="text-xs font-semibold text-foreground">{materialSpec}</span>
-          <span className="text-xs text-muted-foreground/70">
-            {totalRows} row{totalRows !== 1 ? "s" : ""}
-          </span>
+    <div className="flex flex-col gap-2 p-3 w-56">
+      <Input placeholder="Search…" value={search} onChange={(e) => setSearch(e.target.value)} className="h-7 text-xs" />
+      <div className="max-h-48 overflow-y-auto flex flex-col gap-0.5">
+        {filtered.map((val) => (
+          <label key={val} className="flex items-center gap-2 py-0.5 px-1 cursor-pointer hover:bg-muted/50 rounded text-xs">
+            <Checkbox checked={checked.has(val)} onCheckedChange={() => toggle(val)} className="h-3.5 w-3.5" />
+            <span className="truncate">{val}</span>
+          </label>
+        ))}
+        {filtered.length === 0 && <p className="text-xs text-muted-foreground px-1">No results</p>}
+      </div>
+      <div className="flex items-center justify-between gap-2 border-t border-border pt-2">
+        {existing
+          ? <button type="button" onClick={onRemove} className="text-xs text-destructive hover:underline underline-offset-2">Remove filter</button>
+          : <span />}
+        <div className="flex gap-1.5">
+          <Button variant="ghost" size="sm" className="h-6 text-xs px-2" onClick={onCancel}>Cancel</Button>
+          <Button size="sm" className="h-6 text-xs px-2" onClick={() => {
+            if (checked.size === 0) { onRemove(); return; }
+            onApply({ type: "cat", values: [...checked] });
+          }}>Apply</Button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── DateFilterPopover ────────────────────────────────────────────────────────
+
+type DateOp = "before" | "after" | "between" | "isEmpty" | "isNotEmpty";
+const DATE_OPS: { value: DateOp; label: string }[] = [
+  { value: "before",     label: "Before" },
+  { value: "after",      label: "After" },
+  { value: "between",    label: "Between" },
+  { value: "isEmpty",    label: "Is empty" },
+  { value: "isNotEmpty", label: "Is not empty" },
+];
+
+function DateFilterPopover({ existing, onApply, onRemove, onCancel }: {
+  existing: ColFilter | null;
+  onApply: (f: ColFilter) => void;
+  onRemove: () => void;
+  onCancel: () => void;
+}) {
+  const ex = existing?.type === "date" ? existing : null;
+  const [op, setOp] = useState<DateOp>(ex?.op ?? "before");
+  const [from, setFrom] = useState(ex?.from ?? "");
+  const [to, setTo]     = useState(ex?.to ?? "");
+
+  const needsInput = op !== "isEmpty" && op !== "isNotEmpty";
+
+  return (
+    <div className="flex flex-col gap-2 p-3 w-56">
+      <select value={op} onChange={(e) => setOp(e.target.value as DateOp)}
+        className="h-7 text-xs rounded border border-input bg-background px-2">
+        {DATE_OPS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+      {needsInput && (
+        <>
+          <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-7 text-xs" />
+          {op === "between" && (
+            <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="h-7 text-xs" />
+          )}
+        </>
+      )}
+      <div className="flex items-center justify-between gap-2 border-t border-border pt-2">
+        {existing
+          ? <button type="button" onClick={onRemove} className="text-xs text-destructive hover:underline underline-offset-2">Remove filter</button>
+          : <span />}
+        <div className="flex gap-1.5">
+          <Button variant="ghost" size="sm" className="h-6 text-xs px-2" onClick={onCancel}>Cancel</Button>
+          <Button size="sm" className="h-6 text-xs px-2" onClick={() => {
+            if (!needsInput || from) onApply({ type: "date", op, from, to });
+          }}>Apply</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── ColHeader ────────────────────────────────────────────────────────────────
+
+type ColHeaderProps = {
+  meta: ColMeta;
+  sortMode: "default" | "column";
+  activeSortCol: ColId | null;
+  sortAsc: boolean;
+  activeFilter: ColFilter | null;
+  allRows: PrProductionRow[];
+  onSort: (col: ColId) => void;
+  onSortDir: (col: ColId, asc: boolean) => void;
+  onClearSort: () => void;
+  onHide: (col: ColId) => void;
+  onApplyFilter: (col: ColId, filter: ColFilter) => void;
+  onRemoveFilter: (col: ColId) => void;
+};
+
+function ColHeader({
+  meta, sortMode, activeSortCol, sortAsc, activeFilter, allRows,
+  onSort, onSortDir, onClearSort, onHide, onApplyFilter, onRemoveFilter,
+}: ColHeaderProps) {
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [menuOpen, setMenuOpen]     = useState(false);
+  const openFilterAfterClose = useRef(false);
+
+  const col = meta.id;
+  const isActiveSort = sortMode === "column" && activeSortCol === col;
+
+  function openFilterFromMenu() {
+    openFilterAfterClose.current = true;
+    setMenuOpen(false);
+  }
+
+  const handleMenuCloseAutoFocus = useCallback((e: Event) => {
+    if (openFilterAfterClose.current) {
+      openFilterAfterClose.current = false;
+      e.preventDefault();
+      setFilterOpen(true);
+    }
+  }, []);
+
+  const thClass = [
+    "group sticky top-0 z-10 bg-card px-3 py-2.5 text-left text-xs font-medium uppercase tracking-wide",
+    "text-muted-foreground select-none border-b border-border",
+    meta.width,
+  ].join(" ");
+
+  return (
+    <th className={thClass}>
+      <Popover open={filterOpen} onOpenChange={setFilterOpen}>
+        <PopoverAnchor asChild>
+          <div className="flex items-center gap-1 whitespace-nowrap">
+            <span
+              className={meta.sortable ? "cursor-pointer hover:text-foreground transition-colors" : ""}
+              onClick={meta.sortable ? () => onSort(col) : undefined}
+            >
+              {meta.label}
+            </span>
+
+            {isActiveSort && <span className="text-muted-foreground text-[10px]">{sortAsc ? "↑" : "↓"}</span>}
+            {!isActiveSort && meta.sortable && (
+              <span className="text-muted-foreground/20 text-[10px] opacity-0 group-hover:opacity-100 transition-opacity">↕</span>
+            )}
+
+            {activeFilter && (
+              <button type="button"
+                onClick={(e) => { e.stopPropagation(); setFilterOpen((p) => !p); }}
+                className="text-blue-500 hover:text-blue-400 transition-colors">
+                <FilterFunnel className="h-3 w-3" />
+              </button>
+            )}
+
+            <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+              <DropdownMenuTrigger asChild>
+                <button type="button" onClick={(e) => e.stopPropagation()}
+                  className={[
+                    "ml-0.5 rounded p-0.5 transition-colors hover:text-foreground hover:bg-muted/60",
+                    menuOpen ? "opacity-100 text-foreground" : "opacity-0 group-hover:opacity-100 text-muted-foreground",
+                  ].join(" ")}>
+                  <ChevronDown className="h-3 w-3" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-44" onCloseAutoFocus={handleMenuCloseAutoFocus}>
+                {meta.sortable && (
+                  <>
+                    <DropdownMenuItem className="text-xs"
+                      onClick={() => { onSortDir(col, true); setMenuOpen(false); }}>
+                      <span className="mr-auto">Sort ascending</span>
+                      {isActiveSort && sortAsc && <span className="text-muted-foreground ml-2">✓</span>}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem className="text-xs"
+                      onClick={() => { onSortDir(col, false); setMenuOpen(false); }}>
+                      <span className="mr-auto">Sort descending</span>
+                      {isActiveSort && !sortAsc && <span className="text-muted-foreground ml-2">✓</span>}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem className="text-xs" disabled={!isActiveSort}
+                      onClick={() => { onClearSort(); setMenuOpen(false); }}>
+                      Clear sort
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                  </>
+                )}
+                {meta.filterType && (
+                  <DropdownMenuItem className="text-xs" onClick={openFilterFromMenu}>Filter…</DropdownMenuItem>
+                )}
+                <DropdownMenuItem className="text-xs text-destructive focus:text-destructive"
+                  onClick={() => { onHide(col); setMenuOpen(false); }}>
+                  Hide column
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </PopoverAnchor>
+
+        {meta.filterType && (
+          <PopoverContent side="bottom" align="start" className="p-0 w-auto">
+            {meta.filterType === "categorical" ? (
+              <CategoricalFilter col={col} allRows={allRows} existing={activeFilter}
+                onApply={(f) => { onApplyFilter(col, f); setFilterOpen(false); }}
+                onRemove={() => { onRemoveFilter(col); setFilterOpen(false); }}
+                onCancel={() => setFilterOpen(false)} />
+            ) : (
+              <DateFilterPopover existing={activeFilter}
+                onApply={(f) => { onApplyFilter(col, f); setFilterOpen(false); }}
+                onRemove={() => { onRemoveFilter(col); setFilterOpen(false); }}
+                onCancel={() => setFilterOpen(false)} />
+            )}
+          </PopoverContent>
+        )}
+      </Popover>
+    </th>
+  );
+}
+
+// ─── Group headers ────────────────────────────────────────────────────────────
+
+function VendorGroupHeader({ vendorName, rowCount, colSpan, expanded, onToggle }: {
+  vendorName: string; rowCount: number; colSpan: number; expanded: boolean; onToggle: () => void;
+}) {
+  return (
+    <tr className="bg-muted/60">
+      <td colSpan={colSpan} className="px-3 py-1.5 border-b border-border">
+        <button type="button" onClick={onToggle}
+          className="flex items-center gap-2 text-xs font-semibold text-foreground hover:text-foreground/80 transition-colors">
+          {expanded
+            ? <ChevronDown  className="h-3.5 w-3.5 text-muted-foreground" />
+            : <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />}
+          <span>{vendorName}</span>
+          <span className="text-muted-foreground font-normal">({rowCount})</span>
+        </button>
       </td>
     </tr>
   );
 }
 
-function VendorSubGroupHeader({
-  vendorName,
-  rowCount,
-  colSpan,
-}: {
-  vendorName: string;
-  rowCount: number;
-  colSpan: number;
+function MaterialSubGroupHeader({ materialSpecName, rowCount, colSpan }: {
+  materialSpecName: string; rowCount: number; colSpan: number;
 }) {
   return (
     <tr className="bg-muted/20">
-      <td colSpan={colSpan} className="px-6 py-1">
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-medium text-muted-foreground">{vendorName}</span>
-          <span className="text-[10px] text-muted-foreground/50">
-            {rowCount} row{rowCount !== 1 ? "s" : ""}
-          </span>
-        </div>
+      <td colSpan={colSpan} className="px-6 py-1 border-b border-border/40">
+        <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">
+          {materialSpecName}
+        </span>
+        <span className="text-[11px] text-muted-foreground/60 ml-1.5">({rowCount})</span>
       </td>
     </tr>
   );
 }
 
-// ─── Production Row ───────────────────────────────────────────────────────────
+// ─── ProductionRow ────────────────────────────────────────────────────────────
 
-function ProductionRow({
-  row,
-  cumulativeQty,
-  selected,
-  onToggleSelect,
-  hiddenColumns,
-  visibleColCount,
-}: {
+function ProductionRow({ row, visibleCols, selected, onSelectToggle }: {
   row: PrProductionRow;
-  cumulativeQty: number;
+  visibleCols: Set<ColId>;
   selected: boolean;
-  onToggleSelect: (rowId: string) => void;
-  hiddenColumns: Set<ColumnName>;
-  visibleColCount: number;
+  onSelectToggle: (rowId: string) => void;
 }) {
-  const show = (col: ColumnName) => !hiddenColumns.has(col);
   const effectiveVendor = row.vendorOverride ?? row.vendorName ?? "—";
+  const hasOverride = !!row.vendorOverride;
+  const td = "px-3 py-2 text-sm border-b border-border/40 align-middle";
+
+  function cell(col: ColId): React.ReactNode {
+    switch (col) {
+      case "partNumber":
+        return <span className="font-mono text-xs text-muted-foreground">{row.partNumber}</span>;
+      case "partName":
+        return <span className="text-xs font-medium">{row.partName}</span>;
+      case "materialSpec":
+        return <span className="text-xs">{row.materialSpecName}</span>;
+      case "stockSize":
+        return <span className="text-xs font-mono">{row.stockSize}</span>;
+      case "procType":
+        return <ProcurementChip type={row.procurementType} />;
+      case "vendor":
+        return (
+          <span className="text-xs">
+            {effectiveVendor}
+            {hasOverride && <span className="text-muted-foreground/50 text-[10px] ml-1">(override)</span>}
+          </span>
+        );
+      case "demandQty":
+        return <span className="text-xs tabular-nums">{row.demandQty}</span>;
+      case "plannedQty":
+        return <span className="text-xs tabular-nums">{row.plannedQty}</span>;
+      case "projectId":
+        return (
+          <span className="text-xs text-muted-foreground">
+            {row.projects.length === 1 ? row.projects[0] : `${row.projects.length} projects`}
+          </span>
+        );
+      case "priority":
+        return <span className="text-xs tabular-nums">{row.priority}</span>;
+      case "dueDate":
+        return <span className="text-xs text-muted-foreground">{formatDate(row.dueDate)}</span>;
+      case "purchaseState":
+        return <PurchaseStateIcon state={row.purchaseState} />;
+      case "subStatus":
+        return <SubStatusBadge subStatus={row.subStatus} />;
+      case "supplyOrderRef":
+        return row.supplyOrderRef
+          ? <span className="text-xs font-mono">{row.supplyOrderRef}</span>
+          : <span className="text-muted-foreground/30 text-xs">—</span>;
+      case "eta":
+        return <span className="text-xs text-muted-foreground">{formatDate(row.eta)}</span>;
+      case "routing":
+        return row.routing.length > 0 ? (
+          <span className="flex flex-wrap gap-0.5">
+            {row.routing.map((op) => (
+              <span key={op} className="inline-flex items-center rounded px-1 py-0 text-[10px] bg-muted text-muted-foreground">
+                {op}
+              </span>
+            ))}
+          </span>
+        ) : (
+          <span className="text-muted-foreground/30 text-xs">—</span>
+        );
+      case "indicators":
+        return <IndicatorCell indicators={row.indicators} />;
+      default:
+        return null;
+    }
+  }
 
   return (
-    <tr
-      className={[
-        "border-t border-border/40 transition-colors",
-        selected ? "bg-sky-500/8" : "hover:bg-muted/30",
-      ].join(" ")}
-    >
-      {/* Select */}
-      <td className="w-8 px-2 py-1.5 align-middle">
-        <input
-          type="checkbox"
-          checked={selected}
-          onChange={() => onToggleSelect(row.rowId)}
-          className="h-3.5 w-3.5 rounded border-border accent-foreground cursor-pointer"
-        />
+    <tr className={`hover:bg-muted/30 transition-colors ${selected ? "bg-primary/5" : ""}`}>
+      <td className={`${td} w-8`}>
+        <Checkbox checked={selected} onCheckedChange={() => onSelectToggle(row.rowId)} className="h-3.5 w-3.5" />
       </td>
-
-      {/* Production Row ID */}
-      {show("Production Row ID") && (
-        <td className="px-3 py-1.5 align-middle whitespace-nowrap">
-          <div className="flex flex-col gap-0.5">
-            <span className="font-mono text-xs font-medium text-foreground">{row.rowId}</span>
-            {row.rowType === "Batch" && (
-              <span className="text-[10px] text-muted-foreground/70 font-mono">
-                {row.projects.join(" · ")}
-              </span>
-            )}
-          </div>
-        </td>
-      )}
-
-      {/* Part Number */}
-      {show("Part Number") && (
-        <td className="px-3 py-1.5 align-middle whitespace-nowrap">
-          <span className="font-mono text-xs">{row.partNumber}</span>
-        </td>
-      )}
-
-      {/* Part Name */}
-      {show("Part Name") && (
-        <td className="w-[180px] max-w-[180px] px-3 py-1.5 align-middle">
-          <span className="text-xs text-foreground truncate block">{row.partName}</span>
-        </td>
-      )}
-
-      {/* Material Spec */}
-      {show("Material Spec") && (
-        <td className="px-3 py-1.5 align-middle whitespace-nowrap">
-          <span className="text-xs text-foreground">{row.materialSpecName}</span>
-        </td>
-      )}
-
-      {/* Stock Size */}
-      {show("Stock Size") && (
-        <td className="px-3 py-1.5 align-middle whitespace-nowrap">
-          <span className="font-mono text-xs text-muted-foreground">{row.stockSize}</span>
-        </td>
-      )}
-
-      {/* Procurement Type */}
-      {show("Procurement Type") && (
-        <td className="px-3 py-1.5 align-middle">
-          <ProcurementChip type={row.procurementType} />
-        </td>
-      )}
-
-      {/* Vendor */}
-      {show("Vendor") && (
-        <td className="px-3 py-1.5 align-middle whitespace-nowrap">
-          <div className="flex flex-col gap-0.5">
-            <span className="text-xs text-foreground">{effectiveVendor}</span>
-            {row.vendorOverride && (
-              <span className="text-[10px] text-muted-foreground/60 italic">WO override</span>
-            )}
-          </div>
-        </td>
-      )}
-
-      {/* Priority */}
-      {show("Priority") && (
-        <td className="px-3 py-1.5 align-middle text-right">
-          <span className="font-mono text-xs tabular-nums">{row.priority}</span>
-        </td>
-      )}
-
-      {/* Due Date */}
-      {show("Due Date") && (
-        <td className="px-3 py-1.5 align-middle text-right whitespace-nowrap">
-          <span className="text-xs text-muted-foreground tabular-nums">{formatDate(row.dueDate)}</span>
-        </td>
-      )}
-
-      {/* Demand Qty */}
-      {show("Demand Qty") && (
-        <td className="px-3 py-1.5 align-middle text-right">
-          <span className="font-mono text-xs tabular-nums">{row.demandQty}</span>
-        </td>
-      )}
-
-      {/* Cumulative Qty */}
-      {show("Cumulative Qty") && (
-        <td className="px-3 py-1.5 align-middle text-right">
-          <span
-            className="font-mono text-xs tabular-nums text-muted-foreground"
-            title={`Total open demand for ${row.partNumber} across all visible rows`}
-          >
-            {cumulativeQty}
-          </span>
-        </td>
-      )}
-
-      {/* Purchase State */}
-      {show("Purchase State") && (
-        <td className="px-3 py-1.5 align-middle">
-          <PurchaseStateBadge state={row.purchaseState} />
-        </td>
-      )}
-
-      {/* Sub-Status */}
-      {show("Sub-Status") && (
-        <td className="px-3 py-1.5 align-middle">
-          <SubStatusCell subStatus={row.subStatus} />
-        </td>
-      )}
-
-      {/* Supply Order Ref */}
-      {show("Supply Order Ref") && (
-        <td className="px-3 py-1.5 align-middle whitespace-nowrap">
-          {row.supplyOrderRef ? (
-            <span className="font-mono text-xs text-foreground">{row.supplyOrderRef}</span>
-          ) : (
-            <span className="text-xs text-muted-foreground/30">—</span>
-          )}
-        </td>
-      )}
-
-      {/* ETA */}
-      {show("ETA") && (
-        <td className="px-3 py-1.5 align-middle whitespace-nowrap">
-          {row.eta ? (
-            <span className="text-xs text-foreground tabular-nums">{formatDate(row.eta)}</span>
-          ) : (
-            <span className="text-xs text-muted-foreground/30">—</span>
-          )}
-        </td>
-      )}
-
-      {/* Indicators */}
-      {show("Indicators") && (
-        <td className="px-3 py-1.5 align-middle">
-          <IndicatorCell indicators={row.indicators} />
-        </td>
-      )}
+      {COLUMNS.filter((c) => visibleCols.has(c.id)).map((c) => (
+        <td key={c.id} className={td}>{cell(c.id)}</td>
+      ))}
     </tr>
   );
 }
 
-// ─── Main Page ────────────────────────────────────────────────────────────────
+// ─── ColumnPicker ─────────────────────────────────────────────────────────────
+
+function ColumnPicker({ visibleCols, onToggle }: { visibleCols: Set<ColId>; onToggle: (col: ColId) => void }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs">
+          <Columns3 className="h-3.5 w-3.5" />
+          Columns
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-44">
+        {COLUMNS.filter((c) => c.id !== "indicators").map((c) => (
+          <DropdownMenuItem key={c.id} className="text-xs"
+            onClick={(e) => { e.preventDefault(); onToggle(c.id); }}>
+            <span className="mr-auto">{c.label || c.id}</span>
+            {visibleCols.has(c.id) && <span className="text-muted-foreground ml-2">✓</span>}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+// ─── PurchasingPage ───────────────────────────────────────────────────────────
 
 export default function PurchasingPage() {
-  // Row selection
-  const [selectedRowIds, setSelectedRowIds] = useState<Set<string>>(new Set());
+  const defaultVisible = new Set<ColId>(COLUMNS.filter((c) => !c.hiddenByDefault).map((c) => c.id));
 
-  // Group toggle
-  const [groupByMaterialVendor, setGroupByMaterialVendor] = useState(true);
-
-  // Collapsed group state — keyed by materialSpecName
-  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
-
-  // Column visibility
-  const [hiddenColumns, setHiddenColumns] = useState<Set<ColumnName>>(
-    new Set(DEFAULT_HIDDEN)
+  const [visibleCols, setVisibleCols]   = useState<Set<ColId>>(defaultVisible);
+  const [sortMode, setSortMode]         = useState<"default" | "column">("default");
+  const [activeSortCol, setActiveSortCol] = useState<ColId | null>(null);
+  const [sortAsc, setSortAsc]           = useState(true);
+  const [filters, setFilters]           = useState<FiltersState>({});
+  const [selected, setSelected]         = useState<Set<string>>(new Set());
+  const [expandedVendors, setExpandedVendors] = useState<Set<string>>(
+    () => new Set(groupByVendor(PURCHASING_ROWS).map((g) => g.vendorName))
   );
 
-  // Filters
-  const [filterMaterialSpec, setFilterMaterialSpec] = useState<string[]>([]);
-  const [filterVendor, setFilterVendor] = useState<string[]>([]);
-  const [filterSubStatus, setFilterSubStatus] = useState<Array<PurchaseSubStatus | "__blank__">>([]);
-  const [filterProcurementType, setFilterProcurementType] = useState<ProcurementType[]>([]);
-  const [filterPurchaseState, setFilterPurchaseState] = useState<PurchaseState[]>([]);
-
-  // Filter option lists (derived from full data set, not filtered — so options don't disappear)
-  const allMaterialSpecs = useMemo(
-    () => Array.from(new Set(PURCHASING_ROWS.map((r) => r.materialSpecName))).sort(),
-    []
-  );
-  const allVendors = useMemo(() => {
-    const s = new Set<string>();
-    PURCHASING_ROWS.forEach((r) => s.add(r.vendorOverride ?? r.vendorName ?? "(No Vendor)"));
-    return Array.from(s).sort();
-  }, []);
-  const allSubStatuses: Array<PurchaseSubStatus | "__blank__"> = [
-    "__blank__",
-    "Stock Checked — No Material",
-    "RFQ Pending",
-    "Quote Received",
-    "Order Placed",
-    "Delayed",
-  ];
-  const allProcTypes: ProcurementType[] = ["Make", "Buy", "MakeBuy"];
-  const allPurchaseStates: PurchaseState[] = ["Incomplete", "Blocked"];
-
-  // Filtered rows
-  const filteredRows = useMemo(
-    () =>
-      applyFilters(PURCHASING_ROWS, {
-        materialSpec: filterMaterialSpec,
-        vendor: filterVendor,
-        subStatus: filterSubStatus,
-        procurementType: filterProcurementType,
-        purchaseState: filterPurchaseState,
-      }),
-    [filterMaterialSpec, filterVendor, filterSubStatus, filterProcurementType, filterPurchaseState]
+  const filteredRows = useMemo(() => applyAllFilters(PURCHASING_ROWS, filters), [filters]);
+  const groupedView  = useMemo(() => groupByVendor(filteredRows), [filteredRows]);
+  const flatView     = useMemo(
+    () => activeSortCol ? sortRows(filteredRows, activeSortCol, sortAsc) : filteredRows,
+    [filteredRows, activeSortCol, sortAsc]
   );
 
-  // Cumulative qty (computed from filtered rows so it reflects current view)
-  const cumulativeQtyMap = useMemo(() => computeCumulativeQty(filteredRows), [filteredRows]);
+  const displayRows  = sortMode === "column" ? flatView : filteredRows;
+  const allRowIds    = displayRows.map((r) => r.rowId);
+  const allSelected  = allRowIds.length > 0 && allRowIds.every((id) => selected.has(id));
+  const someSelected = !allSelected && allRowIds.some((id) => selected.has(id));
 
-  // Grouped data
-  const materialGroups = useMemo(() => groupRows(filteredRows), [filteredRows]);
+  function handleSort(col: ColId) {
+    if (sortMode === "column" && activeSortCol === col) {
+      setSortAsc((p) => !p);
+    } else {
+      setActiveSortCol(col); setSortAsc(true); setSortMode("column");
+    }
+  }
 
-  // Visible column count (for colSpan)
-  const visibleColCount = useMemo(
-    () =>
-      1 + // select checkbox (always visible)
-      ALL_COLUMNS.filter((c) => !hiddenColumns.has(c)).length,
-    [hiddenColumns]
-  );
+  function handleSortDir(col: ColId, asc: boolean) {
+    setActiveSortCol(col); setSortAsc(asc); setSortMode("column");
+  }
 
-  // ── Selection handlers ─────────────────────────────────────────────────────
+  function handleClearSort() { setActiveSortCol(null); setSortMode("default"); }
+  function handleHide(col: ColId) { setVisibleCols((p) => { const n = new Set(p); n.delete(col); return n; }); }
+  function handleApplyFilter(col: ColId, f: ColFilter) { setFilters((p) => ({ ...p, [col]: f })); }
+  function handleRemoveFilter(col: ColId) { setFilters((p) => { const n = { ...p }; delete n[col]; return n; }); }
+  function handleToggleCol(col: ColId) {
+    setVisibleCols((p) => { const n = new Set(p); n.has(col) ? n.delete(col) : n.add(col); return n; });
+  }
+  function handleSelectAll() {
+    setSelected(allSelected ? new Set() : new Set(allRowIds));
+  }
+  function handleSelectToggle(rowId: string) {
+    setSelected((p) => { const n = new Set(p); n.has(rowId) ? n.delete(rowId) : n.add(rowId); return n; });
+  }
+  function handleToggleVendor(vendor: string) {
+    setExpandedVendors((p) => { const n = new Set(p); n.has(vendor) ? n.delete(vendor) : n.add(vendor); return n; });
+  }
 
-  const toggleSelectRow = useCallback((rowId: string) => {
-    setSelectedRowIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(rowId)) next.delete(rowId);
-      else next.add(rowId);
-      return next;
-    });
-  }, []);
+  const visibleColList = COLUMNS.filter((c) => visibleCols.has(c.id));
+  const colSpan = visibleColList.length + 1;
+  const activeFilterCount = Object.keys(filters).length;
 
-  const toggleSelectAll = useCallback(() => {
-    setSelectedRowIds((prev) => {
-      const allIds = filteredRows.map((r) => r.rowId);
-      if (allIds.every((id) => prev.has(id))) return new Set(); // deselect all
-      return new Set(allIds);
-    });
-  }, [filteredRows]);
-
-  // ── Group collapse ─────────────────────────────────────────────────────────
-
-  const toggleCollapse = useCallback((materialSpec: string) => {
-    setCollapsedGroups((prev) => {
-      const next = new Set(prev);
-      if (next.has(materialSpec)) next.delete(materialSpec);
-      else next.add(materialSpec);
-      return next;
-    });
-  }, []);
-
-  // ── Create Supply Order action ─────────────────────────────────────────────
-
-  const handleCreateSupplyOrder = useCallback(() => {
-    if (selectedRowIds.size === 0) return;
-    toast.info(`Supply Order draft — coming in Phase 2`, {
-      description: `${selectedRowIds.size} row${selectedRowIds.size !== 1 ? "s" : ""} selected: ${Array.from(selectedRowIds).join(", ")}`,
-    });
-  }, [selectedRowIds]);
-
-  // ── Render ─────────────────────────────────────────────────────────────────
-
-  const allFilteredIds = filteredRows.map((r) => r.rowId);
-  const allSelected = allFilteredIds.length > 0 && allFilteredIds.every((id) => selectedRowIds.has(id));
-  const someSelected = !allSelected && allFilteredIds.some((id) => selectedRowIds.has(id));
+  const colHeaderProps = {
+    sortMode, activeSortCol, sortAsc, allRows: PURCHASING_ROWS,
+    onSort: handleSort, onSortDir: handleSortDir, onClearSort: handleClearSort,
+    onHide: handleHide, onApplyFilter: handleApplyFilter, onRemoveFilter: handleRemoveFilter,
+  };
 
   return (
-    <div className="flex flex-col h-screen overflow-hidden bg-background">
-      {/* ── Page Header ─────────────────────────────────────────────────── */}
-      <div className="shrink-0 border-b border-border px-6 py-3">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-base font-semibold text-foreground">Purchasing</h1>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              {filteredRows.length} production row{filteredRows.length !== 1 ? "s" : ""} · Open Purchase steps
-            </p>
-          </div>
+    <div className="flex flex-col h-screen bg-background">
+      {/* Toolbar */}
+      <div className="flex items-center justify-between gap-3 px-4 py-2.5 border-b border-border bg-card shrink-0">
+        <div className="flex items-center gap-2">
+          <h1 className="text-sm font-semibold text-foreground">Purchasing</h1>
+          {activeFilterCount > 0 && (
+            <span className="text-[11px] bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300 rounded px-1.5 py-0.5 font-medium">
+              {activeFilterCount} filter{activeFilterCount > 1 ? "s" : ""}
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          <ColumnPicker visibleCols={visibleCols} onToggle={handleToggleCol} />
+          <Button size="sm" className="h-8 text-xs" disabled={selected.size === 0}>
+            Create Supply Order{selected.size > 0 ? ` (${selected.size})` : ""}
+          </Button>
         </div>
       </div>
 
-      {/* ── Toolbar ─────────────────────────────────────────────────────── */}
-      <div className="shrink-0 border-b border-border bg-background px-4 py-2">
-        <div className="flex items-center gap-3 flex-wrap">
-          {/* Left: filters + group toggle */}
-          <div className="flex items-center gap-2 flex-wrap flex-1 min-w-0">
-            <MultiSelectFilter
-              label="Material Spec"
-              options={allMaterialSpecs}
-              selected={filterMaterialSpec}
-              onChange={setFilterMaterialSpec}
-            />
-            <MultiSelectFilter
-              label="Vendor"
-              options={allVendors}
-              selected={filterVendor}
-              onChange={setFilterVendor}
-            />
-            <MultiSelectFilter
-              label="Sub-Status"
-              options={allSubStatuses.map((s) => (s === "__blank__" ? "(Unchecked)" : s)) as any}
-              selected={filterSubStatus.map((s) => (s === "__blank__" ? "(Unchecked)" : s)) as any}
-              onChange={(vals: any[]) =>
-                setFilterSubStatus(
-                  vals.map((v) => (v === "(Unchecked)" ? "__blank__" : v)) as any
-                )
-              }
-            />
-            <MultiSelectFilter
-              label="Proc. Type"
-              options={allProcTypes}
-              selected={filterProcurementType}
-              onChange={setFilterProcurementType}
-            />
-            <MultiSelectFilter
-              label="Purchase State"
-              options={allPurchaseStates}
-              selected={filterPurchaseState}
-              onChange={setFilterPurchaseState}
-            />
-
-            <div className="w-px h-4 bg-border/60 mx-1" />
-
-            {/* Group toggle */}
-            <div className="flex items-center gap-2">
-              <Switch
-                id="group-toggle"
-                checked={groupByMaterialVendor}
-                onCheckedChange={setGroupByMaterialVendor}
-                className="h-4 w-7"
-              />
-              <Label htmlFor="group-toggle" className="text-xs text-muted-foreground cursor-pointer whitespace-nowrap">
-                Group by Material + Vendor
-              </Label>
-            </div>
-          </div>
-
-          {/* Right: Create SO + column picker */}
-          <div className="flex items-center gap-2 shrink-0">
-            <Button
-              onClick={handleCreateSupplyOrder}
-              disabled={selectedRowIds.size === 0}
-              size="sm"
-              className="h-7 px-3 text-xs"
-            >
-              Create Supply Order
-              {selectedRowIds.size > 0 && (
-                <span className="ml-1.5 inline-flex items-center justify-center h-4 w-4 rounded-full bg-white/20 text-[10px] font-bold">
-                  {selectedRowIds.size}
-                </span>
-              )}
-            </Button>
-            <ColumnPicker hiddenColumns={hiddenColumns} onChange={setHiddenColumns} />
-          </div>
-        </div>
-      </div>
-
-      {/* ── Grid ────────────────────────────────────────────────────────── */}
+      {/* Grid */}
       <div className="flex-1 overflow-auto">
-        <table className="w-full border-collapse text-sm">
-          {/* Column widths */}
-          <colgroup>
-            <col style={{ width: "32px" }} />
-            {!hiddenColumns.has("Production Row ID") && <col style={{ width: "130px" }} />}
-            {!hiddenColumns.has("Part Number") && <col style={{ width: "110px" }} />}
-            {!hiddenColumns.has("Part Name") && <col style={{ width: "180px" }} />}
-            {!hiddenColumns.has("Material Spec") && <col style={{ width: "100px" }} />}
-            {!hiddenColumns.has("Stock Size") && <col style={{ width: "110px" }} />}
-            {!hiddenColumns.has("Procurement Type") && <col style={{ width: "90px" }} />}
-            {!hiddenColumns.has("Vendor") && <col style={{ width: "140px" }} />}
-            {!hiddenColumns.has("Priority") && <col style={{ width: "60px" }} />}
-            {!hiddenColumns.has("Due Date") && <col style={{ width: "90px" }} />}
-            {!hiddenColumns.has("Demand Qty") && <col style={{ width: "80px" }} />}
-            {!hiddenColumns.has("Cumulative Qty") && <col style={{ width: "80px" }} />}
-            {!hiddenColumns.has("Purchase State") && <col style={{ width: "90px" }} />}
-            {!hiddenColumns.has("Sub-Status") && <col style={{ width: "180px" }} />}
-            {!hiddenColumns.has("Supply Order Ref") && <col style={{ width: "110px" }} />}
-            {!hiddenColumns.has("ETA") && <col style={{ width: "80px" }} />}
-            {!hiddenColumns.has("Indicators") && <col style={{ width: "70px" }} />}
-          </colgroup>
-
-          {/* Header */}
+        <table className="w-max border-collapse text-sm">
           <thead>
-            <tr className="border-b-2 border-border bg-muted/30 sticky top-0 z-10">
-              {/* Select all */}
-              <th className="w-8 px-2 py-2 align-middle">
-                <input
-                  type="checkbox"
-                  checked={allSelected}
-                  ref={(el) => {
-                    if (el) el.indeterminate = someSelected;
-                  }}
-                  onChange={toggleSelectAll}
-                  className="h-3.5 w-3.5 rounded border-border accent-foreground cursor-pointer"
+            <tr>
+              <th className="group sticky top-0 z-10 bg-card px-3 py-2.5 border-b border-border w-8 min-w-[32px] text-left">
+                <Checkbox
+                  checked={allSelected || (someSelected ? "indeterminate" : false)}
+                  onCheckedChange={handleSelectAll}
+                  className="h-3.5 w-3.5"
+                  aria-label="Select all"
                 />
               </th>
-              {!hiddenColumns.has("Production Row ID") && (
-                <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">Row ID</th>
-              )}
-              {!hiddenColumns.has("Part Number") && (
-                <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground whitespace-nowrap">Part #</th>
-              )}
-              {!hiddenColumns.has("Part Name") && (
-                <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">Part Name</th>
-              )}
-              {!hiddenColumns.has("Material Spec") && (
-                <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground whitespace-nowrap">Material Spec</th>
-              )}
-              {!hiddenColumns.has("Stock Size") && (
-                <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground whitespace-nowrap">Stock Size</th>
-              )}
-              {!hiddenColumns.has("Procurement Type") && (
-                <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground whitespace-nowrap">Proc. Type</th>
-              )}
-              {!hiddenColumns.has("Vendor") && (
-                <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">Vendor</th>
-              )}
-              {!hiddenColumns.has("Priority") && (
-                <th className="px-3 py-2 text-right text-xs font-medium text-muted-foreground">Pri</th>
-              )}
-              {!hiddenColumns.has("Due Date") && (
-                <th className="px-3 py-2 text-right text-xs font-medium text-muted-foreground whitespace-nowrap">Due Date</th>
-              )}
-              {!hiddenColumns.has("Demand Qty") && (
-                <th className="px-3 py-2 text-right text-xs font-medium text-muted-foreground whitespace-nowrap">Demand</th>
-              )}
-              {!hiddenColumns.has("Cumulative Qty") && (
-                <th className="px-3 py-2 text-right text-xs font-medium text-muted-foreground whitespace-nowrap">Cumul. Qty</th>
-              )}
-              {!hiddenColumns.has("Purchase State") && (
-                <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">State</th>
-              )}
-              {!hiddenColumns.has("Sub-Status") && (
-                <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">Sub-Status</th>
-              )}
-              {!hiddenColumns.has("Supply Order Ref") && (
-                <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground whitespace-nowrap">Supply Order</th>
-              )}
-              {!hiddenColumns.has("ETA") && (
-                <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">ETA</th>
-              )}
-              {!hiddenColumns.has("Indicators") && (
-                <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">Flags</th>
-              )}
+              {visibleColList.map((col) => (
+                <ColHeader key={col.id} meta={col} activeFilter={filters[col.id] ?? null} {...colHeaderProps} />
+              ))}
             </tr>
           </thead>
-
-          <tbody>
-            {filteredRows.length === 0 && (
-              <tr>
-                <td colSpan={visibleColCount} className="px-6 py-12 text-center text-sm text-muted-foreground">
-                  No rows match the current filters.
-                </td>
-              </tr>
-            )}
-
-            {groupByMaterialVendor
-              ? /* Grouped view */
-                materialGroups.map((group) => {
-                  const collapsed = collapsedGroups.has(group.materialSpecName);
-                  const totalRows = group.subGroups.reduce((s, sg) => s + sg.rows.length, 0);
-
-                  return (
-                    <React.Fragment key={group.materialSpecName}>
-                      <MaterialGroupHeader
-                        materialSpec={group.materialSpecName}
-                        totalRows={totalRows}
-                        collapsed={collapsed}
-                        onToggle={() => toggleCollapse(group.materialSpecName)}
-                        colSpan={visibleColCount}
+          {sortMode === "column" ? (
+            <tbody>
+              {flatView.map((row) => (
+                <ProductionRow key={row.rowId} row={row} visibleCols={visibleCols}
+                  selected={selected.has(row.rowId)} onSelectToggle={handleSelectToggle} />
+              ))}
+            </tbody>
+          ) : (
+            groupedView.map((vg) => {
+              const expanded  = expandedVendors.has(vg.vendorName);
+              const totalRows = vg.subGroups.reduce((s, sg) => s + sg.rows.length, 0);
+              return (
+                <tbody key={vg.vendorName}>
+                  <VendorGroupHeader vendorName={vg.vendorName} rowCount={totalRows}
+                    colSpan={colSpan} expanded={expanded}
+                    onToggle={() => handleToggleVendor(vg.vendorName)} />
+                  {expanded && vg.subGroups.map((sg) => (
+                    <React.Fragment key={`${vg.vendorName}|${sg.materialSpecName}`}>
+                      <MaterialSubGroupHeader
+                        materialSpecName={sg.materialSpecName}
+                        rowCount={sg.rows.length}
+                        colSpan={colSpan}
                       />
-
-                      {!collapsed &&
-                        group.subGroups.map((subGroup) => (
-                          <React.Fragment key={subGroup.vendorName}>
-                            <VendorSubGroupHeader
-                              vendorName={subGroup.vendorName}
-                              rowCount={subGroup.rows.length}
-                              colSpan={visibleColCount}
-                            />
-                            {subGroup.rows.map((row) => (
-                              <ProductionRow
-                                key={row.rowId}
-                                row={row}
-                                cumulativeQty={cumulativeQtyMap.get(row.partId) ?? row.demandQty}
-                                selected={selectedRowIds.has(row.rowId)}
-                                onToggleSelect={toggleSelectRow}
-                                hiddenColumns={hiddenColumns}
-                                visibleColCount={visibleColCount}
-                              />
-                            ))}
-                          </React.Fragment>
-                        ))}
+                      {sg.rows.map((row) => (
+                        <ProductionRow key={row.rowId} row={row} visibleCols={visibleCols}
+                          selected={selected.has(row.rowId)} onSelectToggle={handleSelectToggle} />
+                      ))}
                     </React.Fragment>
-                  );
-                })
-              : /* Flat view */
-                filteredRows.map((row) => (
-                  <ProductionRow
-                    key={row.rowId}
-                    row={row}
-                    cumulativeQty={cumulativeQtyMap.get(row.partId) ?? row.demandQty}
-                    selected={selectedRowIds.has(row.rowId)}
-                    onToggleSelect={toggleSelectRow}
-                    hiddenColumns={hiddenColumns}
-                    visibleColCount={visibleColCount}
-                  />
-                ))}
-          </tbody>
+                  ))}
+                </tbody>
+              );
+            })
+          )}
         </table>
       </div>
 
-      {/* ── Multi-select bottom bar ──────────────────────────────────────── */}
-      {selectedRowIds.size > 0 && (
-        <div className="shrink-0 fixed bottom-0 left-0 right-0 z-20 flex items-center gap-3 px-4 py-2.5 border-t border-border bg-background/95 backdrop-blur-sm shadow-lg">
-          <span className="text-xs font-medium text-foreground">
-            {selectedRowIds.size} row{selectedRowIds.size !== 1 ? "s" : ""} selected
-          </span>
-          <div className="h-4 w-px bg-border" />
-          <Button
-            size="sm"
-            className="h-7 px-3 text-xs"
-            onClick={handleCreateSupplyOrder}
-          >
-            Create Supply Order ({selectedRowIds.size})
-          </Button>
-          <button
-            onClick={() => setSelectedRowIds(new Set())}
-            className="rounded px-2.5 py-1 text-xs font-medium bg-secondary text-secondary-foreground hover:bg-secondary/80 transition-colors"
-          >
-            Clear
-          </button>
-        </div>
-      )}
+      {/* Status bar */}
+      <div className="flex items-center gap-4 px-4 py-1.5 border-t border-border bg-card shrink-0 text-xs text-muted-foreground">
+        <span>{filteredRows.length} rows</span>
+        {filteredRows.length !== PURCHASING_ROWS.length && (
+          <span className="text-blue-500">{PURCHASING_ROWS.length - filteredRows.length} hidden by filter</span>
+        )}
+        {selected.size > 0 && <span>{selected.size} selected</span>}
+      </div>
     </div>
   );
 }
