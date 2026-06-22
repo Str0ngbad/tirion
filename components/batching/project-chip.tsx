@@ -64,40 +64,75 @@ export default function ProjectChip({
     : undefined;
 
   const meta = color && color in PROJECT_COLOR_MAP ? PROJECT_COLOR_MAP[color as ProjectColor] : null;
-  const bg = meta ? meta.hex : "#6b7280";
-  const textColor = meta ? (meta.text === "white" ? "#ffffff" : "#000000") : "#ffffff";
+  const accentHex = meta ? meta.hex : "#6b7280";
 
+  const cursorClass = disabled
+    ? "cursor-not-allowed opacity-50"
+    : isAnchoredRoot
+    ? "cursor-default"
+    : "cursor-grab active:cursor-grabbing hover:shadow-md";
+
+  if (isAnchoredRoot) {
+    // Open host chip — full colored background, high visual prominence
+    const bgHex = accentHex;
+    const textColor = meta ? (meta.text === "white" ? "#ffffff" : "#000000") : "#ffffff";
+    return (
+      <div
+        ref={setNodeRef}
+        style={{ ...style, backgroundColor: bgHex, color: textColor }}
+        {...listeners}
+        {...attributes}
+        className={[
+          "relative inline-flex flex-row items-center gap-1 rounded-md px-2.5 py-0.5 text-xs select-none whitespace-nowrap",
+          "shadow-sm transition-shadow",
+          isDragging ? "opacity-0" : "",
+          !isAtHome ? "opacity-90" : "",
+          cursorClass,
+        ]
+          .filter(Boolean)
+          .join(" ")}
+        title={`WO for ${topLevelRef} — Qty ${demandQty} (root — anchored)`}
+      >
+        <Anchor className="h-3 w-3 opacity-70 shrink-0" strokeWidth={3} aria-label="Root of batch" />
+        <span className="font-mono font-semibold">{topLevelRef}</span>
+        <span className="opacity-60">/</span>
+        <span className="opacity-80">Qty: {demandQty}</span>
+      </div>
+    );
+  }
+
+  // Candidate chip — crescent left-stripe accent, lighter visual weight
   return (
     <div
       ref={setNodeRef}
-      style={{ ...style, backgroundColor: bg, color: textColor }}
+      style={style}
       {...listeners}
       {...attributes}
       className={[
-        "relative inline-flex flex-row items-center gap-1 rounded-md px-2.5 py-0.5 text-xs select-none whitespace-nowrap",
+        "relative inline-flex flex-row items-center gap-1 rounded-md text-xs select-none whitespace-nowrap overflow-hidden",
+        "border border-border/50 bg-card text-foreground",
         "shadow-sm transition-shadow",
         isDragging ? "opacity-0" : "",
         !isAtHome ? "opacity-90" : "",
-        disabled
-          ? "cursor-not-allowed opacity-50"
-          : isAnchoredRoot
-          ? "cursor-default"
-          : "cursor-grab active:cursor-grabbing hover:shadow-md",
+        cursorClass,
       ]
         .filter(Boolean)
         .join(" ")}
-      title={
-        isRoot
-          ? `WO for ${topLevelRef} — Qty ${demandQty} (root — anchored)`
-          : `WO for ${topLevelRef} — Qty ${demandQty}`
-      }
+      title={`WO for ${topLevelRef} — Qty ${demandQty}`}
     >
-      {isRoot && (
-        <Anchor className="h-3 w-3 opacity-70 shrink-0" strokeWidth={3} aria-label="Root of batch" />
-      )}
-      <span className="font-mono font-semibold">{topLevelRef}</span>
-      <span className="opacity-60">/</span>
-      <span className="opacity-80">Qty: {demandQty}</span>
+      {/* Layer 1: full-height colored background */}
+      <span className="absolute inset-0" style={{ backgroundColor: accentHex }} />
+      {/* Layer 2: card overlay starting at left-[5px], leaving a ~5px colored stripe */}
+      <span className="absolute inset-0 left-[5px] rounded-l-sm bg-card" />
+      {/* Layer 3: content */}
+      <span className="relative inline-flex flex-row items-center gap-1 pl-3 pr-2.5 py-0.5">
+        {isRoot && (
+          <Anchor className="h-3 w-3 opacity-70 shrink-0" strokeWidth={3} aria-label="Root of batch" />
+        )}
+        <span className="font-mono font-semibold">{topLevelRef}</span>
+        <span className="opacity-60">/</span>
+        <span className="opacity-80">Qty: {demandQty}</span>
+      </span>
     </div>
   );
 }
@@ -111,17 +146,17 @@ type OverlayProps = {
 
 export function ProjectChipOverlay({ topLevelRef, demandQty, color }: OverlayProps) {
   const meta = color && color in PROJECT_COLOR_MAP ? PROJECT_COLOR_MAP[color as ProjectColor] : null;
-  const bg = meta ? meta.hex : "#6b7280";
-  const textColor = meta ? (meta.text === "white" ? "#ffffff" : "#000000") : "#ffffff";
+  const accentHex = meta ? meta.hex : "#6b7280";
 
   return (
-    <div
-      style={{ backgroundColor: bg, color: textColor }}
-      className="inline-flex flex-row items-center gap-1 rounded-md px-2.5 py-0.5 text-xs shadow-lg cursor-grabbing rotate-2"
-    >
-      <span className="font-mono font-semibold">{topLevelRef}</span>
-      <span className="opacity-60">/</span>
-      <span className="opacity-80">Qty: {demandQty}</span>
+    <div className="relative inline-flex flex-row items-center gap-1 rounded-md text-xs overflow-hidden border border-border/50 bg-card text-foreground shadow-lg cursor-grabbing rotate-2">
+      <span className="absolute inset-0" style={{ backgroundColor: accentHex }} />
+      <span className="absolute inset-0 left-[5px] rounded-l-sm bg-card" />
+      <span className="relative inline-flex flex-row items-center gap-1 pl-3 pr-2.5 py-0.5">
+        <span className="font-mono font-semibold">{topLevelRef}</span>
+        <span className="opacity-60">/</span>
+        <span className="opacity-80">Qty: {demandQty}</span>
+      </span>
     </div>
   );
 }
