@@ -20,7 +20,7 @@ export function RoutingPills({ steps, activeStepIndex }: Props) {
           <span
             key={step.stepIndex}
             className={[
-              "relative inline-flex shrink-0 items-center overflow-hidden rounded-sm border text-[10px] font-medium",
+              "relative inline-flex shrink-0 items-center overflow-hidden rounded-sm border text-xs font-medium",
               isActive
                 ? "border-foreground/40 bg-card text-foreground"
                 : "border-border/50 bg-card text-foreground",
@@ -31,15 +31,10 @@ export function RoutingPills({ steps, activeStepIndex }: Props) {
               className="absolute inset-0"
               style={{ backgroundColor: cssVar ?? "#6b7280" }}
             />
-            {/* Layer 2: card-colored overlay starting at left-[5px], leaving a ~5px colored stripe */}
-            <span
-              className={[
-                "absolute inset-0 left-[5px] rounded-l-sm",
-                isActive ? "bg-card" : "bg-card",
-              ].join(" ")}
-            />
+            {/* Layer 2: card overlay from left-[5px], leaving a ~5px colored stripe */}
+            <span className="absolute inset-0 left-[5px] rounded-l-sm bg-card" />
             {/* Layer 3: text content above the absolute layers */}
-            <span className="relative pl-2.5 pr-1.5 py-0.5 leading-none">
+            <span className="relative pl-2.5 pr-1.5 py-0.5">
               {step.processTypeName}
             </span>
           </span>

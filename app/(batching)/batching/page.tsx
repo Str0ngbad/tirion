@@ -875,7 +875,7 @@ function CandidateTableRow({
           {formatDate(derived.dueDate)}
         </span>
       </td>
-      <td className="px-4 py-1.5 align-middle">
+      <td className="px-3 py-1.5 align-middle">
         <RoutingPills steps={candidate.routingSteps} activeStepIndex={null} />
       </td>
     </tr>
@@ -963,7 +963,7 @@ function OpenProductionTableRow({
           {formatDate(dueDate)}
         </span>
       </td>
-      <td className="px-4 py-1.5 align-middle">
+      <td className="px-3 py-1.5 align-middle">
         <RoutingPills steps={[]} activeStepIndex={row.activeStepIndex} />
       </td>
     </tr>
@@ -1809,7 +1809,7 @@ export default function BatchingPage() {
                     <th className="px-4 py-2 text-right text-xs font-semibold text-muted-foreground">Planned</th>
                     <th className="px-4 py-2 text-right text-xs font-semibold text-muted-foreground">Priority</th>
                     <th className="px-4 py-2 text-right text-xs font-semibold text-muted-foreground">Due Date</th>
-                    <th className="px-4 py-2 text-left text-xs font-semibold text-muted-foreground">Routing</th>
+                    <th className="px-3 py-2 text-left text-xs font-semibold text-muted-foreground">Routing</th>
                   </tr>
                 </thead>
                 <tbody>
