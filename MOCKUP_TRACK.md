@@ -18,6 +18,89 @@ Entries are ordered most recent first.
 
 ---
 
+## Session: Purchasing Lens — Phase 1 Mockup (2026-06-22)
+
+### Commits in this session
+
+1. `feat(mockup): Purchasing Lens Phase 1 — grid, grouping, toolbar, sub-status`
+
+### Scope
+
+Built `app/mockups/purchasing/page.tsx` and `app/mockups/purchasing/_data.ts` —
+a self-contained Phase 1 mockup of the Purchasing Lens grid. No side panel, no
+Supply Order modal.
+
+**What's built:**
+- Toolbar: five multi-select filter dropdowns (Material Spec, Vendor, Sub-Status,
+  Proc. Type, Purchase State), a Group by Material + Vendor toggle switch, a
+  primary "Create Supply Order" button (disabled when no rows selected; enabled
+  with count badge when 1+ rows selected), and a column picker (show/hide all
+  16 columns).
+- Grouped grid: Material Spec as primary group header (collapsible with
+  chevron indicator), Vendor as sub-group within each material group. Flat
+  mode when toggle is off.
+- Row selection: per-row checkbox + select-all in header. Drives "Create
+  Supply Order" button state. Multi-select bottom bar appears when rows are
+  selected, with "Create Supply Order (N)" and "Clear" actions.
+- Indicators column: Red Flag (AlertCircle, red), Yellow Flag (AlertTriangle,
+  amber), White Flag (Flag icon, muted border). Display order Red → Yellow →
+  White per Cluster 9.
+- Sub-status visual treatment: blank rows render "— unchecked" in muted gray
+  (`text-muted-foreground/40`); Delayed renders as amber pill; all other set
+  values render as plain text.
+- Procurement Type chip: Make (emerald), Buy (sky blue), MakeBuy (amber) —
+  distinct from ProcessTypeChip since Make/Buy/MakeBuy are not process types.
+- Purchase State badge: Incomplete (muted border), Blocked (red/destructive).
+- Column picker defaults: Cumulative Qty, Supply Order Ref, ETA hidden by
+  default (available via picker).
+- WO override vendor: renders vendor name with "WO override" sub-label in
+  muted italic when a WO-level vendor override is set.
+- Batch row IDs show constituent project numbers as a secondary line below
+  the batch ID (e.g., "10030 · 10121 · 10412").
+- Toast placeholder on "Create Supply Order": "Supply Order draft — coming
+  in Phase 2" with selected row count and IDs in description.
+
+**Mock data covers all required scenarios:**
+- Blank sub-status (unchecked) rows: B-042, WO-10412.01, WO-10489.03, B-038
+- Sub-status variety: Stock Checked — No Material, RFQ Pending, Quote Received,
+  Order Placed, Delayed
+- Grouping: 4 material groups — 1018 Flat|Ryerson (4 rows), 6061 Flat split
+  across National Aluminum (2 rows) + Midwest Metals (1 row, WO vendor override),
+  12L14|Ryerson (1 lone row), 6061 Round|National Aluminum (2 rows)
+- Batch rows + WO rows mixed throughout
+- Indicators: Red Flag on WO-10412.01, Yellow Flag on WO-10030.03, White Flag
+  on WO-10489.03
+- Cumulative Qty: partId 201 (Slotted Clamp Bar) appears in B-042 (qty 4) and
+  WO-10121.05 (qty 3) → cumul = 7
+- Priority and Due Date spread: priority 1–5, dates Jul 15 through Oct 15 2026
+
+### Verification (Playwright, 2026-06-22)
+
+1. Grid loads grouped by Material Spec → Vendor ✓
+2. Blank sub-status rows show "— unchecked" in muted gray; distinct from set
+   values ✓
+3. "Delayed" sub-status renders as amber pill ✓
+4. Selecting a row enables "Create Supply Order" button with count badge ✓
+5. Clicking "Create Supply Order" shows placeholder toast with row list ✓
+6. Collapsing 1018 Flat group hides all 4 member rows; header stays with ► ✓
+7. Group toggle off → flat list of all 10 rows, no group headers ✓
+8. Indicators confirmed in DOM: WO-10030.03 Yellow Flag, WO-10412.01 Red Flag,
+   WO-10489.03 White Flag ✓
+9. Procurement Type chips visually distinct: Make=emerald, Buy=sky, MakeBuy=amber ✓
+10. Column picker opens; unchecked columns (Cumulative Qty, Supply Order Ref,
+    ETA) confirmed hidden by default; toggling shows/hides them ✓
+
+### Spec gaps — for implementation handoff
+
+| Gap | Description |
+|-----|-------------|
+| Project ID / Projects columns excluded from grid | The spec's Grid Columns section lists "Project ID" (for WO rows) and "Projects" (for batch rows). Per the Phase 1 prompt, these were intentionally excluded. Project identity is still surfaced: WO row IDs encode the project number (WO-10030.03 → project 10030); Batch row IDs show constituent project numbers as a secondary sub-line under the batch ID. Whether the full columns are needed or whether this treatment is sufficient should be evaluated against real usage before implementation locks the column set. |
+| Procurement Type chip is custom (not ProcessTypeChip) | Make/Buy/MakeBuy is a part attribute, not a process step. A custom chip was created using color-coded borders and backgrounds. ProcessTypeChip from `components/process-type-chip.tsx` applies only to process step types and was not used here. Implementation should decide whether to extract a shared `ProcurementTypeChip` component. |
+| Sub-group creation by WO vendor override | When a row has a WO-level vendor override (WO-10030.07 Vise Plate, override to Midwest Metals), the grouping algorithm places it in a separate sub-group under the same Material Spec, separate from the Part's Default Vendor sub-group. This is technically correct (effective vendor differs) but may be surprising to buyers who expect all 6061 Flat rows to appear together under National Aluminum. Spec is silent on this edge case — needs buyer workflow validation. |
+| Table overflows at 1280px (graceful horizontal scroll) | Default visible columns total ~1462px at stated column widths. The overflow area (Sub-Status + Flags) requires ~182px of horizontal scroll at 1280px. This is within the "graceful horizontal scroll" tolerance called out in the prompt. Implementation should revisit whether Sub-Status warrants a narrower minimum width or whether some narrower columns (Stock Size, Material Spec) could be truncated at smaller viewports. |
+
+---
+
 ## Session: Batching Lens — Consolidated Handoff Doc (2026-06-20)
 
 ### Commits in this session
