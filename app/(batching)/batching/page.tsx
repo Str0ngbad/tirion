@@ -365,7 +365,8 @@ function multiplyPlannedQty(woIds: number[], multiplier: number, state: SessionS
   for (const woId of woIds) {
     if (!state.lockedWoIds.has(woId)) continue;
     const derived = getDerivedValues(woId, candidates, state.chipHome);
-    newPlannedQty[woId] = Math.max(Math.round(derived.demand * multiplier), derived.demand);
+    const current = state.plannedQty[woId] ?? derived.demand;
+    newPlannedQty[woId] = Math.max(Math.round(current * multiplier), derived.demand);
     count++;
   }
   return { newState: { ...state, plannedQty: newPlannedQty }, count };
@@ -996,7 +997,7 @@ function MultiSelectToolbar({
   const showQp = viewMode === "QuantityPlanning" || viewMode === "All";
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-20 flex items-center gap-3 px-4 py-2.5 border-t border-border bg-background/95 backdrop-blur-sm shadow-lg">
+    <div className="flex items-center gap-3 px-4 py-2 border-b border-border bg-sky-500/5 shrink-0 flex-wrap">
       <span className="text-xs font-medium text-foreground shrink-0">
         {selectedCount} row{selectedCount !== 1 ? "s" : ""} selected
       </span>
@@ -1094,6 +1095,8 @@ export default function BatchingPage() {
   const [resetModalOpen, setResetModalOpen] = useState(false);
   const [autoBatchDropdownOpen, setAutoBatchDropdownOpen] = useState(false);
   const [filterSearch, setFilterSearch] = useState("");
+  const [routingFilter, setRoutingFilter] = useState<Record<string, "include" | "exclude">>({});
+  const [routingFilterOpen, setRoutingFilterOpen] = useState(false);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -1102,6 +1105,25 @@ export default function BatchingPage() {
 
   const openHostIds = useMemo(() => new Set(openRows.map((r) => r.openHostId)), [openRows]);
   const partIdsWithOpenWork = useMemo(() => new Set(openRows.map((r) => r.partId)), [openRows]);
+
+  // Derive available process types from all candidates (union of all routingStep names)
+  const availableProcessTypes = useMemo(() => {
+    const names = new Set<string>();
+    for (const c of candidates) {
+      for (const s of c.routingSteps) names.add(s.processTypeName);
+    }
+    return [...names].sort();
+  }, [candidates]);
+
+  const passesRoutingFilter = useCallback((steps: Array<{ processTypeName: string }>) => {
+    if (Object.keys(routingFilter).length === 0) return true;
+    const stepNames = new Set(steps.map((s) => s.processTypeName));
+    for (const [name, dir] of Object.entries(routingFilter)) {
+      if (dir === "include" && !stepNames.has(name)) return false;
+      if (dir === "exclude" && stepNames.has(name)) return false;
+    }
+    return true;
+  }, [routingFilter]);
 
   // Candidate groups by partId
   const candidatesByPartId = useMemo(() => {
@@ -1154,21 +1176,28 @@ export default function BatchingPage() {
     return nonSingletonPartIds
       .map((partId) => {
         const all = candidatesByPartId.get(partId) ?? [];
+        // Routing filter applies at group level — use first candidate's steps
+        if (all.length > 0 && !passesRoutingFilter(all[0]!.routingSteps)) {
+          return { partId, candidates: [] as CandidateRow[] };
+        }
         const visible = all.filter((c) => passesSearch(c) && passesViewMode(c.workOrderId));
         return { partId, candidates: visible };
       })
       .filter((g) => g.candidates.length > 0 || (openRowsByPartId.get(g.partId)?.length ?? 0) > 0);
-  }, [nonSingletonPartIds, candidatesByPartId, passesSearch, passesViewMode, openRowsByPartId]);
+  }, [nonSingletonPartIds, candidatesByPartId, passesSearch, passesViewMode, openRowsByPartId, passesRoutingFilter]);
 
   const filteredSingletonGroups = useMemo(() => {
     return singletonPartIds
       .map((partId) => {
         const all = candidatesByPartId.get(partId) ?? [];
+        if (all.length > 0 && !passesRoutingFilter(all[0]!.routingSteps)) {
+          return { partId, candidates: [] as CandidateRow[] };
+        }
         const visible = all.filter((c) => passesSearch(c) && passesViewMode(c.workOrderId));
         return { partId, candidates: visible };
       })
       .filter((g) => g.candidates.length > 0);
-  }, [singletonPartIds, candidatesByPartId, passesSearch, passesViewMode]);
+  }, [singletonPartIds, candidatesByPartId, passesSearch, passesViewMode, passesRoutingFilter]);
 
   // Open rows visible in current mode
   const openRowVisibleInMode = useCallback((openHostId: number) => {
@@ -1499,7 +1528,7 @@ export default function BatchingPage() {
   return (
     <>
       <DndContext sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
-        <div className={["flex flex-col bg-background text-foreground", selectedRowIds.size > 0 ? "h-full pb-14" : "h-full"].join(" ")}>
+        <div className="flex flex-col bg-background text-foreground h-full">
 
           {/* ── Toolbar ── */}
           <div className="flex items-center gap-3 px-4 py-2.5 border-b border-border bg-muted/30 shrink-0 flex-wrap">
@@ -1529,6 +1558,99 @@ export default function BatchingPage() {
               onChange={(e) => setFilterSearch(e.target.value)}
               className="rounded border border-border bg-background px-2.5 py-1 text-xs w-40 focus:outline-none focus:ring-1 focus:ring-ring"
             />
+
+            {/* Routing filter */}
+            {availableProcessTypes.length > 0 && (
+              <div className="relative flex shrink-0">
+                <button
+                  onClick={() => setRoutingFilterOpen((o) => !o)}
+                  className={[
+                    "flex items-center gap-1.5 rounded border px-2.5 py-1 text-xs transition-colors",
+                    Object.keys(routingFilter).length > 0
+                      ? "border-sky-500/50 bg-sky-500/10 text-foreground"
+                      : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground",
+                  ].join(" ")}
+                >
+                  Routing
+                  {Object.keys(routingFilter).length > 0 && (
+                    <span className="flex gap-0.5 font-medium">
+                      {Object.values(routingFilter).filter((v) => v === "include").length > 0 && (
+                        <span className="text-green-600">+{Object.values(routingFilter).filter((v) => v === "include").length}</span>
+                      )}
+                      {Object.values(routingFilter).filter((v) => v === "exclude").length > 0 && (
+                        <span className="text-red-500">−{Object.values(routingFilter).filter((v) => v === "exclude").length}</span>
+                      )}
+                    </span>
+                  )}
+                </button>
+                {routingFilterOpen && (
+                  <>
+                    <div className="fixed inset-0 z-10" onClick={() => setRoutingFilterOpen(false)} />
+                    <div className="absolute left-0 top-full mt-1 z-20 rounded border border-border bg-background shadow-lg w-64 py-2">
+                      <div className="grid grid-cols-[auto_1fr] gap-x-2 items-center px-3 pb-1">
+                        <div className="flex gap-4">
+                          <span className="text-[10px] uppercase tracking-wide text-muted-foreground w-11 text-center">Excl.</span>
+                          <span className="text-[10px] uppercase tracking-wide text-muted-foreground w-11 text-center">Incl.</span>
+                        </div>
+                        <span className="text-[10px] uppercase tracking-wide text-muted-foreground">Process</span>
+                      </div>
+                      <div className="flex flex-col px-3">
+                        {availableProcessTypes.map((name) => {
+                          const dir = routingFilter[name] ?? null;
+                          return (
+                            <div key={name} className="grid grid-cols-[auto_1fr] gap-x-2 items-center py-0.5">
+                              <div className="flex gap-4">
+                                <button
+                                  onClick={() => setRoutingFilter((prev) => {
+                                    const next = { ...prev };
+                                    if (next[name] === "exclude") delete next[name]; else next[name] = "exclude";
+                                    return next;
+                                  })}
+                                  className={["w-11 flex justify-center items-center h-5 rounded transition-colors",
+                                    dir === "exclude" ? "bg-red-500/15" : "text-muted-foreground hover:text-foreground"].join(" ")}
+                                >
+                                  <span className={["h-3.5 w-3.5 rounded-full border-2 flex items-center justify-center",
+                                    dir === "exclude" ? "border-red-500" : "border-muted-foreground"].join(" ")}>
+                                    {dir === "exclude" && <span className="h-1.5 w-1.5 rounded-full bg-red-500" />}
+                                  </span>
+                                </button>
+                                <button
+                                  onClick={() => setRoutingFilter((prev) => {
+                                    const next = { ...prev };
+                                    if (next[name] === "include") delete next[name]; else next[name] = "include";
+                                    return next;
+                                  })}
+                                  className={["w-11 flex justify-center items-center h-5 rounded transition-colors",
+                                    dir === "include" ? "bg-green-500/15" : "text-muted-foreground hover:text-foreground"].join(" ")}
+                                >
+                                  <span className={["h-3.5 w-3.5 rounded-full border-2 flex items-center justify-center",
+                                    dir === "include" ? "border-green-500" : "border-muted-foreground"].join(" ")}>
+                                    {dir === "include" && <span className="h-1.5 w-1.5 rounded-full bg-green-500" />}
+                                  </span>
+                                </button>
+                              </div>
+                              <span className="text-xs text-foreground">{name}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                      {Object.keys(routingFilter).length > 0 && (
+                        <div className="px-3 pt-1">
+                          <button onClick={() => setRoutingFilter({})} className="text-xs text-muted-foreground hover:underline underline-offset-2">
+                            Clear all
+                          </button>
+                        </div>
+                      )}
+                      <div className="border-t border-border mt-2 px-3 pt-2 flex justify-end">
+                        <button onClick={() => setRoutingFilterOpen(false)} className="text-xs text-muted-foreground hover:text-foreground">
+                          Done
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
 
             {/* Show Unbatchable Parts toggle */}
             <button
@@ -1630,6 +1752,18 @@ export default function BatchingPage() {
               <span className="ml-3 text-[#0EA5E9] font-medium">Chip selected — click a highlighted cell to place it.</span>
             )}
           </div>
+
+          {/* ── Multi-select toolbar (inline, above table) ── */}
+          <MultiSelectToolbar
+            selectedCount={selectedRowIds.size}
+            viewMode={viewMode}
+            onLockSelected={handleMultiLockSelected}
+            onUnlockSelected={handleMultiUnlockSelected}
+            onResetPlanned={handleMultiResetPlanned}
+            onMultiplyPlanned={handleMultiMultiplyPlanned}
+            onAddPlanned={handleMultiAddPlanned}
+            onClearSelection={() => setSelectedRowIds(new Set())}
+          />
 
           {/* ── Close dropdown overlay ── */}
           {autoBatchDropdownOpen && (
@@ -1809,17 +1943,6 @@ export default function BatchingPage() {
           )}
         </DragOverlay>
       </DndContext>
-
-      <MultiSelectToolbar
-        selectedCount={selectedRowIds.size}
-        viewMode={viewMode}
-        onLockSelected={handleMultiLockSelected}
-        onUnlockSelected={handleMultiUnlockSelected}
-        onResetPlanned={handleMultiResetPlanned}
-        onMultiplyPlanned={handleMultiMultiplyPlanned}
-        onAddPlanned={handleMultiAddPlanned}
-        onClearSelection={() => setSelectedRowIds(new Set())}
-      />
 
       <ResetDraftModal
         open={resetModalOpen}

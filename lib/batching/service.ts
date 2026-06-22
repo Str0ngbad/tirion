@@ -75,7 +75,7 @@ export async function getBatchingViewData(): Promise<BatchingViewData> {
     },
     include: {
       part: { select: { partNumber: true, partName: true } },
-      project: { select: { projectNumber: true } },
+      project: { select: { projectNumber: true, color: true } },
       routingTemplate: {
         include: {
           steps: {
@@ -169,6 +169,8 @@ export async function getBatchingViewData(): Promise<BatchingViewData> {
       routingSteps,
       bomPath,
       topLevelRef: buildTopLevelRef(wo.project.projectNumber, resolveTopLevelIndex(wo.workOrderId)),
+      projectNumber: wo.project.projectNumber,
+      projectColor: wo.project.color ?? null,
       productionState,
       completedQty: completedQtyStep?.completedQty ?? null,
       lockState: "Unlocked",
