@@ -58,12 +58,12 @@ const COLUMNS: ColMeta[] = [
   { id: "partNumber",     label: "Part #",     width: "min-w-[100px] w-[100px]",  sortable: true,  filterType: "categorical" },
   { id: "partName",       label: "Part Name",  width: "min-w-[180px] w-[180px]",  sortable: true,  filterType: "categorical" },
   { id: "materialSpec",   label: "Material",   width: "min-w-[120px] w-[120px]",  sortable: true,  filterType: "categorical" },
-  { id: "stockSize",      label: "Stock Size", width: "min-w-[110px] w-[110px]",  sortable: true,  filterType: "categorical" },
+  { id: "stockSize",      label: "Stock Size", width: "min-w-[110px]",            sortable: true,  filterType: "categorical" },
   { id: "procType",       label: "Proc Type",  width: "min-w-[110px] w-[110px]",  sortable: true,  filterType: "categorical" },
   { id: "vendor",         label: "Vendor",     width: "min-w-[140px] w-[140px]",  sortable: true,  filterType: "categorical" },
   { id: "demandQty",      label: "Demand",     width: "min-w-[60px] w-[60px]",    sortable: true,  numeric: true },
   { id: "plannedQty",     label: "Planned",    width: "min-w-[60px] w-[60px]",    sortable: true,  numeric: true },
-  { id: "projectId",      label: "Project ID", width: "min-w-[90px] w-[90px]",    sortable: false, filterType: "categorical" },
+  { id: "projectId",      label: "Project",    width: "min-w-[72px] w-[72px]",    sortable: false, filterType: "categorical" },
   { id: "priority",       label: "Priority",   width: "min-w-[50px] w-[50px]",    sortable: true,  numeric: true, hiddenByDefault: true },
   { id: "dueDate",        label: "Due Date",   width: "min-w-[90px] w-[90px]",    sortable: true,  filterType: "date",        hiddenByDefault: true },
   { id: "purchaseState",  label: "State",      width: "min-w-[44px] w-[44px]",    sortable: true,  filterType: "categorical" },
@@ -600,84 +600,72 @@ function ColHeader({
   }, []);
 
   const thClass = [
-    "group sticky top-0 z-10 bg-card px-2 py-2 text-left text-xs font-medium uppercase tracking-wide",
-    "text-muted-foreground select-none border-b border-border",
+    "sticky top-0 z-10 bg-card px-2 py-2 text-left text-xs font-medium uppercase tracking-wide",
+    "text-muted-foreground select-none border-b border-border cursor-pointer hover:bg-muted/30 transition-colors",
     meta.width,
   ].join(" ");
+
+  const menuContent = (
+    <DropdownMenuContent align="start" className="w-44" onCloseAutoFocus={handleMenuCloseAutoFocus}>
+      {meta.sortable && (
+        <>
+          <DropdownMenuItem className="text-xs"
+            onClick={() => { onSortDir(col, true); setMenuOpen(false); }}>
+            <span className="mr-auto">Sort ascending</span>
+            {isActiveSort && sortAsc && <span className="text-muted-foreground ml-2">✓</span>}
+          </DropdownMenuItem>
+          <DropdownMenuItem className="text-xs"
+            onClick={() => { onSortDir(col, false); setMenuOpen(false); }}>
+            <span className="mr-auto">Sort descending</span>
+            {isActiveSort && !sortAsc && <span className="text-muted-foreground ml-2">✓</span>}
+          </DropdownMenuItem>
+          <DropdownMenuItem className="text-xs" disabled={!isActiveSort}
+            onClick={() => { onClearSort(); setMenuOpen(false); }}>
+            Clear sort
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+        </>
+      )}
+      {col === "routing" && onToggleRoutingCondense && (
+        <>
+          <DropdownMenuItem className="text-xs"
+            onClick={(e) => { e.preventDefault(); onToggleRoutingCondense(); }}>
+            <span className="mr-auto">Condense</span>
+            {routingCondensed && <span className="text-muted-foreground ml-2">✓</span>}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+        </>
+      )}
+      {meta.filterType && (
+        <DropdownMenuItem className="text-xs" onClick={openFilterFromMenu}>Filter…</DropdownMenuItem>
+      )}
+      <DropdownMenuItem className="text-xs text-destructive focus:text-destructive"
+        onClick={() => { onHide(col); setMenuOpen(false); }}>
+        Hide column
+      </DropdownMenuItem>
+    </DropdownMenuContent>
+  );
 
   return (
     <th className={thClass}>
       <Popover open={filterOpen} onOpenChange={setFilterOpen}>
-        <PopoverAnchor asChild>
-          <div className="flex items-center gap-1 whitespace-nowrap">
-            <span
-              className={meta.sortable ? "cursor-pointer hover:text-foreground transition-colors" : ""}
-              onClick={meta.sortable ? () => onSort(col) : undefined}
-            >
-              {meta.label}
-            </span>
-
-            {activeFilter && (
-              <button type="button"
-                onClick={(e) => { e.stopPropagation(); setFilterOpen((p) => !p); }}
-                className="text-blue-500 hover:text-blue-400 transition-colors">
-                <FilterFunnel className="h-3 w-3" />
-              </button>
-            )}
-
-            {/* Chevron — always visible (Change 6) */}
-            <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-              <DropdownMenuTrigger asChild>
-                <button type="button" onClick={(e) => e.stopPropagation()}
-                  className={[
-                    "ml-0.5 rounded p-0.5 transition-colors hover:text-foreground hover:bg-muted/60",
-                    menuOpen ? "opacity-100 text-foreground" : "opacity-50 text-muted-foreground",
-                  ].join(" ")}>
-                  <ChevronDown className="h-3 w-3" />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="w-44" onCloseAutoFocus={handleMenuCloseAutoFocus}>
-                {meta.sortable && (
-                  <>
-                    <DropdownMenuItem className="text-xs"
-                      onClick={() => { onSortDir(col, true); setMenuOpen(false); }}>
-                      <span className="mr-auto">Sort ascending</span>
-                      {isActiveSort && sortAsc && <span className="text-muted-foreground ml-2">✓</span>}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem className="text-xs"
-                      onClick={() => { onSortDir(col, false); setMenuOpen(false); }}>
-                      <span className="mr-auto">Sort descending</span>
-                      {isActiveSort && !sortAsc && <span className="text-muted-foreground ml-2">✓</span>}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem className="text-xs" disabled={!isActiveSort}
-                      onClick={() => { onClearSort(); setMenuOpen(false); }}>
-                      Clear sort
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                  </>
+        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+          <PopoverAnchor asChild>
+            <DropdownMenuTrigger asChild>
+              <div className="flex items-center gap-1 whitespace-nowrap outline-none">
+                <span>{meta.label}</span>
+                {activeFilter && (
+                  <button type="button"
+                    onClick={(e) => { e.stopPropagation(); setFilterOpen((p) => !p); }}
+                    className="text-blue-500 hover:text-blue-400 transition-colors">
+                    <FilterFunnel className="h-3 w-3" />
+                  </button>
                 )}
-                {/* Routing condense toggle */}
-                {col === "routing" && onToggleRoutingCondense && (
-                  <>
-                    <DropdownMenuItem className="text-xs"
-                      onClick={(e) => { e.preventDefault(); onToggleRoutingCondense(); }}>
-                      <span className="mr-auto">Condense</span>
-                      {routingCondensed && <span className="text-muted-foreground ml-2">✓</span>}
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                  </>
-                )}
-                {meta.filterType && (
-                  <DropdownMenuItem className="text-xs" onClick={openFilterFromMenu}>Filter…</DropdownMenuItem>
-                )}
-                <DropdownMenuItem className="text-xs text-destructive focus:text-destructive"
-                  onClick={() => { onHide(col); setMenuOpen(false); }}>
-                  Hide column
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        </PopoverAnchor>
+              </div>
+            </DropdownMenuTrigger>
+          </PopoverAnchor>
+          {menuContent}
+        </DropdownMenu>
 
         {meta.filterType && (
           <PopoverContent side="bottom" align="start" className="p-0 w-auto">
@@ -762,7 +750,7 @@ function ProductionRow({ row, visibleCols, selected, routingCondensed, onSelectT
       case "materialSpec":
         return <span className="text-xs">{row.materialSpecName}</span>;
       case "stockSize":
-        return <span className="text-xs font-mono">{row.stockSize}</span>;
+        return <span className="text-xs font-mono whitespace-nowrap">{row.stockSize}</span>;
       case "procType":
         return <ProcurementChip type={row.procurementType} />;
       case "vendor":
