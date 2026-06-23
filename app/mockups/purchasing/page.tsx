@@ -61,15 +61,15 @@ const COLUMNS: ColMeta[] = [
   { id: "stockSize",      label: "Stock Size", width: "min-w-[110px] w-[110px]",  sortable: true,  filterType: "categorical" },
   { id: "procType",       label: "Proc Type",  width: "min-w-[110px] w-[110px]",  sortable: true,  filterType: "categorical" },
   { id: "vendor",         label: "Vendor",     width: "min-w-[140px] w-[140px]",  sortable: true,  filterType: "categorical" },
-  { id: "demandQty",      label: "Demand",     width: "min-w-[80px] w-[80px]",    sortable: true,  numeric: true },
-  { id: "plannedQty",     label: "Planned",    width: "min-w-[80px] w-[80px]",    sortable: true,  numeric: true },
+  { id: "demandQty",      label: "Demand",     width: "min-w-[60px] w-[60px]",    sortable: true,  numeric: true },
+  { id: "plannedQty",     label: "Planned",    width: "min-w-[60px] w-[60px]",    sortable: true,  numeric: true },
   { id: "projectId",      label: "Project ID", width: "min-w-[90px] w-[90px]",    sortable: false, filterType: "categorical" },
-  { id: "priority",       label: "Priority",   width: "min-w-[70px] w-[70px]",    sortable: true,  numeric: true },
-  { id: "dueDate",        label: "Due Date",   width: "min-w-[90px] w-[90px]",    sortable: true,  filterType: "date" },
-  { id: "purchaseState",  label: "State",      width: "min-w-[60px] w-[60px]",    sortable: true,  filterType: "categorical" },
+  { id: "priority",       label: "Priority",   width: "min-w-[50px] w-[50px]",    sortable: true,  numeric: true, hiddenByDefault: true },
+  { id: "dueDate",        label: "Due Date",   width: "min-w-[90px] w-[90px]",    sortable: true,  filterType: "date",        hiddenByDefault: true },
+  { id: "purchaseState",  label: "State",      width: "min-w-[44px] w-[44px]",    sortable: true,  filterType: "categorical" },
   { id: "subStatus",      label: "Sub-Status", width: "min-w-[150px] w-[150px]",  sortable: false, filterType: "categorical" },
-  { id: "supplyOrderRef", label: "SO Ref",     width: "min-w-[80px] w-[80px]",    sortable: false },
-  { id: "eta",            label: "ETA",        width: "min-w-[80px] w-[80px]",    sortable: true,  filterType: "date" },
+  { id: "supplyOrderRef", label: "SO Ref",     width: "min-w-[80px] w-[80px]",    sortable: false, hiddenByDefault: true },
+  { id: "eta",            label: "ETA",        width: "min-w-[80px] w-[80px]",    sortable: true,  filterType: "date",        hiddenByDefault: true },
   { id: "routing",        label: "Routing",    width: "min-w-[160px] w-[160px]",  sortable: false, filterType: "routing", hiddenByDefault: true },
   { id: "indicators",     label: "",           width: "min-w-[60px] w-[60px]",    sortable: false },
 ];
@@ -283,6 +283,31 @@ function SubStatusBadge({ subStatus }: { subStatus: PurchaseSubStatus | null }) 
     </span>
   );
 }
+
+// ─── Project color fill ───────────────────────────────────────────────────────
+
+const PROJECT_COLORS: Record<string, string> = {
+  "10030": "blue",
+  "10121": "purple",
+  "10412": "orange",
+  "10489": "green",
+};
+
+const PALETTE_BG: Record<string, string> = {
+  blue:        "bg-blue-500",
+  lightBlue:   "bg-sky-400",
+  purple:      "bg-purple-500",
+  lightPurple: "bg-purple-300",
+  red:         "bg-red-500",
+  pink:        "bg-pink-400",
+  orange:      "bg-orange-500",
+  lightOrange: "bg-orange-300",
+  yellow:      "bg-yellow-400",
+  green:       "bg-green-500",
+  lightGreen:  "bg-green-400",
+  gray:        "bg-gray-500",
+  brown:       "bg-amber-700",
+};
 
 // ─── IndicatorCell ────────────────────────────────────────────────────────────
 
@@ -575,7 +600,7 @@ function ColHeader({
   }, []);
 
   const thClass = [
-    "group sticky top-0 z-10 bg-card px-3 py-2.5 text-left text-xs font-medium uppercase tracking-wide",
+    "group sticky top-0 z-10 bg-card px-2 py-2 text-left text-xs font-medium uppercase tracking-wide",
     "text-muted-foreground select-none border-b border-border",
     meta.width,
   ].join(" ");
@@ -591,11 +616,6 @@ function ColHeader({
             >
               {meta.label}
             </span>
-
-            {isActiveSort && <span className="text-muted-foreground text-[10px]">{sortAsc ? "↑" : "↓"}</span>}
-            {!isActiveSort && meta.sortable && (
-              <span className="text-muted-foreground/30 text-[10px]">↕</span>
-            )}
 
             {activeFilter && (
               <button type="button"
@@ -731,7 +751,7 @@ function ProductionRow({ row, visibleCols, selected, routingCondensed, onSelectT
 }) {
   const effectiveVendor = row.vendorOverride ?? row.vendorName ?? "—";
   const hasOverride = !!row.vendorOverride;
-  const td = "px-3 py-2 text-sm border-b border-border/40 align-middle";
+  const td = "px-2 py-2 text-sm border-b border-border/40 align-middle";
 
   function cell(col: ColId): React.ReactNode {
     switch (col) {
@@ -747,21 +767,27 @@ function ProductionRow({ row, visibleCols, selected, routingCondensed, onSelectT
         return <ProcurementChip type={row.procurementType} />;
       case "vendor":
         return (
-          <span className="text-xs">
-            {effectiveVendor}
-            {hasOverride && <span className="text-muted-foreground/50 text-[10px] ml-1">(override)</span>}
+          <span className="flex items-center gap-1 max-w-[12ch]" title={effectiveVendor}>
+            <span className="text-xs truncate">{effectiveVendor}</span>
+            {hasOverride && <span className="text-muted-foreground/50 text-[10px] shrink-0">(ov)</span>}
           </span>
         );
       case "demandQty":
         return <span className="text-xs tabular-nums">{row.demandQty}</span>;
       case "plannedQty":
         return <span className="text-xs tabular-nums">{row.plannedQty}</span>;
-      case "projectId":
-        return (
-          <span className="text-xs text-muted-foreground">
-            {row.projects.length === 1 ? row.projects[0] : `${row.projects.length} projects`}
-          </span>
-        );
+      case "projectId": {
+        if (row.projects.length === 1) {
+          const pid = row.projects[0];
+          const bgClass = PALETTE_BG[PROJECT_COLORS[pid] ?? ""] ?? "";
+          return (
+            <span className={`inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-medium leading-none tabular-nums ${bgClass ? `${bgClass} text-white` : "text-muted-foreground"}`}>
+              {pid}
+            </span>
+          );
+        }
+        return <span className="text-xs text-muted-foreground">{row.projects.length} projects</span>;
+      }
       case "priority":
         return <span className="text-xs tabular-nums">{row.priority}</span>;
       case "dueDate":
@@ -795,7 +821,7 @@ function ProductionRow({ row, visibleCols, selected, routingCondensed, onSelectT
 
   return (
     <tr className={`hover:bg-muted/30 transition-colors ${selected ? "bg-primary/5" : ""}`}>
-      <td className={`${td} w-8`}>
+      <td className={`${td} w-9`}>
         <Checkbox checked={selected} onCheckedChange={() => onSelectToggle(row.rowId)} className="h-3.5 w-3.5" />
       </td>
       {COLUMNS.filter((c) => visibleCols.has(c.id)).map((c) => (
@@ -933,6 +959,30 @@ export default function PurchasingPage() {
             <span>Reset</span>
           </button>
 
+          {/* Sort chips */}
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {sortMode === "default" && (
+              <>
+                {(["↑ Vendor", "↑ Material", "↑ Stock Size"] as const).map((label) => (
+                  <span key={label}
+                    className="inline-flex items-center rounded border border-border/60 bg-muted/20 px-2 py-0.5 text-xs text-muted-foreground">
+                    {label}
+                  </span>
+                ))}
+              </>
+            )}
+            {sortMode === "column" && activeSortCol && (
+              <span className="inline-flex items-center gap-1 rounded border border-border bg-muted/40 px-2 py-0.5 text-xs">
+                <span>{sortAsc ? "↑" : "↓"} {COLUMNS.find((c) => c.id === activeSortCol)?.label ?? activeSortCol}</span>
+                <button type="button" aria-label="Remove sort"
+                  onClick={handleClearSort}
+                  className="shrink-0 text-muted-foreground hover:text-foreground transition-colors">
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            )}
+          </div>
+
           {/* Active filter chips */}
           {activeFilterEntries.length > 0 && (
             <div className="flex items-center gap-1.5 flex-wrap">
@@ -967,7 +1017,7 @@ export default function PurchasingPage() {
         <table className="w-max border-collapse text-sm">
           <thead>
             <tr>
-              <th className="group sticky top-0 z-10 bg-card px-3 py-2.5 border-b border-border w-8 min-w-[32px] text-left">
+              <th className="group sticky top-0 z-10 bg-card px-2 py-2 border-b border-border w-9 min-w-[36px] text-left">
                 <Checkbox
                   checked={allSelected || (someSelected ? "indeterminate" : false)}
                   onCheckedChange={handleSelectAll}
