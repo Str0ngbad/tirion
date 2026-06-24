@@ -1333,11 +1333,13 @@ function SupplyOrderModal({ open, selectedRows, soCounter, onClose, onConfirm }:
   const firstVendor = selectedRows[0]
     ? (selectedRows[0].vendorOverride ?? selectedRows[0].vendorName ?? "")
     : "";
+  const firstCost = selectedRows[0]?.materialCost ?? 0;
 
   const [vendor, setVendor] = useState(firstVendor);
   const [eta, setEta] = useState("");
   const [trackingNum, setTrackingNum] = useState("");
   const [orderRef, setOrderRef] = useState("");
+  const [headerUnitCost, setHeaderUnitCost] = useState(firstCost);
   const [updateCosts, setUpdateCosts] = useState(true);
   const [lines, setLines] = useState<LineItem[]>(() =>
     selectedRows.map((r) => ({
@@ -1350,10 +1352,12 @@ function SupplyOrderModal({ open, selectedRows, soCounter, onClose, onConfirm }:
 
   // Re-initialize when selection changes
   useEffect(() => {
-    setVendor(selectedRows[0] ? (selectedRows[0].vendorOverride ?? selectedRows[0].vendorName ?? "") : "");
+    const first = selectedRows[0];
+    setVendor(first ? (first.vendorOverride ?? first.vendorName ?? "") : "");
     setEta("");
     setTrackingNum("");
     setOrderRef("");
+    setHeaderUnitCost(first?.materialCost ?? 0);
     setUpdateCosts(true);
     setLines(selectedRows.map((r) => ({
       rowId: r.rowId,
@@ -1372,6 +1376,11 @@ function SupplyOrderModal({ open, selectedRows, soCounter, onClose, onConfirm }:
     setLines((prev) => prev.map((l) => l.rowId === rowId ? { ...l, [field]: value } : l));
   }
 
+  function handleHeaderUnitCostChange(value: number) {
+    setHeaderUnitCost(value);
+    setLines((prev) => prev.map((l) => ({ ...l, unitCost: value })));
+  }
+
   const soRef = `SO-${String(soCounter).padStart(3, "0")}`;
 
   function handleConfirm() {
@@ -1384,14 +1393,14 @@ function SupplyOrderModal({ open, selectedRows, soCounter, onClose, onConfirm }:
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent className="max-w-4xl max-h-[90vh] flex flex-col p-0 gap-0">
+      <DialogContent className="max-w-5xl max-h-[90vh] flex flex-col p-0 gap-0">
         <DialogHeader className="px-6 py-4 border-b border-border shrink-0">
           <DialogTitle className="text-base">Create Supply Order</DialogTitle>
         </DialogHeader>
 
         <div className="flex-1 overflow-y-auto px-6 py-4">
           {/* Top fields */}
-          <div className="grid grid-cols-2 gap-4 mb-5">
+          <div className="grid grid-cols-3 gap-4 mb-5">
             <div>
               <label className="text-xs text-muted-foreground font-medium block mb-1">Vendor <span className="text-destructive">*</span></label>
               <Input value={vendor} onChange={(e) => setVendor(e.target.value)} className="h-8 text-sm" placeholder="Vendor name" />
@@ -1415,6 +1424,21 @@ function SupplyOrderModal({ open, selectedRows, soCounter, onClose, onConfirm }:
               <label className="text-xs text-muted-foreground font-medium block mb-1">Order Reference</label>
               <Input value={orderRef} onChange={(e) => setOrderRef(e.target.value)} className="h-8 text-sm" placeholder="PO number, Amazon order ID, etc." />
             </div>
+            <div>
+              <label className="text-xs text-muted-foreground font-medium block mb-1">Unit Cost</label>
+              <div className="relative">
+                <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground text-xs">$</span>
+                <Input
+                  type="number"
+                  min={0}
+                  step={0.01}
+                  value={headerUnitCost}
+                  onChange={(e) => handleHeaderUnitCostChange(parseFloat(e.target.value) || 0)}
+                  className="h-8 text-sm pl-6"
+                />
+              </div>
+              <p className="text-[10px] text-muted-foreground mt-1">Applies to all line items</p>
+            </div>
           </div>
 
           {/* Multi-vendor warning banner */}
@@ -1429,30 +1453,30 @@ function SupplyOrderModal({ open, selectedRows, soCounter, onClose, onConfirm }:
           )}
 
           {/* Line items table */}
-          <div className="border border-border rounded overflow-hidden mb-4">
+          <div className="border border-border rounded overflow-x-auto mb-4">
             <table className="w-full text-xs border-collapse">
               <thead>
                 <tr className="bg-muted/40 border-b border-border">
-                  <th className="px-3 py-2 text-left font-medium text-muted-foreground">Row ID</th>
-                  <th className="px-3 py-2 text-left font-medium text-muted-foreground">Part #</th>
-                  <th className="px-3 py-2 text-left font-medium text-muted-foreground">Part Name</th>
-                  <th className="px-3 py-2 text-left font-medium text-muted-foreground">Material</th>
-                  <th className="px-3 py-2 text-left font-medium text-muted-foreground">Stock Size</th>
-                  <th className="px-3 py-2 text-left font-medium text-muted-foreground">Length</th>
-                  <th className="px-3 py-2 text-right font-medium text-muted-foreground w-[80px]">Qty</th>
-                  <th className="px-3 py-2 text-right font-medium text-muted-foreground w-[90px]">Unit Cost</th>
-                  <th className="px-3 py-2 text-right font-medium text-muted-foreground w-[90px]">Subtotal</th>
+                  <th className="px-3 py-2 text-left font-medium text-muted-foreground whitespace-nowrap">Row ID</th>
+                  <th className="px-3 py-2 text-left font-medium text-muted-foreground whitespace-nowrap">Part #</th>
+                  <th className="px-3 py-2 text-left font-medium text-muted-foreground whitespace-nowrap">Part Name</th>
+                  <th className="px-3 py-2 text-left font-medium text-muted-foreground whitespace-nowrap">Material</th>
+                  <th className="px-3 py-2 text-left font-medium text-muted-foreground whitespace-nowrap">Stock Size</th>
+                  <th className="px-3 py-2 text-left font-medium text-muted-foreground whitespace-nowrap">Length</th>
+                  <th className="px-3 py-2 text-right font-medium text-muted-foreground whitespace-nowrap w-[80px]">Qty</th>
+                  <th className="px-3 py-2 text-right font-medium text-muted-foreground whitespace-nowrap w-[90px]">Unit Cost</th>
+                  <th className="px-3 py-2 text-right font-medium text-muted-foreground whitespace-nowrap w-[90px]">Subtotal</th>
                 </tr>
               </thead>
               <tbody>
                 {lines.map((line, i) => (
                   <tr key={line.rowId} className={`border-b border-border/50 ${i % 2 === 0 ? "" : "bg-muted/10"}`}>
-                    <td className="px-3 py-2 font-mono">{line.rowId}</td>
-                    <td className="px-3 py-2 font-mono text-muted-foreground">{line.row.partNumber}</td>
-                    <td className="px-3 py-2">{line.row.partName}</td>
-                    <td className="px-3 py-2 text-muted-foreground">{line.row.materialSpecName}</td>
-                    <td className="px-3 py-2 font-mono text-muted-foreground">{line.row.stockSize}</td>
-                    <td className="px-3 py-2 tabular-nums">
+                    <td className="px-3 py-2 font-mono whitespace-nowrap">{line.rowId}</td>
+                    <td className="px-3 py-2 font-mono text-muted-foreground whitespace-nowrap" title={line.row.partNumber}>{line.row.partNumber}</td>
+                    <td className="px-3 py-2 whitespace-nowrap max-w-[180px] truncate" title={line.row.partName}>{line.row.partName}</td>
+                    <td className="px-3 py-2 text-muted-foreground whitespace-nowrap" title={line.row.materialSpecName}>{line.row.materialSpecName}</td>
+                    <td className="px-3 py-2 font-mono text-muted-foreground whitespace-nowrap" title={line.row.stockSize}>{line.row.stockSize}</td>
+                    <td className="px-3 py-2 tabular-nums whitespace-nowrap">
                       {line.row.blankLength !== null ? `${line.row.blankLength}"` : "—"}
                     </td>
                     <td className="px-3 py-2">
