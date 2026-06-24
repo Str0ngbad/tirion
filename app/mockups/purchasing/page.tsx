@@ -1326,20 +1326,28 @@ function PurchasingCard({ row, selected, isOpen, onSelectToggle, onRowClick }: {
   const stale = isCostStale(row.costLastUpdatedAt);
   const pid = row.projects.length === 1 ? row.projects[0] : null;
   const bg = projectBgClass(pid ?? undefined);
+  const materialLine = row.blankLength !== null
+    ? `${row.stockSize} @ ${row.blankLength}"`
+    : row.stockSize;
 
   return (
     <div
       className={[
-        "relative group rounded-md border cursor-pointer select-none transition-colors",
+        "group flex items-stretch rounded-md border cursor-pointer select-none transition-colors overflow-hidden",
         isOpen
-          ? "border-blue-400/70 bg-blue-50/30 dark:bg-blue-950/15"
-          : "border-border hover:bg-muted/20",
-        selected && !isOpen ? "bg-primary/5" : "",
+          ? "border-l-[3px] border-l-blue-400 border-t-blue-400/40 border-r-blue-400/40 border-b-blue-400/40 bg-blue-50/20 dark:bg-blue-950/10"
+          : selected
+            ? "border-l-[3px] border-l-primary/60 border-border bg-primary/5"
+            : "border-border hover:bg-muted/40",
       ].join(" ")}
       onClick={() => onRowClick(row.rowId)}
     >
-      {/* Checkbox — stopPropagation so click doesn't open detail */}
-      <div className="absolute left-2 top-[10px] z-10" onClick={(e) => e.stopPropagation()}>
+      {/* Block: Checkbox — 36px fixed, vertically centered */}
+      <div
+        className="flex items-center justify-center shrink-0 px-2.5"
+        style={{ width: 36 }}
+        onClick={(e) => e.stopPropagation()}
+      >
         <Checkbox
           checked={selected}
           onCheckedChange={() => onSelectToggle(row.rowId)}
@@ -1347,56 +1355,77 @@ function PurchasingCard({ row, selected, isOpen, onSelectToggle, onRowClick }: {
         />
       </div>
 
-      {/* 4-row grid: left content / right content */}
-      <div className="pl-7 pr-3 py-2 grid grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 items-baseline">
+      {/* Block: Part — flex-1, absorbs remaining space */}
+      <div className="flex-1 min-w-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-3">
+        <span className="text-xs font-semibold leading-tight truncate" title={row.partName}>
+          {row.partName}
+        </span>
+        <span className="text-[11px] font-mono text-muted-foreground leading-tight truncate mt-0.5" title={row.partNumber}>
+          {row.partNumber}
+        </span>
+      </div>
 
-        {/* Row 1: Part Name | Proc chip + Cost */}
-        <span className="text-sm font-semibold leading-tight truncate">{row.partName}</span>
-        <div className="flex items-center gap-1.5 justify-end shrink-0">
-          <ProcurementChip type={row.procurementType} />
-          <span className={`text-xs tabular-nums font-medium whitespace-nowrap ${stale ? "text-amber-500" : ""}`}>
-            {formatCost(row.materialCost)}
-          </span>
-        </div>
+      {/* Block: Material — fixed 160px */}
+      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-3" style={{ width: 160 }}>
+        <span className="text-xs leading-tight truncate whitespace-nowrap" title={materialLine}>
+          {materialLine}
+        </span>
+        <span className="text-[11px] text-muted-foreground leading-tight truncate mt-0.5" title={row.materialSpecName}>
+          {row.materialSpecName}
+        </span>
+      </div>
 
-        {/* Row 2: Part # · Stock Size @ Length | Project badge + Demand/Planned */}
+      {/* Block: Vendor — fixed 140px */}
+      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-3" style={{ width: 140 }}>
         <div className="flex items-center gap-1 min-w-0">
-          <span className="text-xs font-mono text-muted-foreground whitespace-nowrap">{row.partNumber}</span>
-          <span className="text-muted-foreground/40 text-xs">·</span>
-          <span className="text-xs text-muted-foreground truncate">
-            {row.stockSize}{row.blankLength !== null ? ` @ ${row.blankLength}"` : ""}
+          <span className="text-xs leading-tight truncate" title={effectiveVendor}>
+            {effectiveVendor}
           </span>
+          {row.vendorOverride && (
+            <span className="text-[10px] text-amber-500/80 shrink-0 leading-tight">(ov)</span>
+          )}
         </div>
-        <div className="flex items-center gap-1.5 justify-end shrink-0">
+        <span
+          className="text-[11px] font-mono text-muted-foreground leading-tight truncate mt-0.5"
+          title={row.vendorPartId ?? "—"}
+        >
+          {row.vendorPartId ?? "—"}
+        </span>
+      </div>
+
+      {/* Block: Procurement — fixed 110px: chip + cost */}
+      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-3" style={{ width: 110 }}>
+        <div className="leading-tight">
+          <ProcurementChip type={row.procurementType} />
+        </div>
+        <span className={`text-[11px] tabular-nums leading-tight mt-0.5 ${stale ? "text-amber-500" : "text-muted-foreground"}`}>
+          {formatCost(row.materialCost)}
+        </span>
+      </div>
+
+      {/* Block: Project — fixed 90px: color badge + demand/planned */}
+      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-3" style={{ width: 90 }}>
+        <div className="leading-tight">
           {pid ? (
-            <span className={`inline-flex items-center rounded px-1 py-0.5 text-[10px] font-medium leading-none tabular-nums whitespace-nowrap ${bg ? `${bg} text-white` : "text-muted-foreground"}`}>
+            <span className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium leading-none tabular-nums whitespace-nowrap ${bg ? `${bg} text-white` : "bg-muted text-muted-foreground"}`}>
               {pid}
             </span>
           ) : (
-            <span className="text-[11px] text-muted-foreground whitespace-nowrap">{row.projects.length}p</span>
+            <span className="text-[11px] text-muted-foreground">{row.projects.length}p</span>
           )}
-          <span className="text-[11px] text-muted-foreground whitespace-nowrap">{row.demandQty}/{row.plannedQty}</span>
         </div>
+        <span className="text-[11px] text-muted-foreground tabular-nums leading-tight mt-0.5 whitespace-nowrap">
+          {row.demandQty} / {row.plannedQty}
+        </span>
+      </div>
 
-        {/* Row 3: Vendor (+ override) | Priority + Due Date */}
-        <div className="flex items-center gap-1 min-w-0">
-          <span className="text-xs text-muted-foreground truncate">{effectiveVendor}</span>
-          {row.vendorOverride && <span className="text-[10px] text-amber-500/80 shrink-0">(ov)</span>}
-        </div>
-        <div className="flex items-center gap-1 justify-end shrink-0 whitespace-nowrap">
-          <span className="text-[11px] font-mono text-muted-foreground">P{row.priority}</span>
-          <span className="text-[11px] text-muted-foreground">{formatDate(row.dueDate)}</span>
-        </div>
-
-        {/* Row 4: Vendor Part # | State + Indicators + Sub-status */}
-        <div className="min-w-0">
-          {row.vendorPartId
-            ? <span className="text-[11px] font-mono text-muted-foreground/50 truncate">{row.vendorPartId}</span>
-            : <span className="text-[11px] text-muted-foreground/25">—</span>}
-        </div>
-        <div className="flex items-center gap-1 justify-end shrink-0">
+      {/* Block: Status — fixed 130px: state icon + indicators | sub-status */}
+      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-3" style={{ width: 130 }}>
+        <div className="flex items-center gap-1 leading-tight">
           <PurchaseStateIcon state={row.purchaseState} />
           <IndicatorCell indicators={row.indicators} />
+        </div>
+        <div className="mt-0.5 leading-tight">
           <SubStatusBadge subStatus={row.subStatus} />
         </div>
       </div>
