@@ -78,6 +78,7 @@ export type PrProductionRow = {
   procurementType: ProcurementType | null;
   vendorName: string | null;
   vendorOverride: string | null;
+  vendorPartId: string | null;
   priority: number;
   dueDate: string; // ISO date string
   demandQty: number;
@@ -146,6 +147,7 @@ export const PURCHASING_ROWS: PrProductionRow[] = [
     procurementType: "Purchased",
     vendorName: "Ryerson",
     vendorOverride: null,
+    vendorPartId: "RS-1018-F125X125",
     priority: 2,
     dueDate: "2026-07-25",
     demandQty: 4,
@@ -195,6 +197,7 @@ export const PURCHASING_ROWS: PrProductionRow[] = [
     procurementType: "Purchased",
     vendorName: "Ryerson",
     vendorOverride: null,
+    vendorPartId: "RS-1018-F125X125",
     priority: 3,
     dueDate: "2026-08-10",
     demandQty: 2,
@@ -245,6 +248,7 @@ export const PURCHASING_ROWS: PrProductionRow[] = [
     procurementType: "Stock Cut",
     vendorName: "Ryerson",
     vendorOverride: null,
+    vendorPartId: "RS-1018-F125X125",
     priority: 1,
     dueDate: "2026-07-15",
     demandQty: 3,
@@ -288,6 +292,7 @@ export const PURCHASING_ROWS: PrProductionRow[] = [
     procurementType: "Pre-Cut",
     vendorName: "Ryerson",
     vendorOverride: null,
+    vendorPartId: null,
     priority: 4,
     dueDate: "2026-09-05",
     demandQty: 1,
@@ -339,6 +344,7 @@ export const PURCHASING_ROWS: PrProductionRow[] = [
     procurementType: null,
     vendorName: "Ryerson",
     vendorOverride: null,
+    vendorPartId: "RS-12L14-200D",
     priority: 5,
     dueDate: "2026-10-15",
     demandQty: 1,
@@ -389,6 +395,7 @@ export const PURCHASING_ROWS: PrProductionRow[] = [
     procurementType: "Purchased",
     vendorName: "National Aluminum",
     vendorOverride: null,
+    vendorPartId: "NA-6061F-200X1000",
     priority: 2,
     dueDate: "2026-08-20",
     demandQty: 6,
@@ -440,6 +447,7 @@ export const PURCHASING_ROWS: PrProductionRow[] = [
     procurementType: "Purchased",
     vendorName: "National Aluminum",
     vendorOverride: null,
+    vendorPartId: "NA-6061F-225X613",
     priority: 3,
     dueDate: "2026-09-01",
     demandQty: 2,
@@ -482,6 +490,7 @@ export const PURCHASING_ROWS: PrProductionRow[] = [
     procurementType: "Sheet Metal",
     vendorName: "National Aluminum",
     vendorOverride: "Midwest Metals",
+    vendorPartId: "MM-6061F-100X1000",
     priority: 1,
     dueDate: "2026-07-30",
     demandQty: 3,
@@ -530,6 +539,7 @@ export const PURCHASING_ROWS: PrProductionRow[] = [
     procurementType: "Purchased",
     vendorName: "National Aluminum",
     vendorOverride: null,
+    vendorPartId: "NA-6061R-500D",
     priority: 2,
     dueDate: "2026-08-01",
     demandQty: 2,
@@ -572,6 +582,7 @@ export const PURCHASING_ROWS: PrProductionRow[] = [
     procurementType: "Stock Cut",
     vendorName: "National Aluminum",
     vendorOverride: null,
+    vendorPartId: "NA-6061R-500D",
     priority: 1,
     dueDate: "2026-07-20",
     demandQty: 4,
