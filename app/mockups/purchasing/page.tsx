@@ -1473,8 +1473,8 @@ function PurchasingCard({ row, selected, isOpen, onSelectToggle, onRowClick }: {
         </div>
       </div>
 
-      {/* Block: Status — fixed 130px: state symbol + sub-status abbr | indicator badges */}
-      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-3" style={{ width: 130 }}>
+      {/* Block: Status — fixed 90px: state symbol + sub-status abbr | indicator badges */}
+      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-3" style={{ width: 90 }}>
         <div className="flex items-center gap-1.5 leading-tight">
           <PurchaseStateIcon state={row.purchaseState} />
           <CardSubStatusAbbr subStatus={row.subStatus} />
