@@ -45,6 +45,7 @@ import {
 import {
   ChevronDown,
   ChevronRight,
+  ChevronLeft,
   AlertCircle,
   AlertTriangle,
   Flag,
@@ -895,7 +896,7 @@ function ProductionRow({ row, visibleCols, selected, routingCondensed, isOpen, o
   return (
     <tr
       className={`hover:bg-muted/30 transition-colors cursor-pointer ${selected ? "bg-primary/5" : ""} ${isOpen ? "bg-blue-50/30 dark:bg-blue-950/20" : ""}`}
-      onClick={() => onRowClick(row.rowId)}
+      onClick={(e) => { e.stopPropagation(); onRowClick(row.rowId); }}
     >
       <td className={`${td} w-9`} onClick={(e) => e.stopPropagation()}>
         <Checkbox checked={selected} onCheckedChange={() => onSelectToggle(row.rowId)} className="h-3.5 w-3.5" />
@@ -966,14 +967,15 @@ const STEP_STATE_DOT: Record<RoutingStep["state"], string> = {
   Blocked:  "bg-red-500",
 };
 
-function CollapsibleSection({ title, defaultExpanded = true, children }: {
+function CollapsibleSection({ title, id, defaultExpanded = true, children }: {
   title: string;
+  id?: string;
   defaultExpanded?: boolean;
   children: React.ReactNode;
 }) {
   const [expanded, setExpanded] = useState(defaultExpanded);
   return (
-    <div className="border-b border-border/40">
+    <div id={id} className="border-b border-border/40">
       <button
         type="button"
         className="w-full flex items-center justify-between px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground hover:text-foreground hover:bg-muted/20 transition-colors"
@@ -1024,73 +1026,384 @@ function NotesBlock({ notes, onAdd }: { notes: PanelNote[]; onAdd: (text: string
   );
 }
 
+// ─── Panel section IDs ────────────────────────────────────────────────────────
+
+const PANEL_SECTION = {
+  purchasing: "panel-purchasing",
+  supplyOrders: "panel-supply-orders",
+  notes: "panel-process-notes",
+  details: "panel-details",
+  vendor: "panel-vendor",
+  routing: "panel-routing",
+  inventory: "panel-inventory",
+  parents: "panel-parents",
+  audit: "panel-audit",
+} as const;
+
 // ─── PurchasingDetailPanel ────────────────────────────────────────────────────
 
-function PurchasingDetailPanel({ row, onClose, onSubStatusChange, onAddProcessNote, onAddWoNote }: {
+function PurchasingDetailPanel({ row, onClose, onSubStatusChange, onAddProcessNote, onAddWoNote, onSoActivate }: {
   row: PrProductionRow;
   onClose: () => void;
   onSubStatusChange: (rowId: string, sub: PurchaseSubStatus | null) => void;
   onAddProcessNote: (rowId: string, text: string) => void;
   onAddWoNote: (rowId: string, text: string) => void;
+  onSoActivate: () => void;
 }) {
-  const effectiveVendor = row.vendorOverride ?? row.vendorName ?? "—";
+  const scrollRef = useRef<HTMLDivElement>(null);
   const hasOverride = !!row.vendorOverride;
+  const [vendorOverrideExpanded, setVendorOverrideExpanded] = useState(false);
+  const [etaEdit, setEtaEdit] = useState(row.eta ?? "");
 
-  const activeStep = row.routingSteps.find(
-    (s) => s.state === "Started" || s.state === "Ready" || s.state === "Blocked"
-  );
+  // Reset local state when row changes
+  useEffect(() => {
+    setEtaEdit(row.eta ?? "");
+    setVendorOverrideExpanded(false);
+  }, [row.rowId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function scrollTo(id: string) {
+    const el = scrollRef.current?.querySelector(`#${id}`);
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  const JUMP_ROW_1 = [
+    { label: "Purchasing", id: PANEL_SECTION.purchasing },
+    { label: "Details",    id: PANEL_SECTION.details },
+    { label: "Vendor",     id: PANEL_SECTION.vendor },
+    { label: "Routing",    id: PANEL_SECTION.routing },
+  ];
+  const JUMP_ROW_2 = [
+    { label: "Supply Orders", id: PANEL_SECTION.supplyOrders },
+    { label: "Notes",         id: PANEL_SECTION.notes },
+    { label: "Inventory",     id: PANEL_SECTION.inventory },
+    { label: "Audit",         id: PANEL_SECTION.audit },
+  ];
 
   return (
     <div className="flex flex-col h-full overflow-hidden bg-background">
-      {/* Header */}
+
+      {/* ── Header ─────────────────────────────────── */}
       <div className="px-4 pt-4 pb-3 border-b border-border shrink-0">
-        <div className="flex items-start justify-between gap-2">
+        <div className="flex items-start justify-between gap-2 mb-2">
           <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2 mb-1">
-              <span className="text-[11px] font-mono font-semibold text-muted-foreground">{row.rowId}</span>
+            {/* Part Name — prominent */}
+            <p className="text-sm font-semibold leading-snug">{row.partName}</p>
+            {/* Part Number */}
+            <p className="text-xs font-mono text-muted-foreground mt-0.5">{row.partNumber}</p>
+            {/* WO/Batch ID */}
+            <div className="flex items-center gap-1.5 mt-1">
+              <span className="text-[11px] font-mono text-muted-foreground">{row.rowId}</span>
               {row.rowType === "Batch" && (
-                <span className="text-[10px] bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300 rounded px-1.5 py-0.5 font-medium">Batch</span>
+                <span className="text-[10px] bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300 rounded px-1.5 py-0.5 font-medium leading-none">Batch</span>
               )}
             </div>
-            <p className="text-sm font-semibold leading-snug">{row.partName}</p>
-            <p className="text-xs font-mono text-muted-foreground">{row.partNumber}</p>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              {row.projects.length === 1
-                ? `Project ${row.projects[0]}`
-                : `${row.projects.length} projects: ${row.projects.join(", ")}`}
-            </p>
           </div>
           <button type="button" onClick={onClose}
             className="shrink-0 p-1 rounded hover:bg-muted/60 text-muted-foreground hover:text-foreground transition-colors mt-0.5">
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="flex items-center gap-2 mt-2.5">
-          <span className="text-[11px] bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300 rounded px-1.5 py-0.5 font-medium">Open</span>
+
+        {/* WO Status badge + indicators */}
+        <div className="flex items-center gap-2 mb-2.5">
+          <span className="text-[11px] bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300 rounded px-1.5 py-0.5 font-medium leading-none">Open</span>
           <IndicatorCell indicators={row.indicators} />
+        </div>
+
+        {/* Jump links — two rows */}
+        <div className="flex flex-col gap-0.5">
+          <span className="text-[9px] uppercase tracking-widest text-muted-foreground/50 font-medium mb-0.5">Jump to</span>
+          <div className="flex items-center gap-3">
+            {JUMP_ROW_1.map(({ label, id }) => (
+              <button key={label} type="button" onClick={() => scrollTo(id)}
+                className="text-[10px] text-blue-500 hover:text-blue-400 hover:underline underline-offset-2 transition-colors whitespace-nowrap">
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-3">
+            {JUMP_ROW_2.map(({ label, id }) => (
+              <button key={label} type="button" onClick={() => scrollTo(id)}
+                className="text-[10px] text-blue-500 hover:text-blue-400 hover:underline underline-offset-2 transition-colors whitespace-nowrap">
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
-      {/* Scrollable sections */}
-      <div className="flex-1 overflow-y-auto">
+      {/* ── Scrollable body ─────────────────────────── */}
+      <div ref={scrollRef} className="flex-1 overflow-y-auto">
 
-        {/* 1 — Status */}
-        <div className="px-4 py-3 border-b border-border/40">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground mb-2">Status</p>
-          <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
-            <div className="text-muted-foreground">Active step</div>
-            <div>{activeStep?.name ?? "—"} <span className="text-muted-foreground">({activeStep?.state ?? "—"})</span></div>
-            <div className="text-muted-foreground">Sub-Status</div>
-            <div><SubStatusBadge subStatus={row.subStatus} /></div>
-            <div className="text-muted-foreground">Priority</div>
-            <div className="font-mono">{row.priority}</div>
-            <div className="text-muted-foreground">Due Date</div>
-            <div>{formatDate(row.dueDate)}</div>
+        {/* ══ Purchasing block ══════════════════════════════════════════════════ */}
+        <div id={PANEL_SECTION.purchasing} className="border-b border-border/40">
+          {/* Section label + divider */}
+          <div className="flex items-center gap-3 px-4 pt-3 pb-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">Purchasing</span>
+            <div className="flex-1 h-px bg-border/60" />
+          </div>
+
+          <div className="px-4 pb-4 flex flex-col gap-3">
+
+            {/* Purchase State */}
+            <div className="flex items-center gap-3">
+              <span className="text-[10px] uppercase tracking-wide text-muted-foreground w-[90px] shrink-0">State</span>
+              <div className="flex items-center gap-1.5">
+                <PurchaseStateIcon state={row.purchaseState} />
+                <span className="text-xs">{row.purchaseState}</span>
+              </div>
+            </div>
+
+            {/* Sub-Status — full labels in panel */}
+            <div>
+              <label className="text-[10px] uppercase tracking-wide text-muted-foreground block mb-1">Sub-Status</label>
+              <Select
+                value={row.subStatus ?? "__blank__"}
+                onValueChange={(v) => onSubStatusChange(row.rowId, (v === "__blank__" ? null : v) as PurchaseSubStatus | null)}
+              >
+                <SelectTrigger className="h-7 text-xs">
+                  <SelectValue placeholder="(blank)" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__blank__" className="text-xs text-muted-foreground">(blank)</SelectItem>
+                  <SelectItem value="Stock Checked" className="text-xs">Stock Checked — No Material</SelectItem>
+                  <SelectItem value="RFQ Pending" className="text-xs">RFQ Pending</SelectItem>
+                  <SelectItem value="Quote Received" className="text-xs">Quote Received</SelectItem>
+                  <SelectItem value="Order Placed" className="text-xs">Order Placed</SelectItem>
+                  <SelectItem value="Delayed" className="text-xs">Delayed</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* Vendor Override */}
+            <div>
+              <label className="text-[10px] uppercase tracking-wide text-muted-foreground block mb-1">Vendor Override</label>
+              {hasOverride ? (
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-medium">{row.vendorOverride}</span>
+                  <span className="text-[10px] bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300 rounded px-1.5 py-0.5 leading-none">Override</span>
+                  <button type="button" className="ml-auto text-[10px] text-muted-foreground hover:text-destructive transition-colors"
+                    onClick={() => toast("Remove vendor override — stub")}>
+                    Remove
+                  </button>
+                </div>
+              ) : vendorOverrideExpanded ? (
+                <div className="flex items-center gap-1.5">
+                  <Input placeholder="Vendor name…" className="h-7 text-xs flex-1" />
+                  <Button size="sm" className="h-7 text-xs px-2 shrink-0"
+                    onClick={() => { setVendorOverrideExpanded(false); toast("Vendor override saved — stub"); }}>
+                    Set
+                  </Button>
+                  <button type="button" className="text-muted-foreground hover:text-foreground transition-colors"
+                    onClick={() => setVendorOverrideExpanded(false)}>
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <button type="button" className="text-xs text-blue-500 hover:text-blue-400 underline underline-offset-2"
+                  onClick={() => setVendorOverrideExpanded(true)}>
+                  Override default vendor →
+                </button>
+              )}
+            </div>
+
+            {/* Associated Supply Orders */}
+            <div id={PANEL_SECTION.supplyOrders}>
+              <label className="text-[10px] uppercase tracking-wide text-muted-foreground block mb-1">Supply Order</label>
+              {row.supplyOrderRef ? (
+                <button type="button" className="text-xs text-blue-500 hover:text-blue-400 font-mono flex items-center gap-1"
+                  onClick={() => toast(`Open Supply Order ${row.supplyOrderRef} — stub`)}>
+                  {row.supplyOrderRef}
+                  <ExternalLink className="h-3 w-3" />
+                </button>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-muted-foreground/40">None</span>
+                  <button type="button" className="text-[10px] text-blue-500 hover:text-blue-400 underline underline-offset-2"
+                    onClick={onSoActivate}>
+                    Create Supply Order
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* ETA — editable inline */}
+            <div>
+              <label className="text-[10px] uppercase tracking-wide text-muted-foreground block mb-1">ETA</label>
+              <Input
+                type="date"
+                value={etaEdit}
+                onChange={(e) => setEtaEdit(e.target.value)}
+                className="h-7 text-xs"
+                onBlur={() => { if (etaEdit !== (row.eta ?? "")) toast("ETA updated — stub"); }}
+              />
+            </div>
+
+            {/* Supply Order Exception (conditional) */}
+            {row.supplyOrderException && (
+              <div className="bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800 rounded p-2.5">
+                <p className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 uppercase tracking-wide mb-1">SO Line Exception</p>
+                <p className="text-xs text-amber-800 dark:text-amber-300">{row.supplyOrderException.note}</p>
+                <p className="text-[10px] text-amber-600 dark:text-amber-500 mt-1">
+                  {row.supplyOrderException.flaggedBy} · {formatDateTime(row.supplyOrderException.flaggedAt)}
+                </p>
+                <button type="button" className="text-[10px] text-blue-500 hover:underline mt-1"
+                  onClick={() => toast("Open exception detail — stub")}>
+                  View exception
+                </button>
+              </div>
+            )}
+
+            {/* Process Notes — append-only, newest first */}
+            <div id={PANEL_SECTION.notes}>
+              <label className="text-[10px] uppercase tracking-wide text-muted-foreground block mb-1">Purchasing Notes</label>
+              <NotesBlock notes={row.processNotes} onAdd={(text) => onAddProcessNote(row.rowId, text)} />
+            </div>
+
+            {/* Actions */}
+            <div className="flex flex-col gap-1.5 pt-2 border-t border-border/40">
+              <Button size="sm" className="h-8 text-xs w-full" onClick={onSoActivate}>
+                Create Supply Order
+              </Button>
+              <Button variant="outline" size="sm" className="h-8 text-xs w-full"
+                onClick={() => toast("Mark Purchase Complete — stub")}>
+                Mark Purchase Complete
+              </Button>
+              <Button variant="outline" size="sm" className="h-8 text-xs w-full"
+                onClick={() => toast("Create Blocker — stub")}>
+                Create Blocker
+              </Button>
+            </div>
+
           </div>
         </div>
 
-        {/* 2 — Routing Detail */}
-        <CollapsibleSection title="Routing Detail" defaultExpanded={true}>
+        {/* Blocker section — only when red flag */}
+        {row.blocker && (
+          <CollapsibleSection title="Blocker" defaultExpanded={true}>
+            <div className="bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-800 rounded p-2.5 mb-3">
+              <span className="text-[10px] font-semibold text-red-700 dark:text-red-400 uppercase tracking-wide">{row.blocker.status}</span>
+              <p className="text-xs text-red-800 dark:text-red-300 mt-1">{row.blocker.note}</p>
+              <p className="text-[10px] text-red-600 dark:text-red-500 mt-1">
+                {row.blocker.createdBy} · {formatDateTime(row.blocker.createdAt)}
+              </p>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => toast("Resolve: Cleared — stub")}>Cleared</Button>
+              <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => toast("Resolve: WO Split — stub")}>WO Split</Button>
+              <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => toast("Resolve: Routing Rollback — stub")}>Routing Rollback</Button>
+            </div>
+          </CollapsibleSection>
+        )}
+
+        {/* Definition Change section — only when yellow flag */}
+        {row.definitionChangeFlag && (
+          <CollapsibleSection title="Pending Definition Changes" defaultExpanded={true}>
+            <div className="bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800 rounded p-2.5 mb-2">
+              <p className="text-xs font-medium">{row.definitionChangeFlag.description}</p>
+              <p className="text-[10px] text-muted-foreground mt-1">
+                {row.definitionChangeFlag.changedBy} · {formatDateTime(row.definitionChangeFlag.changedAt)}
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" className="h-7 text-xs flex-1"
+                onClick={() => toast("Dismiss flag — stub")}>Dismiss</Button>
+              <Button variant="outline" size="sm" className="h-7 text-xs flex-1"
+                onClick={() => toast("Accept Change — stub")}>Accept Change</Button>
+            </div>
+          </CollapsibleSection>
+        )}
+
+        {/* ══ Details ══════════════════════════════════════════════════════════ */}
+        <CollapsibleSection title="Details" id={PANEL_SECTION.details}>
+          <div className="grid grid-cols-[100px_1fr] gap-x-3 gap-y-1.5 text-xs">
+            <span className="text-muted-foreground">Material</span>
+            <span>{row.materialSpecName}</span>
+            <span className="text-muted-foreground">Stock Size</span>
+            <span className="font-mono">{row.stockSize}</span>
+            {row.blankLength !== null && (
+              <>
+                <span className="text-muted-foreground">Blank Length</span>
+                <span className="font-mono">{row.blankLength}&quot;</span>
+              </>
+            )}
+            <span className="text-muted-foreground">Proc Type</span>
+            <span>{row.procurementType ?? "—"}</span>
+            <span className="text-muted-foreground">Demand Qty</span>
+            <span className="tabular-nums">{row.demandQty}</span>
+            <span className="text-muted-foreground">Planned Qty</span>
+            <span className="tabular-nums">{row.plannedQty}</span>
+            <span className="text-muted-foreground">Priority</span>
+            <span className="tabular-nums">{row.priority}</span>
+            <span className="text-muted-foreground">Due Date</span>
+            <span>{formatDate(row.dueDate)}</span>
+          </div>
+        </CollapsibleSection>
+
+        {/* ══ Vendor ═══════════════════════════════════════════════════════════ */}
+        <CollapsibleSection title="Vendor" id={PANEL_SECTION.vendor}>
+          <div className="flex flex-col gap-3">
+            {/* Primary vendor + override */}
+            <div className="grid grid-cols-[80px_1fr] gap-x-3 gap-y-1 text-xs">
+              <span className="text-muted-foreground">Default</span>
+              <span>{row.vendorName ?? "—"}</span>
+              {hasOverride && (
+                <>
+                  <span className="text-muted-foreground">Override</span>
+                  <span className="font-medium text-amber-600 dark:text-amber-400">{row.vendorOverride}</span>
+                </>
+              )}
+              {row.vendorPartId && (
+                <>
+                  <span className="text-muted-foreground">Vendor Part #</span>
+                  <span className="font-mono">{row.vendorPartId}</span>
+                </>
+              )}
+              {row.materialCost !== null && (
+                <>
+                  <span className="text-muted-foreground">Last Cost</span>
+                  <span className={`tabular-nums ${isCostStale(row.costLastUpdatedAt) ? "text-amber-500" : ""}`}>
+                    {formatCost(row.materialCost)}
+                  </span>
+                </>
+              )}
+            </div>
+
+            {/* Contact info */}
+            {row.vendorDetails && (
+              <div className="grid grid-cols-[80px_1fr] gap-x-3 gap-y-1 text-xs border-t border-border/40 pt-2">
+                <span className="text-muted-foreground">Contact</span>
+                <span>{row.vendorDetails.contactName}</span>
+                <span className="text-muted-foreground">Email</span>
+                <span className="truncate">{row.vendorDetails.email}</span>
+                <span className="text-muted-foreground">Phone</span>
+                <span>{row.vendorDetails.phone}</span>
+                <span className="text-muted-foreground">Website</span>
+                <span>{row.vendorDetails.website}</span>
+              </div>
+            )}
+
+            {/* Purchase History — collapsed by default */}
+            <CollapsibleSection title="Purchase History" defaultExpanded={false}>
+              {row.purchaseHistory.length > 0 ? (
+                <div className="flex flex-col gap-1.5">
+                  {row.purchaseHistory.map((h, i) => (
+                    <div key={i} className="grid grid-cols-[auto_1fr_auto] gap-x-3 text-xs items-baseline">
+                      <span className="font-mono text-blue-500">{h.soRef}</span>
+                      <span className="text-muted-foreground">{formatDate(h.date)}</span>
+                      <span className="tabular-nums">{formatCost(h.amount)}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground/40 italic">No purchase history.</p>
+              )}
+            </CollapsibleSection>
+          </div>
+        </CollapsibleSection>
+
+        {/* ══ Routing ══════════════════════════════════════════════════════════ */}
+        <CollapsibleSection title="Routing" id={PANEL_SECTION.routing}>
           <div className="flex flex-wrap gap-1.5">
             {row.routingSteps.length === 0 && (
               <p className="text-xs text-muted-foreground/50 italic">No routing defined.</p>
@@ -1104,7 +1417,7 @@ function PurchasingDetailPanel({ row, onClose, onSubStatusChange, onAddProcessNo
                 <button
                   key={i}
                   type="button"
-                  className={`relative transition-opacity ${isDimmed ? "opacity-40" : ""}`}
+                  className={`relative transition-opacity ${isDimmed ? "opacity-50" : ""}`}
                   style={isActive && meta ? {
                     outline: `2px solid var(${meta.cssVar})`,
                     outlineOffset: "2px",
@@ -1131,126 +1444,23 @@ function PurchasingDetailPanel({ row, onClose, onSubStatusChange, onAddProcessNo
           </div>
         </CollapsibleSection>
 
-        {/* 3 — Purchasing Process-Specific */}
-        <div className="border-b border-border/40">
-          <p className="px-4 pt-3 pb-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Purchasing</p>
-          <div className="px-4 pb-4 flex flex-col gap-3">
+        {/* ══ Inventory ════════════════════════════════════════════════════════ */}
+        <CollapsibleSection title="Inventory" id={PANEL_SECTION.inventory} defaultExpanded={false}>
+          <p className="text-xs text-muted-foreground/50 italic">
+            Stock count available in Parts Master — not surfaced in purchasing context.
+          </p>
+        </CollapsibleSection>
 
-            <div>
-              <label className="text-[10px] uppercase tracking-wide text-muted-foreground block mb-1">Sub-Status</label>
-              <Select
-                value={row.subStatus ?? "__blank__"}
-                onValueChange={(v) => onSubStatusChange(row.rowId, (v === "__blank__" ? null : v) as PurchaseSubStatus | null)}
-              >
-                <SelectTrigger className="h-7 text-xs">
-                  <SelectValue placeholder="(blank)" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__blank__" className="text-xs text-muted-foreground">(blank)</SelectItem>
-                  {(["Stock Checked", "RFQ Pending", "Quote Received", "Order Placed", "Delayed"] as PurchaseSubStatus[]).map((s) => (
-                    <SelectItem key={s} value={s} className="text-xs">{s}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+        {/* ══ Other Active WOs ════════════════════════════════════════════════ */}
+        <CollapsibleSection title="Other Active WOs" defaultExpanded={false}>
+          <p className="text-xs text-muted-foreground/50 italic">No other active WOs for this part.</p>
+        </CollapsibleSection>
 
-            <div>
-              <label className="text-[10px] uppercase tracking-wide text-muted-foreground block mb-1">Vendor</label>
-              <div className="flex items-center gap-2">
-                <span className="text-xs">{effectiveVendor}</span>
-                {hasOverride && (
-                  <span className="text-[10px] bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300 rounded px-1.5 py-0.5">Override</span>
-                )}
-                <button
-                  type="button"
-                  className="ml-auto text-[10px] text-blue-500 hover:text-blue-400 underline underline-offset-2"
-                  onClick={() => toast("Vendor override edit — stub for mockup")}
-                >
-                  Edit
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <label className="text-[10px] uppercase tracking-wide text-muted-foreground block mb-1">Supply Order</label>
-              {row.supplyOrderRef ? (
-                <button
-                  type="button"
-                  className="text-xs text-blue-500 hover:text-blue-400 font-mono flex items-center gap-1"
-                  onClick={() => toast(`Open Supply Order ${row.supplyOrderRef} — stub`)}
-                >
-                  {row.supplyOrderRef}
-                  <ExternalLink className="h-3 w-3" />
-                </button>
-              ) : (
-                <span className="text-xs text-muted-foreground/40">None</span>
-              )}
-            </div>
-
-            {row.supplyOrderException && (
-              <div className="bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800 rounded p-2.5">
-                <p className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 uppercase tracking-wide mb-1">SO Line Exception</p>
-                <p className="text-xs text-amber-800 dark:text-amber-300">{row.supplyOrderException.note}</p>
-                <p className="text-[10px] text-amber-600 dark:text-amber-500 mt-1">
-                  {row.supplyOrderException.flaggedBy} · {formatDateTime(row.supplyOrderException.flaggedAt)}
-                </p>
-                <button type="button" className="text-[10px] text-blue-500 hover:underline mt-1"
-                  onClick={() => toast("Open exception detail — stub")}>
-                  View exception
-                </button>
-              </div>
-            )}
-
-            <div>
-              <label className="text-[10px] uppercase tracking-wide text-muted-foreground block mb-1">ETA</label>
-              <span className="text-xs">{formatDate(row.eta)}</span>
-            </div>
-
-            <CollapsibleSection title="Vendor Details" defaultExpanded={false}>
-              {row.vendorDetails ? (
-                <div className="grid grid-cols-[80px_1fr] gap-x-3 gap-y-1 text-xs">
-                  <span className="text-muted-foreground">Contact</span>
-                  <span>{row.vendorDetails.contactName}</span>
-                  <span className="text-muted-foreground">Email</span>
-                  <span className="truncate">{row.vendorDetails.email}</span>
-                  <span className="text-muted-foreground">Phone</span>
-                  <span>{row.vendorDetails.phone}</span>
-                  <span className="text-muted-foreground">Website</span>
-                  <span>{row.vendorDetails.website}</span>
-                </div>
-              ) : (
-                <p className="text-xs text-muted-foreground/40 italic">No vendor details.</p>
-              )}
-            </CollapsibleSection>
-
-            <CollapsibleSection title="Purchase History" defaultExpanded={false}>
-              {row.purchaseHistory.length > 0 ? (
-                <div className="flex flex-col gap-1.5">
-                  {row.purchaseHistory.map((h, i) => (
-                    <div key={i} className="flex items-center justify-between text-xs">
-                      <span className="font-mono text-blue-500">{h.soRef}</span>
-                      <span className="text-muted-foreground">{formatDate(h.date)}</span>
-                      <span className="tabular-nums">{formatCost(h.amount)}</span>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-xs text-muted-foreground/40 italic">No purchase history.</p>
-              )}
-            </CollapsibleSection>
-
-            <div>
-              <label className="text-[10px] uppercase tracking-wide text-muted-foreground block mb-2">Process Notes</label>
-              <NotesBlock notes={row.processNotes} onAdd={(text) => onAddProcessNote(row.rowId, text)} />
-            </div>
-          </div>
-        </div>
-
-        {/* 4 — Dependency Context */}
+        {/* ══ Parents / Where-used ════════════════════════════════════════════ */}
         {row.parentAssembly && (
-          <CollapsibleSection title="Dependency Context" defaultExpanded={false}>
+          <CollapsibleSection title="Parents / Where-used" id={PANEL_SECTION.parents} defaultExpanded={false}>
             <div className="text-xs">
-              <span className="text-muted-foreground">Parent Assembly:</span>{" "}
+              <span className="text-muted-foreground">Parent Assembly: </span>
               <button type="button" className="text-blue-500 hover:text-blue-400 font-mono"
                 onClick={() => toast(`Navigate to ${row.parentAssembly} — stub`)}>
                 {row.parentAssembly}
@@ -1259,7 +1469,7 @@ function PurchasingDetailPanel({ row, onClose, onSubStatusChange, onAddProcessNo
           </CollapsibleSection>
         )}
 
-        {/* 5 — Batch Context */}
+        {/* ══ Batch Context ════════════════════════════════════════════════════ */}
         {row.rowType === "Batch" && row.batchMembers && (
           <CollapsibleSection title="Batch Context" defaultExpanded={true}>
             <div className="flex flex-col gap-2">
@@ -1287,64 +1497,17 @@ function PurchasingDetailPanel({ row, onClose, onSubStatusChange, onAddProcessNo
           </CollapsibleSection>
         )}
 
-        {/* 6 — Pending Definition Changes */}
-        {row.definitionChangeFlag && (
-          <CollapsibleSection title="Pending Definition Changes" defaultExpanded={true}>
-            <div className="bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800 rounded p-2.5 mb-2">
-              <p className="text-xs font-medium">{row.definitionChangeFlag.description}</p>
-              <p className="text-[10px] text-muted-foreground mt-1">
-                {row.definitionChangeFlag.changedBy} · {formatDateTime(row.definitionChangeFlag.changedAt)}
-              </p>
-            </div>
-            <div className="flex gap-2">
-              <Button variant="outline" size="sm" className="h-7 text-xs flex-1"
-                onClick={() => toast("Dismiss flag — stub")}>Dismiss</Button>
-              <Button variant="outline" size="sm" className="h-7 text-xs flex-1"
-                onClick={() => toast("Accept Change — stub")}>Accept Change</Button>
-            </div>
-          </CollapsibleSection>
-        )}
-
-        {/* 7 — Blocker Section */}
-        {row.blocker && (
-          <CollapsibleSection title="Blocker" defaultExpanded={true}>
-            <div className="bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-800 rounded p-2.5 mb-3">
-              <div className="flex items-center gap-2 mb-1">
-                <span className="text-[10px] font-semibold text-red-700 dark:text-red-400 uppercase tracking-wide">{row.blocker.status}</span>
-              </div>
-              <p className="text-xs text-red-800 dark:text-red-300">{row.blocker.note}</p>
-              <p className="text-[10px] text-red-600 dark:text-red-500 mt-1">
-                {row.blocker.createdBy} · {formatDateTime(row.blocker.createdAt)}
-              </p>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => toast("Resolve: Cleared — stub")}>Cleared</Button>
-              <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => toast("Resolve: WO Split — stub")}>WO Split</Button>
-              <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => toast("Resolve: Routing Rollback — stub")}>Routing Rollback</Button>
-            </div>
-          </CollapsibleSection>
-        )}
-
-        {/* 8 — WO Notes */}
-        <CollapsibleSection title="WO Notes" defaultExpanded={true}>
+        {/* ══ WO Notes ════════════════════════════════════════════════════════ */}
+        <CollapsibleSection title="WO Notes" defaultExpanded={false}>
           <NotesBlock notes={row.woNotes} onAdd={(text) => onAddWoNote(row.rowId, text)} />
         </CollapsibleSection>
 
-        {/* 9 — Actions */}
-        <div className="px-4 py-3 border-b border-border/40">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground mb-2">Actions</p>
-          <div className="flex flex-col gap-1.5">
-            <Button size="sm" className="h-8 text-xs w-full" onClick={() => toast("Mark Purchase Complete — stub")}>
-              Mark Purchase Complete
-            </Button>
-            <Button variant="outline" size="sm" className="h-8 text-xs w-full" onClick={() => toast("Create Blocker — stub")}>
-              Create Blocker
-            </Button>
-            <Button variant="ghost" size="sm" className="h-8 text-xs w-full" onClick={() => toast("Add Note — scroll to notes (stub)")}>
-              Add Note
-            </Button>
-          </div>
-        </div>
+        {/* ══ Audit Log ═══════════════════════════════════════════════════════ */}
+        <CollapsibleSection title="Audit Log" id={PANEL_SECTION.audit} defaultExpanded={false}>
+          <p className="text-xs text-muted-foreground/50 italic">
+            Part-level audit log available in Parts Master. Purchasing notes capture activity for this WO.
+          </p>
+        </CollapsibleSection>
 
       </div>
     </div>
@@ -1386,7 +1549,7 @@ function PurchasingCard({ row, selected, isOpen, onSelectToggle, onRowClick }: {
             ? "border-l-[3px] border-l-primary/60 border-border bg-primary/5"
             : "border-border hover:bg-muted/40",
       ].join(" ")}
-      onClick={() => onRowClick(row.rowId)}
+      onClick={(e) => { e.stopPropagation(); onRowClick(row.rowId); }}
     >
       {/* Block: Checkbox — 36px fixed, vertically centered */}
       <div
@@ -1822,6 +1985,7 @@ function SupplyOrderPanel({
 export default function PurchasingPage() {
   // ── View state ──
   const [viewMode, setViewMode] = useState<"card" | "grid">("card");
+  const [gridPanelOpen, setGridPanelOpen] = useState(false);
 
   // ── Grid/filter/sort state ──
   const [rows, setRows] = useState<PrProductionRow[]>(PURCHASING_ROWS);
@@ -1853,17 +2017,18 @@ export default function PurchasingPage() {
     setRows((prev) => prev.map((r) => r.rowId === rowId ? { ...r, ...updates } : r));
   }
 
-  // ── Escape closes detail panel (not SO, which has its own Cancel) ──
+  // ── Escape closes panels ──
   useEffect(() => {
     function handler(e: KeyboardEvent) {
       if (e.key === "Escape") {
         if (soActive) { setSoActive(false); return; }
+        if (viewMode === "grid" && gridPanelOpen) { setGridPanelOpen(false); return; }
         if (selectedRowId) setSelectedRowId(null);
       }
     }
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [soActive, selectedRowId]);
+  }, [soActive, selectedRowId, viewMode, gridPanelOpen]);
 
   // ── Derived data ──
   const filteredRows = useMemo(() => applyAllFilters(rows, filters), [rows, filters]);
@@ -1918,7 +2083,12 @@ export default function PurchasingPage() {
     setVisibleCols(new Set(DEFAULT_VISIBLE));
   }
   function handleRowClick(rowId: string) {
-    setSelectedRowId((prev) => prev === rowId ? null : rowId);
+    if (viewMode === "grid") {
+      setSelectedRowId(rowId);
+      setGridPanelOpen(true);
+    } else {
+      setSelectedRowId((prev) => prev === rowId ? null : rowId);
+    }
   }
   function handleSubStatusChange(rowId: string, sub: PurchaseSubStatus | null) {
     updateRow(rowId, { subStatus: sub });
@@ -2084,12 +2254,18 @@ export default function PurchasingPage() {
         </div>
       </div>
 
-      {/* ── Main: 65/35 split ── */}
-      <div className="flex flex-1 overflow-hidden">
+      {/* ── Main area ── */}
+      <div className="flex flex-1 overflow-hidden relative">
 
-        {/* Left pane: 65% */}
-        <div className="flex flex-col overflow-hidden border-r border-border" style={{ width: "65%" }}>
-          <div className="flex-1 overflow-auto">
+        {/* ── Content pane ── card: 65%, grid: full width ── */}
+        <div
+          className="flex flex-col overflow-hidden"
+          style={viewMode === "card" ? { width: "65%", borderRight: "1px solid hsl(var(--border))" } : { width: "100%" }}
+        >
+          <div
+            className="flex-1 overflow-auto"
+            onClick={viewMode === "grid" ? () => setGridPanelOpen(false) : undefined}
+          >
             {viewMode === "card" ? (
               <CardListView
                 rows={flatView}
@@ -2163,34 +2339,91 @@ export default function PurchasingPage() {
           </div>
         </div>
 
-        {/* Right pane: 35% */}
-        <div className="flex flex-col overflow-hidden bg-card/30" style={{ width: "35%" }}>
-          {soActive ? (
-            <SupplyOrderPanel
-              selectedRows={selectedRowsForSo}
-              soCounter={soCounter}
-              vendor={soVendor} setVendor={setSoVendor}
-              eta={soEta} setEta={setSoEta}
-              trackingNum={soTrackingNum} setTrackingNum={setSoTrackingNum}
-              orderRef={soOrderRef} setOrderRef={setSoOrderRef}
-              headerUnitCost={soHeaderUnitCost} setHeaderUnitCost={setSoHeaderUnitCost}
-              updateCosts={soUpdateCosts} setUpdateCosts={setSoUpdateCosts}
-              lineEdits={soLineEdits} setLineEdits={setSoLineEdits}
-              onConfirm={handleSoConfirm}
-              onCancel={handleSoCancel}
-            />
-          ) : selectedRowObj ? (
-            <PurchasingDetailPanel
-              row={selectedRowObj}
-              onClose={() => setSelectedRowId(null)}
-              onSubStatusChange={handleSubStatusChange}
-              onAddProcessNote={handleAddProcessNote}
-              onAddWoNote={handleAddWoNote}
-            />
-          ) : (
-            <RightPanePlaceholder />
-          )}
-        </div>
+        {/* ── Card view: persistent right panel 35% ── */}
+        {viewMode === "card" && (
+          <div className="flex flex-col overflow-hidden bg-card/30" style={{ width: "35%" }}>
+            {soActive ? (
+              <SupplyOrderPanel
+                selectedRows={selectedRowsForSo}
+                soCounter={soCounter}
+                vendor={soVendor} setVendor={setSoVendor}
+                eta={soEta} setEta={setSoEta}
+                trackingNum={soTrackingNum} setTrackingNum={setSoTrackingNum}
+                orderRef={soOrderRef} setOrderRef={setSoOrderRef}
+                headerUnitCost={soHeaderUnitCost} setHeaderUnitCost={setSoHeaderUnitCost}
+                updateCosts={soUpdateCosts} setUpdateCosts={setSoUpdateCosts}
+                lineEdits={soLineEdits} setLineEdits={setSoLineEdits}
+                onConfirm={handleSoConfirm}
+                onCancel={handleSoCancel}
+              />
+            ) : selectedRowObj ? (
+              <PurchasingDetailPanel
+                row={selectedRowObj}
+                onClose={() => setSelectedRowId(null)}
+                onSubStatusChange={handleSubStatusChange}
+                onAddProcessNote={handleAddProcessNote}
+                onAddWoNote={handleAddWoNote}
+                onSoActivate={handleSoActivate}
+              />
+            ) : (
+              <RightPanePlaceholder />
+            )}
+          </div>
+        )}
+
+        {/* ── Grid view: overlay panel ── */}
+        {viewMode === "grid" && (
+          <div
+            className="absolute top-0 right-0 h-full z-20 bg-card border-l border-border shadow-xl transition-transform duration-200 flex"
+            style={{
+              width: "35%",
+              transform: gridPanelOpen ? "translateX(0)" : "translateX(calc(100% - 16px))",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Collapse tab — always-visible 16px strip on left edge */}
+            <button
+              type="button"
+              title={gridPanelOpen ? "Close panel" : "Open panel"}
+              className="shrink-0 w-4 h-full flex flex-col items-center justify-center bg-muted/30 hover:bg-muted/60 border-r border-border/50 transition-colors"
+              onClick={() => setGridPanelOpen((p) => !p)}
+            >
+              {gridPanelOpen
+                ? <ChevronRight className="h-3 w-3 text-muted-foreground" />
+                : <ChevronLeft  className="h-3 w-3 text-muted-foreground" />}
+            </button>
+
+            {/* Panel content */}
+            <div className="flex-1 min-w-0 overflow-hidden">
+              {soActive ? (
+                <SupplyOrderPanel
+                  selectedRows={selectedRowsForSo}
+                  soCounter={soCounter}
+                  vendor={soVendor} setVendor={setSoVendor}
+                  eta={soEta} setEta={setSoEta}
+                  trackingNum={soTrackingNum} setTrackingNum={setSoTrackingNum}
+                  orderRef={soOrderRef} setOrderRef={setSoOrderRef}
+                  headerUnitCost={soHeaderUnitCost} setHeaderUnitCost={setSoHeaderUnitCost}
+                  updateCosts={soUpdateCosts} setUpdateCosts={setSoUpdateCosts}
+                  lineEdits={soLineEdits} setLineEdits={setSoLineEdits}
+                  onConfirm={handleSoConfirm}
+                  onCancel={handleSoCancel}
+                />
+              ) : selectedRowObj ? (
+                <PurchasingDetailPanel
+                  row={selectedRowObj}
+                  onClose={() => { setGridPanelOpen(false); }}
+                  onSubStatusChange={handleSubStatusChange}
+                  onAddProcessNote={handleAddProcessNote}
+                  onAddWoNote={handleAddWoNote}
+                  onSoActivate={handleSoActivate}
+                />
+              ) : (
+                <RightPanePlaceholder />
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* ── Status bar ── */}
