@@ -1820,9 +1820,34 @@ function SupplyOrderPanel({
   }
 
   const soRef = `SO-${String(soCounter).padStart(3, "0")}`;
+  const noSpinner: React.CSSProperties = { MozAppearance: "textfield" };
+  const noSpinnerCls = "[&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
+
+  const showLengthCol = selectedRows.some(
+    (r) => r.procurementType === "Stock Cut" || r.procurementType === "Pre-Cut"
+  );
+  const [lengthEdits, setLengthEdits] = useState<Record<string, string>>(() => {
+    const init: Record<string, string> = {};
+    for (const r of selectedRows) {
+      if (r.procurementType === "Pre-Cut" && r.blankLength !== null) {
+        init[r.rowId] = String(r.blankLength);
+      }
+    }
+    return init;
+  });
+  const [lengthErrors, setLengthErrors] = useState<Set<string>>(new Set());
 
   function handleConfirm() {
     if (!vendor.trim()) { toast.error("Vendor is required."); return; }
+    if (showLengthCol) {
+      const errs = new Set<string>(
+        selectedRows
+          .filter((r) => r.procurementType === "Stock Cut")
+          .filter((r) => { const v = lengthEdits[r.rowId]; return !v || parseFloat(v) <= 0; })
+          .map((r) => r.rowId)
+      );
+      if (errs.size > 0) { setLengthErrors(errs); return; }
+    }
     onConfirm(soRef, updateCosts, lines);
   }
 
@@ -1872,7 +1897,8 @@ function SupplyOrderPanel({
                 type="number" min={0} step={0.01}
                 value={headerUnitCost}
                 onChange={(e) => handleHeaderUnitCostChange(parseFloat(e.target.value) || 0)}
-                className="h-7 text-xs pl-5"
+                className={`h-7 text-xs pl-5 ${noSpinnerCls}`}
+                style={noSpinner}
               />
             </div>
           </div>
@@ -1903,7 +1929,10 @@ function SupplyOrderPanel({
               <thead>
                 <tr className="bg-muted/40 border-b border-border">
                   <th className="px-2 py-1.5 text-left font-medium text-muted-foreground whitespace-nowrap">Part</th>
-                  <th className="px-2 py-1.5 text-left font-medium text-muted-foreground whitespace-nowrap">Material</th>
+                  <th className="px-2 py-1.5 text-left font-medium text-muted-foreground whitespace-nowrap">Details</th>
+                  {showLengthCol && (
+                    <th className="px-2 py-1.5 text-right font-medium text-muted-foreground whitespace-nowrap w-20">Length</th>
+                  )}
                   <th className="px-2 py-1.5 text-right font-medium text-muted-foreground whitespace-nowrap w-14">Qty</th>
                   <th className="px-2 py-1.5 text-right font-medium text-muted-foreground whitespace-nowrap w-[76px]">Unit Cost</th>
                   <th className="px-2 py-1.5 text-right font-medium text-muted-foreground whitespace-nowrap w-[72px]">Subtotal</th>
@@ -1917,15 +1946,53 @@ function SupplyOrderPanel({
                       <div className="text-muted-foreground font-mono text-[10px]">{line.row.partNumber}</div>
                     </td>
                     <td className="px-2 py-1.5 whitespace-nowrap">
-                      <div className="text-[11px]">{line.row.stockSize}</div>
-                      <div className="text-[10px] text-muted-foreground">{line.row.materialSpecName}</div>
+                      {line.row.procurementType === "Purchased" ? (
+                        <>
+                          <div className="text-[11px]">{line.row.vendorPartId ?? "—"}</div>
+                          <div className="text-[10px] text-muted-foreground">Purchased</div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="text-[11px]">{line.row.stockSize}</div>
+                          <div className="text-[10px] text-muted-foreground">{line.row.materialSpecName}</div>
+                        </>
+                      )}
                     </td>
+                    {showLengthCol && (
+                      <td className="px-2 py-1.5">
+                        {(line.row.procurementType === "Stock Cut" || line.row.procurementType === "Pre-Cut") ? (
+                          <div>
+                            <div className="flex items-center gap-0.5">
+                              <Input
+                                type="number" min={0.125} step={0.125}
+                                value={lengthEdits[line.rowId] ?? ""}
+                                onChange={(e) => {
+                                  setLengthEdits((p) => ({ ...p, [line.rowId]: e.target.value }));
+                                  if (line.row.procurementType === "Stock Cut") {
+                                    setLengthErrors((p) => { const s = new Set(p); s.delete(line.rowId); return s; });
+                                  }
+                                }}
+                                className={`h-6 w-14 text-xs text-right tabular-nums ${noSpinnerCls} ${lengthErrors.has(line.rowId) ? "border-destructive" : ""}`}
+                                style={noSpinner}
+                              />
+                              <span className="text-[10px] text-muted-foreground shrink-0">&quot;</span>
+                            </div>
+                            {lengthErrors.has(line.rowId) && (
+                              <p className="text-[9px] text-destructive mt-0.5 leading-tight">Required</p>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-muted-foreground">—</span>
+                        )}
+                      </td>
+                    )}
                     <td className="px-2 py-1.5">
                       <Input
                         type="number" min={1}
                         value={line.qty}
                         onChange={(e) => updateLine(line.rowId, "qty", Math.max(1, parseInt(e.target.value) || 1))}
-                        className="h-6 w-full text-xs text-right tabular-nums"
+                        className={`h-6 w-full text-xs text-right tabular-nums ${noSpinnerCls}`}
+                        style={noSpinner}
                       />
                     </td>
                     <td className="px-2 py-1.5">
@@ -1935,7 +2002,8 @@ function SupplyOrderPanel({
                           type="number" min={0} step={0.01}
                           value={line.unitCost}
                           onChange={(e) => updateLine(line.rowId, "unitCost", parseFloat(e.target.value) || 0)}
-                          className="h-6 w-full text-xs text-right tabular-nums pl-4"
+                          className={`h-6 w-full text-xs text-right tabular-nums pl-4 ${noSpinnerCls}`}
+                          style={noSpinner}
                         />
                       </div>
                     </td>
@@ -1947,7 +2015,7 @@ function SupplyOrderPanel({
               </tbody>
               <tfoot>
                 <tr className="bg-muted/30 border-t border-border">
-                  <td colSpan={4} className="px-2 py-1.5 text-right text-xs font-medium text-muted-foreground">Total</td>
+                  <td colSpan={showLengthCol ? 5 : 4} className="px-2 py-1.5 text-right text-xs font-medium text-muted-foreground">Total</td>
                   <td className="px-2 py-1.5 text-right text-xs font-semibold tabular-nums">{formatCost(totalCost)}</td>
                 </tr>
               </tfoot>
@@ -2279,6 +2347,7 @@ export default function PurchasingPage() {
                 onToggleVendor={handleToggleVendor}
               />
             ) : (
+              <div style={{ minWidth: gridPanelOpen ? "calc(100% + 35vw)" : undefined }}>
               <table className="w-max border-collapse text-sm">
                 <thead>
                   <tr>
@@ -2335,6 +2404,7 @@ export default function PurchasingPage() {
                   })
                 )}
               </table>
+              </div>
             )}
           </div>
         </div>
@@ -2371,57 +2441,59 @@ export default function PurchasingPage() {
           </div>
         )}
 
-        {/* ── Grid view: overlay panel ── */}
+        {/* ── Grid view: pull tab (standalone, slides with panel via right transition) ── */}
+        {viewMode === "grid" && (
+          <button
+            type="button"
+            title={gridPanelOpen ? "Close panel" : "Open panel"}
+            className="absolute top-0 z-30 h-9 w-4 flex items-center justify-center
+                       bg-primary text-primary-foreground border border-primary/80 rounded-l
+                       hover:brightness-90 transition-all duration-200 shadow-sm"
+            style={{ right: gridPanelOpen ? "35%" : 0 }}
+            onClick={() => setGridPanelOpen((p) => !p)}
+          >
+            {gridPanelOpen
+              ? <ChevronRight className="h-3 w-3" />
+              : <ChevronLeft  className="h-3 w-3" />}
+          </button>
+        )}
+
+        {/* ── Grid view: overlay panel (fully hidden when closed) ── */}
         {viewMode === "grid" && (
           <div
-            className="absolute top-0 right-0 h-full z-20 bg-card border-l border-border shadow-xl transition-transform duration-200 flex"
+            className="absolute top-0 right-0 h-full z-20 bg-card border-l border-border shadow-xl transition-transform duration-200 overflow-hidden"
             style={{
               width: "35%",
-              transform: gridPanelOpen ? "translateX(0)" : "translateX(calc(100% - 16px))",
+              transform: gridPanelOpen ? "translateX(0)" : "translateX(100%)",
             }}
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Collapse tab — always-visible 16px strip on left edge */}
-            <button
-              type="button"
-              title={gridPanelOpen ? "Close panel" : "Open panel"}
-              className="shrink-0 w-4 h-full flex flex-col items-center justify-center bg-muted/30 hover:bg-muted/60 border-r border-border/50 transition-colors"
-              onClick={() => setGridPanelOpen((p) => !p)}
-            >
-              {gridPanelOpen
-                ? <ChevronRight className="h-3 w-3 text-muted-foreground" />
-                : <ChevronLeft  className="h-3 w-3 text-muted-foreground" />}
-            </button>
-
-            {/* Panel content */}
-            <div className="flex-1 min-w-0 overflow-hidden">
-              {soActive ? (
-                <SupplyOrderPanel
-                  selectedRows={selectedRowsForSo}
-                  soCounter={soCounter}
-                  vendor={soVendor} setVendor={setSoVendor}
-                  eta={soEta} setEta={setSoEta}
-                  trackingNum={soTrackingNum} setTrackingNum={setSoTrackingNum}
-                  orderRef={soOrderRef} setOrderRef={setSoOrderRef}
-                  headerUnitCost={soHeaderUnitCost} setHeaderUnitCost={setSoHeaderUnitCost}
-                  updateCosts={soUpdateCosts} setUpdateCosts={setSoUpdateCosts}
-                  lineEdits={soLineEdits} setLineEdits={setSoLineEdits}
-                  onConfirm={handleSoConfirm}
-                  onCancel={handleSoCancel}
-                />
-              ) : selectedRowObj ? (
-                <PurchasingDetailPanel
-                  row={selectedRowObj}
-                  onClose={() => { setGridPanelOpen(false); }}
-                  onSubStatusChange={handleSubStatusChange}
-                  onAddProcessNote={handleAddProcessNote}
-                  onAddWoNote={handleAddWoNote}
-                  onSoActivate={handleSoActivate}
-                />
-              ) : (
-                <RightPanePlaceholder />
-              )}
-            </div>
+            {soActive ? (
+              <SupplyOrderPanel
+                selectedRows={selectedRowsForSo}
+                soCounter={soCounter}
+                vendor={soVendor} setVendor={setSoVendor}
+                eta={soEta} setEta={setSoEta}
+                trackingNum={soTrackingNum} setTrackingNum={setSoTrackingNum}
+                orderRef={soOrderRef} setOrderRef={setSoOrderRef}
+                headerUnitCost={soHeaderUnitCost} setHeaderUnitCost={setSoHeaderUnitCost}
+                updateCosts={soUpdateCosts} setUpdateCosts={setSoUpdateCosts}
+                lineEdits={soLineEdits} setLineEdits={setSoLineEdits}
+                onConfirm={handleSoConfirm}
+                onCancel={handleSoCancel}
+              />
+            ) : selectedRowObj ? (
+              <PurchasingDetailPanel
+                row={selectedRowObj}
+                onClose={() => { setGridPanelOpen(false); }}
+                onSubStatusChange={handleSubStatusChange}
+                onAddProcessNote={handleAddProcessNote}
+                onAddWoNote={handleAddWoNote}
+                onSoActivate={handleSoActivate}
+              />
+            ) : (
+              <RightPanePlaceholder />
+            )}
           </div>
         )}
       </div>
