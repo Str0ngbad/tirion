@@ -317,6 +317,33 @@ function SubStatusBadge({ subStatus }: { subStatus: PurchaseSubStatus | null }) 
   );
 }
 
+// ─── CardSubStatusAbbr (card-only abbreviated sub-status) ────────────────────
+
+const SUB_STATUS_ABBR: Record<PurchaseSubStatus, string> = {
+  "RFQ Pending":    "RFQ",
+  "Quote Received": "QR",
+  "Stock Checked":  "SC",
+  "Order Placed":   "OP",
+  "Delayed":        "DLY",
+};
+
+function CardSubStatusAbbr({ subStatus }: { subStatus: PurchaseSubStatus | null }) {
+  if (!subStatus) return <span className="text-muted-foreground/30 text-xs">—</span>;
+  const abbr = SUB_STATUS_ABBR[subStatus];
+  return (
+    <TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className={`inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-medium leading-none whitespace-nowrap cursor-default ${SUB_CLS[subStatus]}`}>
+            {abbr}
+          </span>
+        </TooltipTrigger>
+        <TooltipContent side="top">{subStatus}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+}
+
 // ─── Project color helpers ────────────────────────────────────────────────────
 
 const PROJECT_COLORS: Record<string, string> = {
@@ -1363,8 +1390,8 @@ function PurchasingCard({ row, selected, isOpen, onSelectToggle, onRowClick }: {
     >
       {/* Block: Checkbox — 36px fixed, vertically centered */}
       <div
-        className="flex items-center justify-center shrink-0 px-2.5"
-        style={{ width: 36 }}
+        className="flex items-center justify-center shrink-0 px-2"
+        style={{ width: 32 }}
         onClick={(e) => e.stopPropagation()}
       >
         <Checkbox
@@ -1375,7 +1402,7 @@ function PurchasingCard({ row, selected, isOpen, onSelectToggle, onRowClick }: {
       </div>
 
       {/* Block: Part — flex-1, absorbs remaining space */}
-      <div className="flex-1 min-w-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-3">
+      <div className="flex-1 min-w-0 flex flex-col justify-center py-2.5 pl-1 pr-3">
         <span className="text-xs font-semibold leading-tight truncate" title={row.partName}>
           {row.partName}
         </span>
@@ -1440,21 +1467,23 @@ function PurchasingCard({ row, selected, isOpen, onSelectToggle, onRowClick }: {
           <span className="text-[11px] text-muted-foreground tabular-nums whitespace-nowrap">
             {formatCardDate(row.dueDate)}
           </span>
-          <span className="text-[11px] tabular-nums text-muted-foreground">
-            {row.priority}
+          <span className="text-[11px] tabular-nums whitespace-nowrap">
+            <span className="text-muted-foreground text-[10px]">Pri:</span>{" "}{row.priority}
           </span>
         </div>
       </div>
 
-      {/* Block: Status — fixed 130px: state icon + indicators | sub-status */}
+      {/* Block: Status — fixed 130px: state symbol + sub-status abbr | indicator badges */}
       <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-3" style={{ width: 130 }}>
-        <div className="flex items-center gap-1 leading-tight">
+        <div className="flex items-center gap-1.5 leading-tight">
           <PurchaseStateIcon state={row.purchaseState} />
-          <IndicatorCell indicators={row.indicators} />
+          <CardSubStatusAbbr subStatus={row.subStatus} />
         </div>
-        <div className="mt-0.5 leading-tight">
-          <SubStatusBadge subStatus={row.subStatus} />
-        </div>
+        {row.indicators.length > 0 && (
+          <div className="mt-0.5 leading-tight">
+            <IndicatorCell indicators={row.indicators} />
+          </div>
+        )}
       </div>
     </div>
   );
