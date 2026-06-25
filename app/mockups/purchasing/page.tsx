@@ -1064,29 +1064,40 @@ function PurchasingDetailPanel({ row, onClose, onSubStatusChange, onAddProcessNo
 
         {/* 2 — Routing Detail */}
         <CollapsibleSection title="Routing Detail" defaultExpanded={true}>
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-wrap gap-1.5">
             {row.routingSteps.length === 0 && (
               <p className="text-xs text-muted-foreground/50 italic">No routing defined.</p>
             )}
             {row.routingSteps.map((step, i) => {
               const isActive = step.state === "Started" || step.state === "Ready" || step.state === "Blocked";
-              const isSkipped = step.state === "Skipped";
+              const isDimmed = step.state === "Complete" || step.state === "Skipped";
+              const stepKey = step.name as ProcessTypeKey;
+              const meta = PROCESS_TYPE_META[stepKey];
               return (
                 <button
                   key={i}
                   type="button"
-                  className={[
-                    "flex items-center gap-2 py-1.5 px-2 rounded border text-left transition-colors",
-                    isActive ? "border-blue-400 bg-blue-50/50 dark:bg-blue-950/20" : "border-transparent hover:bg-muted/30",
-                    STEP_STATE_RING[step.state],
-                  ].join(" ")}
+                  className={`relative transition-opacity ${isDimmed ? "opacity-40" : ""}`}
+                  style={isActive && meta ? {
+                    outline: `2px solid var(${meta.cssVar})`,
+                    outlineOffset: "2px",
+                    borderRadius: "2px",
+                  } : {}}
+                  title={`${step.name} — ${step.state}`}
                   onClick={() => toast(`Navigate to ${step.name} lens — coming in Rev 1`)}
                 >
-                  <span className={`h-2 w-2 rounded-full shrink-0 ${STEP_STATE_DOT[step.state]}`} />
-                  <span className={`text-xs flex-1 ${isSkipped ? "line-through text-muted-foreground" : ""} ${isActive ? "font-semibold" : ""}`}>
-                    {step.name}
-                  </span>
-                  <span className="text-[10px] text-muted-foreground ml-auto">{step.state}</span>
+                  {meta ? (
+                    <ProcessTypeChip processType={stepKey} compact={false} />
+                  ) : (
+                    <span className="inline-flex items-center rounded-sm border border-border/50 bg-card px-2.5 py-0.5 text-sm">
+                      {step.name}
+                    </span>
+                  )}
+                  {step.state === "Skipped" && (
+                    <span className="absolute inset-0 flex items-center pointer-events-none">
+                      <span className="w-full border-t border-muted-foreground/60" />
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -1315,6 +1326,14 @@ function PurchasingDetailPanel({ row, onClose, onSubStatusChange, onAddProcessNo
 
 // ─── Card view components ─────────────────────────────────────────────────────
 
+function formatCardDate(iso: string): string {
+  const d = new Date(iso + "T00:00:00");
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  const yy = String(d.getFullYear()).slice(-2);
+  return `${mm}/${dd}/${yy}`;
+}
+
 function PurchasingCard({ row, selected, isOpen, onSelectToggle, onRowClick }: {
   row: PrProductionRow;
   selected: boolean;
@@ -1403,20 +1422,28 @@ function PurchasingCard({ row, selected, isOpen, onSelectToggle, onRowClick }: {
         </span>
       </div>
 
-      {/* Block: Project — fixed 90px: color badge + demand/planned */}
-      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-3" style={{ width: 90 }}>
-        <div className="leading-tight">
+      {/* Block: Project — fixed 120px: badge+qty | due date+priority */}
+      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-2" style={{ width: 120 }}>
+        <div className="flex items-center gap-1 leading-tight min-w-0">
           {pid ? (
-            <span className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium leading-none tabular-nums whitespace-nowrap ${bg ? `${bg} text-white` : "bg-muted text-muted-foreground"}`}>
+            <span className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium leading-none tabular-nums whitespace-nowrap shrink-0 ${bg ? `${bg} text-white` : "bg-muted text-muted-foreground"}`}>
               {pid}
             </span>
           ) : (
-            <span className="text-[11px] text-muted-foreground">{row.projects.length}p</span>
+            <span className="text-[11px] text-muted-foreground shrink-0">{row.projects.length}p</span>
           )}
+          <span className="text-[11px] tabular-nums whitespace-nowrap truncate">
+            <span className="text-muted-foreground text-[10px]">Qty:</span>{" "}{row.demandQty}→{row.plannedQty}
+          </span>
         </div>
-        <span className="text-[11px] text-muted-foreground tabular-nums leading-tight mt-0.5 whitespace-nowrap">
-          {row.demandQty} / {row.plannedQty}
-        </span>
+        <div className="flex items-center justify-between mt-0.5 leading-tight">
+          <span className="text-[11px] text-muted-foreground tabular-nums whitespace-nowrap">
+            {formatCardDate(row.dueDate)}
+          </span>
+          <span className="text-[11px] tabular-nums text-muted-foreground">
+            {row.priority}
+          </span>
+        </div>
       </div>
 
       {/* Block: Status — fixed 130px: state icon + indicators | sub-status */}
