@@ -1928,7 +1928,6 @@ function SupplyOrderPanel({
             <table className="w-full text-xs border-collapse">
               <thead>
                 <tr className="bg-muted/40 border-b border-border">
-                  <th className="px-2 py-1.5 text-left font-medium text-muted-foreground whitespace-nowrap">Part</th>
                   <th className="px-2 py-1.5 text-left font-medium text-muted-foreground whitespace-nowrap">Details</th>
                   {showLengthCol && (
                     <th className="px-2 py-1.5 text-right font-medium text-muted-foreground whitespace-nowrap w-20">Length</th>
@@ -1940,82 +1939,90 @@ function SupplyOrderPanel({
               </thead>
               <tbody>
                 {lines.map((line, i) => (
-                  <tr key={line.rowId} className={`border-b border-border/50 ${i % 2 === 0 ? "" : "bg-muted/10"}`}>
-                    <td className="px-2 py-1.5">
-                      <div className="font-medium leading-tight text-[11px]">{line.row.partName}</div>
-                      <div className="text-muted-foreground font-mono text-[10px]">{line.row.partNumber}</div>
-                    </td>
-                    <td className="px-2 py-1.5 whitespace-nowrap">
-                      {line.row.procurementType === "Purchased" ? (
-                        <>
-                          <div className="text-[11px]">{line.row.vendorPartId ?? "—"}</div>
-                          <div className="text-[10px] text-muted-foreground">Purchased</div>
-                        </>
-                      ) : (
-                        <>
-                          <div className="text-[11px]">{line.row.stockSize}</div>
-                          <div className="text-[10px] text-muted-foreground">{line.row.materialSpecName}</div>
-                        </>
-                      )}
-                    </td>
-                    {showLengthCol && (
-                      <td className="px-2 py-1.5">
-                        {(line.row.procurementType === "Stock Cut" || line.row.procurementType === "Pre-Cut") ? (
-                          <div>
-                            <div className="flex items-center gap-0.5">
-                              <Input
-                                type="number" min={0.125} step={0.125}
-                                value={lengthEdits[line.rowId] ?? ""}
-                                onChange={(e) => {
-                                  setLengthEdits((p) => ({ ...p, [line.rowId]: e.target.value }));
-                                  if (line.row.procurementType === "Stock Cut") {
-                                    setLengthErrors((p) => { const s = new Set(p); s.delete(line.rowId); return s; });
-                                  }
-                                }}
-                                className={`h-6 w-14 text-xs text-right tabular-nums ${noSpinnerCls} ${lengthErrors.has(line.rowId) ? "border-destructive" : ""}`}
-                                style={noSpinner}
-                              />
-                              <span className="text-[10px] text-muted-foreground shrink-0">&quot;</span>
-                            </div>
-                            {lengthErrors.has(line.rowId) && (
-                              <p className="text-[9px] text-destructive mt-0.5 leading-tight">Required</p>
-                            )}
-                          </div>
+                  <React.Fragment key={line.rowId}>
+                    {/* Per-item header row */}
+                    <tr className={i > 0 ? "border-t border-border" : ""}>
+                      <td colSpan={showLengthCol ? 5 : 4} className="px-2 pt-2 pb-0.5">
+                        <div className="flex items-baseline gap-2">
+                          <span className="font-mono text-[10px] text-muted-foreground">{line.row.partNumber}</span>
+                          <span className="text-[11px] font-medium leading-tight">{line.row.partName}</span>
+                        </div>
+                      </td>
+                    </tr>
+                    {/* Data row */}
+                    <tr className={`${i % 2 === 0 ? "" : "bg-muted/10"}`}>
+                      <td className="px-2 pt-0.5 pb-2">
+                        {line.row.procurementType === "Purchased" ? (
+                          <>
+                            <div className="text-[11px]">{line.row.vendorPartId ?? "—"}</div>
+                            <div className="text-[10px] text-muted-foreground">Purchased</div>
+                          </>
                         ) : (
-                          <span className="text-[11px] text-muted-foreground">—</span>
+                          <>
+                            <div className="text-[11px]">{line.row.stockSize}</div>
+                            <div className="text-[10px] text-muted-foreground">{line.row.materialSpecName}</div>
+                          </>
                         )}
                       </td>
-                    )}
-                    <td className="px-2 py-1.5">
-                      <Input
-                        type="number" min={1}
-                        value={line.qty}
-                        onChange={(e) => updateLine(line.rowId, "qty", Math.max(1, parseInt(e.target.value) || 1))}
-                        className={`h-6 w-full text-xs text-right tabular-nums ${noSpinnerCls}`}
-                        style={noSpinner}
-                      />
-                    </td>
-                    <td className="px-2 py-1.5">
-                      <div className="relative">
-                        <span className="absolute left-1.5 top-1/2 -translate-y-1/2 text-muted-foreground text-[10px]">$</span>
+                      {showLengthCol && (
+                        <td className="px-2 pt-0.5 pb-2 text-right">
+                          {(line.row.procurementType === "Stock Cut" || line.row.procurementType === "Pre-Cut") ? (
+                            <div>
+                              <div className="flex items-center justify-end gap-0.5">
+                                <Input
+                                  type="number" min={0.125} step={0.125}
+                                  value={lengthEdits[line.rowId] ?? ""}
+                                  onChange={(e) => {
+                                    setLengthEdits((p) => ({ ...p, [line.rowId]: e.target.value }));
+                                    if (line.row.procurementType === "Stock Cut") {
+                                      setLengthErrors((p) => { const s = new Set(p); s.delete(line.rowId); return s; });
+                                    }
+                                  }}
+                                  className={`h-5 w-12 text-xs md:text-xs text-right tabular-nums ${noSpinnerCls} ${lengthErrors.has(line.rowId) ? "border-destructive" : ""}`}
+                                  style={noSpinner}
+                                />
+                                <span className="text-[10px] text-muted-foreground shrink-0">&quot;</span>
+                              </div>
+                              {lengthErrors.has(line.rowId) && (
+                                <p className="text-[9px] text-destructive mt-0.5 leading-tight text-right">Required</p>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </td>
+                      )}
+                      <td className="px-2 pt-0.5 pb-2">
                         <Input
-                          type="number" min={0} step={0.01}
-                          value={line.unitCost}
-                          onChange={(e) => updateLine(line.rowId, "unitCost", parseFloat(e.target.value) || 0)}
-                          className={`h-6 w-full text-xs text-right tabular-nums pl-4 ${noSpinnerCls}`}
+                          type="number" min={1}
+                          value={line.qty}
+                          onChange={(e) => updateLine(line.rowId, "qty", Math.max(1, parseInt(e.target.value) || 1))}
+                          className={`h-5 w-full text-xs md:text-xs text-right tabular-nums ${noSpinnerCls}`}
                           style={noSpinner}
                         />
-                      </div>
-                    </td>
-                    <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap">
-                      {formatCost(line.qty * line.unitCost)}
-                    </td>
-                  </tr>
+                      </td>
+                      <td className="px-2 pt-0.5 pb-2">
+                        <div className="relative">
+                          <span className="absolute left-1.5 top-1/2 -translate-y-1/2 text-muted-foreground text-[10px]">$</span>
+                          <Input
+                            type="number" min={0} step={0.01}
+                            value={line.unitCost}
+                            onChange={(e) => updateLine(line.rowId, "unitCost", parseFloat(e.target.value) || 0)}
+                            className={`h-5 w-full text-xs md:text-xs text-right tabular-nums pl-4 ${noSpinnerCls}`}
+                            style={noSpinner}
+                          />
+                        </div>
+                      </td>
+                      <td className="px-2 pt-0.5 pb-2 text-right tabular-nums whitespace-nowrap">
+                        {formatCost(line.qty * line.unitCost)}
+                      </td>
+                    </tr>
+                  </React.Fragment>
                 ))}
               </tbody>
               <tfoot>
                 <tr className="bg-muted/30 border-t border-border">
-                  <td colSpan={showLengthCol ? 5 : 4} className="px-2 py-1.5 text-right text-xs font-medium text-muted-foreground">Total</td>
+                  <td colSpan={showLengthCol ? 4 : 3} className="px-2 py-1.5 text-right text-xs font-medium text-muted-foreground">Total</td>
                   <td className="px-2 py-1.5 text-right text-xs font-semibold tabular-nums">{formatCost(totalCost)}</td>
                 </tr>
               </tfoot>
