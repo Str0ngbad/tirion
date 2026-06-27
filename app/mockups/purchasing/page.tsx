@@ -4,6 +4,7 @@ import React, { useState, useRef, useCallback, useMemo, useEffect } from "react"
 import { toast } from "sonner";
 import {
   PURCHASING_ROWS,
+  VENDORS,
   groupByVendor,
   formatDate,
   formatDateTime,
@@ -35,7 +36,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Tooltip,
   TooltipContent,
@@ -342,6 +343,121 @@ function CardSubStatusAbbr({ subStatus }: { subStatus: PurchaseSubStatus | null 
         <TooltipContent side="top">{subStatus}</TooltipContent>
       </Tooltip>
     </TooltipProvider>
+  );
+}
+
+// ─── Inline state popover (card rows) ────────────────────────────────────────
+
+const INLINE_STATE_OPTIONS = [
+  { action: "Incomplete" as const, label: "Incomplete" },
+  { action: "Blocked"    as const, label: "Blocked" },
+  { action: "OnHand"     as const, label: "On Hand" },
+] as const;
+
+function InlineStatePopover({ rowId, state, onStateChange }: {
+  rowId: string;
+  state: PurchaseState;
+  onStateChange: (rowId: string, newState: PurchaseState) => void;
+}) {
+  const [open, setOpen] = useState(false);
+
+  function handleSelect(action: "Incomplete" | "Blocked" | "OnHand") {
+    if (action === "OnHand") {
+      onStateChange(rowId, "Complete");
+      // Note: in real schema, Receiving state also → Complete when On Hand is selected
+      toast.success("Material marked On Hand — Purchasing and Receiving complete");
+    } else if (action === "Blocked") {
+      onStateChange(rowId, "Blocked");
+      toast("Blocked — add details in the side panel");
+    } else {
+      onStateChange(rowId, "Incomplete");
+    }
+    setOpen(false);
+  }
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); setOpen((p) => !p); }}
+          className="focus:outline-none shrink-0"
+          title="Change purchase state"
+        >
+          <PurchaseStateIcon state={state} />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent side="bottom" align="start" className="p-1 w-36" onClick={(e) => e.stopPropagation()}>
+        <div className="flex flex-col gap-0.5">
+          {INLINE_STATE_OPTIONS.map(({ action, label }) => (
+            <button
+              key={action}
+              type="button"
+              onClick={(e) => { e.stopPropagation(); handleSelect(action); }}
+              className="flex items-center gap-2 px-2 py-1 text-xs rounded hover:bg-muted/60 text-left w-full"
+            >
+              <span className="shrink-0 flex items-center justify-center w-4">
+                {action === "Incomplete" && <PurchaseStateIcon state="Incomplete" />}
+                {action === "Blocked"    && <PurchaseStateIcon state="Blocked" />}
+                {action === "OnHand"     && <PurchaseStateIcon state="Complete" />}
+              </span>
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+// ─── Inline sub-status popover (card rows) ────────────────────────────────────
+
+const INLINE_SUB_OPTIONS: { value: PurchaseSubStatus | null; label: string }[] = [
+  { value: null,             label: "—" },
+  { value: "Stock Checked",  label: "Stock Checked (SC)" },
+  { value: "RFQ Pending",    label: "RFQ Pending (RFQ)" },
+  { value: "Quote Received", label: "Quote Received (QR)" },
+  { value: "Delayed",        label: "Delayed (DLY)" },
+];
+
+function InlineSubStatusPopover({ rowId, subStatus, onSubStatusChange }: {
+  rowId: string;
+  subStatus: PurchaseSubStatus | null;
+  onSubStatusChange: (rowId: string, sub: PurchaseSubStatus | null) => void;
+}) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); setOpen((p) => !p); }}
+          className="focus:outline-none"
+          title="Change sub-status"
+        >
+          <CardSubStatusAbbr subStatus={subStatus} />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent side="bottom" align="start" className="p-1 w-48" onClick={(e) => e.stopPropagation()}>
+        <div className="flex flex-col gap-0.5">
+          {INLINE_SUB_OPTIONS.map(({ value, label }) => (
+            <button
+              key={String(value)}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onSubStatusChange(rowId, value);
+                setOpen(false);
+              }}
+              className={`flex items-center px-2 py-1 text-xs rounded hover:bg-muted/60 text-left w-full ${value === subStatus ? "font-medium" : ""}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -1042,13 +1158,13 @@ const PANEL_SECTION = {
 
 // ─── PurchasingDetailPanel ────────────────────────────────────────────────────
 
-function PurchasingDetailPanel({ row, onClose, onSubStatusChange, onAddProcessNote, onAddWoNote, onSoActivate }: {
+function PurchasingDetailPanel({ row, onClose, onStateChange, onSubStatusChange, onAddProcessNote, onAddWoNote }: {
   row: PrProductionRow;
   onClose: () => void;
+  onStateChange: (rowId: string, newState: PurchaseState) => void;
   onSubStatusChange: (rowId: string, sub: PurchaseSubStatus | null) => void;
   onAddProcessNote: (rowId: string, text: string) => void;
   onAddWoNote: (rowId: string, text: string) => void;
-  onSoActivate: () => void;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const hasOverride = !!row.vendorOverride;
@@ -1145,13 +1261,36 @@ function PurchasingDetailPanel({ row, onClose, onSubStatusChange, onAddProcessNo
 
           <div className="px-4 pb-4 flex flex-col gap-3">
 
-            {/* Purchase State */}
+            {/* Purchase State — editable dropdown */}
             <div className="flex items-center gap-3">
               <span className="text-[10px] uppercase tracking-wide text-muted-foreground w-[90px] shrink-0">State</span>
-              <div className="flex items-center gap-1.5">
-                <PurchaseStateIcon state={row.purchaseState} />
-                <span className="text-xs">{row.purchaseState}</span>
-              </div>
+              <Select
+                value={row.purchaseState === "Complete" ? "__complete__" : row.purchaseState}
+                onValueChange={(v) => {
+                  if (v === "__onhand__") {
+                    onStateChange(row.rowId, "Complete");
+                    // Note: in real schema, Receiving state also → Complete when On Hand is selected
+                    toast.success("Material marked On Hand — Purchasing and Receiving complete");
+                  } else if (v === "Blocked") {
+                    onStateChange(row.rowId, "Blocked");
+                    toast("Blocked — add details in the side panel");
+                  } else if (v === "Incomplete") {
+                    onStateChange(row.rowId, "Incomplete");
+                  }
+                }}
+              >
+                <SelectTrigger className="h-7 text-xs flex-1">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Incomplete" className="text-xs">Incomplete</SelectItem>
+                  <SelectItem value="Blocked" className="text-xs">Blocked</SelectItem>
+                  <SelectItem value="__onhand__" className="text-xs">On Hand</SelectItem>
+                  {row.purchaseState === "Complete" && (
+                    <SelectItem value="__complete__" className="text-xs text-emerald-600" disabled>Complete ✓</SelectItem>
+                  )}
+                </SelectContent>
+              </Select>
             </div>
 
             {/* Sub-Status — full labels in panel */}
@@ -1217,13 +1356,7 @@ function PurchasingDetailPanel({ row, onClose, onSubStatusChange, onAddProcessNo
                   <ExternalLink className="h-3 w-3" />
                 </button>
               ) : (
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-muted-foreground/40">None</span>
-                  <button type="button" className="text-[10px] text-blue-500 hover:text-blue-400 underline underline-offset-2"
-                    onClick={onSoActivate}>
-                    Create Supply Order
-                  </button>
-                </div>
+                <span className="text-xs text-muted-foreground/40">None — use toolbar to create</span>
               )}
             </div>
 
@@ -1258,21 +1391,6 @@ function PurchasingDetailPanel({ row, onClose, onSubStatusChange, onAddProcessNo
             <div id={PANEL_SECTION.notes}>
               <label className="text-[10px] uppercase tracking-wide text-muted-foreground block mb-1">Purchasing Notes</label>
               <NotesBlock notes={row.processNotes} onAdd={(text) => onAddProcessNote(row.rowId, text)} />
-            </div>
-
-            {/* Actions */}
-            <div className="flex flex-col gap-1.5 pt-2 border-t border-border/40">
-              <Button size="sm" className="h-8 text-xs w-full" onClick={onSoActivate}>
-                Create Supply Order
-              </Button>
-              <Button variant="outline" size="sm" className="h-8 text-xs w-full"
-                onClick={() => toast("Mark Purchase Complete — stub")}>
-                Mark Purchase Complete
-              </Button>
-              <Button variant="outline" size="sm" className="h-8 text-xs w-full"
-                onClick={() => toast("Create Blocker — stub")}>
-                Create Blocker
-              </Button>
             </div>
 
           </div>
@@ -1524,12 +1642,14 @@ function formatCardDate(iso: string): string {
   return `${mm}/${dd}/${yy}`;
 }
 
-function PurchasingCard({ row, selected, isOpen, onSelectToggle, onRowClick }: {
+function PurchasingCard({ row, selected, isOpen, onSelectToggle, onRowClick, onStateChange, onSubStatusChange }: {
   row: PrProductionRow;
   selected: boolean;
   isOpen: boolean;
   onSelectToggle: (rowId: string) => void;
   onRowClick: (rowId: string) => void;
+  onStateChange: (rowId: string, newState: PurchaseState) => void;
+  onSubStatusChange: (rowId: string, sub: PurchaseSubStatus | null) => void;
 }) {
   const effectiveVendor = row.vendorOverride ?? row.vendorName ?? "—";
   const stale = isCostStale(row.costLastUpdatedAt);
@@ -1639,8 +1759,16 @@ function PurchasingCard({ row, selected, isOpen, onSelectToggle, onRowClick }: {
       {/* Block: Status — fixed 90px: state symbol + sub-status abbr | indicator badges */}
       <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-3" style={{ width: 90 }}>
         <div className="flex items-center gap-1.5 leading-tight">
-          <PurchaseStateIcon state={row.purchaseState} />
-          <CardSubStatusAbbr subStatus={row.subStatus} />
+          <InlineStatePopover
+            rowId={row.rowId}
+            state={row.purchaseState}
+            onStateChange={onStateChange}
+          />
+          <InlineSubStatusPopover
+            rowId={row.rowId}
+            subStatus={row.subStatus}
+            onSubStatusChange={onSubStatusChange}
+          />
         </div>
         {row.indicators.length > 0 && (
           <div className="mt-0.5 leading-tight">
@@ -1685,7 +1813,7 @@ function CardMaterialSubGroupHeader({ materialSpecName, rowCount }: {
   );
 }
 
-function CardListView({ rows, groupedView, sortMode, selected, selectedRowId, expandedVendors, onSelectToggle, onRowClick, onToggleVendor }: {
+function CardListView({ rows, groupedView, sortMode, selected, selectedRowId, expandedVendors, onSelectToggle, onRowClick, onToggleVendor, onStateChange, onSubStatusChange }: {
   rows: PrProductionRow[];
   groupedView: ReturnType<typeof groupByVendor>;
   sortMode: "default" | "column";
@@ -1695,6 +1823,8 @@ function CardListView({ rows, groupedView, sortMode, selected, selectedRowId, ex
   onSelectToggle: (rowId: string) => void;
   onRowClick: (rowId: string) => void;
   onToggleVendor: (vendor: string) => void;
+  onStateChange: (rowId: string, newState: PurchaseState) => void;
+  onSubStatusChange: (rowId: string, sub: PurchaseSubStatus | null) => void;
 }) {
   if (sortMode === "column") {
     return (
@@ -1707,6 +1837,8 @@ function CardListView({ rows, groupedView, sortMode, selected, selectedRowId, ex
             isOpen={selectedRowId === row.rowId}
             onSelectToggle={onSelectToggle}
             onRowClick={onRowClick}
+            onStateChange={onStateChange}
+            onSubStatusChange={onSubStatusChange}
           />
         ))}
       </div>
@@ -1742,6 +1874,8 @@ function CardListView({ rows, groupedView, sortMode, selected, selectedRowId, ex
                       isOpen={selectedRowId === row.rowId}
                       onSelectToggle={onSelectToggle}
                       onRowClick={onRowClick}
+                      onStateChange={onStateChange}
+                      onSubStatusChange={onSubStatusChange}
                     />
                   ))}
                 </div>
@@ -1763,7 +1897,6 @@ function SupplyOrderPanel({
   eta, setEta,
   trackingNum, setTrackingNum,
   orderRef, setOrderRef,
-  headerUnitCost, setHeaderUnitCost,
   updateCosts, setUpdateCosts,
   lineEdits, setLineEdits,
   onConfirm,
@@ -1775,7 +1908,6 @@ function SupplyOrderPanel({
   eta: string; setEta: (v: string) => void;
   trackingNum: string; setTrackingNum: (v: string) => void;
   orderRef: string; setOrderRef: (v: string) => void;
-  headerUnitCost: number; setHeaderUnitCost: (v: number) => void;
   updateCosts: boolean; setUpdateCosts: (v: boolean) => void;
   lineEdits: Record<string, { qty: number; unitCost: number }>;
   setLineEdits: (fn: (prev: Record<string, { qty: number; unitCost: number }>) => Record<string, { qty: number; unitCost: number }>) => void;
@@ -1808,46 +1940,17 @@ function SupplyOrderPanel({
     });
   }
 
-  function handleHeaderUnitCostChange(value: number) {
-    setHeaderUnitCost(value);
-    setLineEdits((prev) => {
-      const next = { ...prev };
-      for (const r of selectedRows) {
-        next[r.rowId] = { qty: prev[r.rowId]?.qty ?? r.demandQty, unitCost: value };
-      }
-      return next;
-    });
-  }
-
   const soRef = `SO-${String(soCounter).padStart(3, "0")}`;
   const noSpinner: React.CSSProperties = { MozAppearance: "textfield" };
   const noSpinnerCls = "[&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
 
+  // Show Length column only when at least one line is Stock Cut or Pre-Cut
   const showLengthCol = selectedRows.some(
     (r) => r.procurementType === "Stock Cut" || r.procurementType === "Pre-Cut"
   );
-  const [lengthEdits, setLengthEdits] = useState<Record<string, string>>(() => {
-    const init: Record<string, string> = {};
-    for (const r of selectedRows) {
-      if (r.procurementType === "Pre-Cut" && r.blankLength !== null) {
-        init[r.rowId] = String(r.blankLength);
-      }
-    }
-    return init;
-  });
-  const [lengthErrors, setLengthErrors] = useState<Set<string>>(new Set());
 
   function handleConfirm() {
     if (!vendor.trim()) { toast.error("Vendor is required."); return; }
-    if (showLengthCol) {
-      const errs = new Set<string>(
-        selectedRows
-          .filter((r) => r.procurementType === "Stock Cut")
-          .filter((r) => { const v = lengthEdits[r.rowId]; return !v || parseFloat(v) <= 0; })
-          .map((r) => r.rowId)
-      );
-      if (errs.size > 0) { setLengthErrors(errs); return; }
-    }
     onConfirm(soRef, updateCosts, lines);
   }
 
@@ -1874,7 +1977,16 @@ function SupplyOrderPanel({
             <label className="text-[10px] uppercase tracking-wide text-muted-foreground font-medium block mb-1">
               Vendor <span className="text-destructive">*</span>
             </label>
-            <Input value={vendor} onChange={(e) => setVendor(e.target.value)} className="h-7 text-xs" placeholder="Vendor name" />
+            <Select value={vendor} onValueChange={setVendor}>
+              <SelectTrigger className="h-7 text-xs">
+                <SelectValue placeholder="Select vendor…" />
+              </SelectTrigger>
+              <SelectContent>
+                {VENDORS.map((v) => (
+                  <SelectItem key={v.id} value={v.name} className="text-xs">{v.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             {multiVendor && (
               <p className="text-[10px] text-amber-600 dark:text-amber-400 mt-1 leading-tight">
                 Multiple vendors — confirm before submitting.
@@ -1890,19 +2002,6 @@ function SupplyOrderPanel({
             <Input value={orderRef} onChange={(e) => setOrderRef(e.target.value)} className="h-7 text-xs" placeholder="PO number, etc." />
           </div>
           <div>
-            <label className="text-[10px] uppercase tracking-wide text-muted-foreground font-medium block mb-1">Unit Cost (all)</label>
-            <div className="relative">
-              <span className="absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground text-[10px]">$</span>
-              <Input
-                type="number" min={0} step={0.01}
-                value={headerUnitCost}
-                onChange={(e) => handleHeaderUnitCostChange(parseFloat(e.target.value) || 0)}
-                className={`h-7 text-xs pl-5 ${noSpinnerCls}`}
-                style={noSpinner}
-              />
-            </div>
-          </div>
-          <div className="col-span-2">
             <label className="text-[10px] uppercase tracking-wide text-muted-foreground font-medium block mb-1">Tracking Number</label>
             <Input value={trackingNum} onChange={(e) => setTrackingNum(e.target.value)} className="h-7 text-xs" placeholder="Optional" />
           </div>
@@ -1967,28 +2066,13 @@ function SupplyOrderPanel({
                       {showLengthCol && (
                         <td className="px-2 pt-0.5 pb-2 text-right">
                           {(line.row.procurementType === "Stock Cut" || line.row.procurementType === "Pre-Cut") ? (
-                            <div>
-                              <div className="flex items-center justify-end gap-0.5">
-                                <Input
-                                  type="number" min={0.125} step={0.125}
-                                  value={lengthEdits[line.rowId] ?? ""}
-                                  onChange={(e) => {
-                                    setLengthEdits((p) => ({ ...p, [line.rowId]: e.target.value }));
-                                    if (line.row.procurementType === "Stock Cut") {
-                                      setLengthErrors((p) => { const s = new Set(p); s.delete(line.rowId); return s; });
-                                    }
-                                  }}
-                                  className={`h-5 w-12 text-xs md:text-xs text-right tabular-nums ${noSpinnerCls} ${lengthErrors.has(line.rowId) ? "border-destructive" : ""}`}
-                                  style={noSpinner}
-                                />
-                                <span className="text-[10px] text-muted-foreground shrink-0">&quot;</span>
-                              </div>
-                              {lengthErrors.has(line.rowId) && (
-                                <p className="text-[9px] text-destructive mt-0.5 leading-tight text-right">Required</p>
-                              )}
-                            </div>
+                            line.row.blankLength !== null ? (
+                              <span className="text-xs tabular-nums">{line.row.blankLength}&quot;</span>
+                            ) : (
+                              <span className="text-muted-foreground/40">—</span>
+                            )
                           ) : (
-                            <span className="text-muted-foreground">—</span>
+                            <span className="text-muted-foreground/40">—</span>
                           )}
                         </td>
                       )}
@@ -2083,7 +2167,6 @@ export default function PurchasingPage() {
   const [soEta, setSoEta] = useState("");
   const [soTrackingNum, setSoTrackingNum] = useState("");
   const [soOrderRef, setSoOrderRef] = useState("");
-  const [soHeaderUnitCost, setSoHeaderUnitCost] = useState(0);
   const [soUpdateCosts, setSoUpdateCosts] = useState(true);
   const [soLineEdits, setSoLineEdits] = useState<Record<string, { qty: number; unitCost: number }>>({});
 
@@ -2165,6 +2248,11 @@ export default function PurchasingPage() {
       setSelectedRowId((prev) => prev === rowId ? null : rowId);
     }
   }
+  function handleStateChange(rowId: string, newState: PurchaseState) {
+    const updates: Partial<PrProductionRow> = { purchaseState: newState };
+    if (newState === "Complete") updates.subStatus = null;
+    updateRow(rowId, updates);
+  }
   function handleSubStatusChange(rowId: string, sub: PurchaseSubStatus | null) {
     updateRow(rowId, { subStatus: sub });
   }
@@ -2187,7 +2275,6 @@ export default function PurchasingPage() {
     setSoEta("");
     setSoTrackingNum("");
     setSoOrderRef("");
-    setSoHeaderUnitCost(firstRow?.materialCost ?? 0);
     setSoLineEdits({});
     setSoUpdateCosts(true);
     setSoActive(true);
@@ -2196,14 +2283,18 @@ export default function PurchasingPage() {
   function handleSoConfirm(soRef: string, updateCosts: boolean, lines: LineItem[]) {
     const today = new Date().toISOString().split("T")[0]!;
     for (const line of lines) {
-      const updates: Partial<PrProductionRow> = { subStatus: "Order Placed", supplyOrderRef: soRef };
+      const updates: Partial<PrProductionRow> = {
+        purchaseState: "Complete",
+        subStatus: null,
+        supplyOrderRef: soRef,
+      };
       if (updateCosts) { updates.materialCost = line.unitCost; updates.costLastUpdatedAt = today; }
       updateRow(line.rowId, updates);
     }
     setSoCounter((c) => c + 1);
     setSoActive(false);
     setSelected(new Set());
-    toast.success(`Supply Order created — ${soRef}`);
+    toast.success(`Supply Order ${soRef} confirmed — ${lines.length} WO${lines.length !== 1 ? "s" : ""} marked complete`);
   }
 
   function handleSoCancel() { setSoActive(false); }
@@ -2352,6 +2443,8 @@ export default function PurchasingPage() {
                 onSelectToggle={handleSelectToggle}
                 onRowClick={handleRowClick}
                 onToggleVendor={handleToggleVendor}
+                onStateChange={handleStateChange}
+                onSubStatusChange={handleSubStatusChange}
               />
             ) : (
               <div style={{ minWidth: gridPanelOpen ? "calc(100% + 35vw)" : undefined }}>
@@ -2427,7 +2520,6 @@ export default function PurchasingPage() {
                 eta={soEta} setEta={setSoEta}
                 trackingNum={soTrackingNum} setTrackingNum={setSoTrackingNum}
                 orderRef={soOrderRef} setOrderRef={setSoOrderRef}
-                headerUnitCost={soHeaderUnitCost} setHeaderUnitCost={setSoHeaderUnitCost}
                 updateCosts={soUpdateCosts} setUpdateCosts={setSoUpdateCosts}
                 lineEdits={soLineEdits} setLineEdits={setSoLineEdits}
                 onConfirm={handleSoConfirm}
@@ -2437,10 +2529,10 @@ export default function PurchasingPage() {
               <PurchasingDetailPanel
                 row={selectedRowObj}
                 onClose={() => setSelectedRowId(null)}
+                onStateChange={handleStateChange}
                 onSubStatusChange={handleSubStatusChange}
                 onAddProcessNote={handleAddProcessNote}
                 onAddWoNote={handleAddWoNote}
-                onSoActivate={handleSoActivate}
               />
             ) : (
               <RightPanePlaceholder />
@@ -2483,7 +2575,6 @@ export default function PurchasingPage() {
                 eta={soEta} setEta={setSoEta}
                 trackingNum={soTrackingNum} setTrackingNum={setSoTrackingNum}
                 orderRef={soOrderRef} setOrderRef={setSoOrderRef}
-                headerUnitCost={soHeaderUnitCost} setHeaderUnitCost={setSoHeaderUnitCost}
                 updateCosts={soUpdateCosts} setUpdateCosts={setSoUpdateCosts}
                 lineEdits={soLineEdits} setLineEdits={setSoLineEdits}
                 onConfirm={handleSoConfirm}
@@ -2493,10 +2584,10 @@ export default function PurchasingPage() {
               <PurchasingDetailPanel
                 row={selectedRowObj}
                 onClose={() => { setGridPanelOpen(false); }}
+                onStateChange={handleStateChange}
                 onSubStatusChange={handleSubStatusChange}
                 onAddProcessNote={handleAddProcessNote}
                 onAddWoNote={handleAddWoNote}
-                onSoActivate={handleSoActivate}
               />
             ) : (
               <RightPanePlaceholder />

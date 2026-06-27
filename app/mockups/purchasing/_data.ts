@@ -685,3 +685,13 @@ export function formatCost(cost: number | null): string {
   if (cost === null) return "—";
   return `$${cost.toFixed(2)}`;
 }
+
+// ─── Vendor master list ───────────────────────────────────────────────────────
+
+export type Vendor = { id: string; name: string };
+
+export const VENDORS: Vendor[] = [
+  { id: "ryerson",          name: "Ryerson" },
+  { id: "national-aluminum", name: "National Aluminum" },
+  { id: "midwest-metals",   name: "Midwest Metals" },
+];
