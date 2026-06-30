@@ -1,0 +1,168 @@
+// All types for detail endpoint payloads
+
+import type { Prisma } from "@prisma/client";
+type Decimal = Prisma.Decimal;
+
+export type DetailRoutingStep = {
+  workOrderStepId: number;
+  stepIndex: number;
+  processCode: string;
+  processName: string;
+  state: string;
+  subStatusName: string | null;
+  completedQty: Decimal | null;
+};
+
+export type DetailBlocker = {
+  blockerId: number;
+  status: "Open" | "Pending Resolution";
+  note: string | null;
+  createdAt: Date;
+  createdByDisplayName: string;
+  processTypeCode: string;
+  preBlockerState: string;
+  pendingAt: Date | null;
+};
+
+export type DetailDefinitionFlag = {
+  flagId: number;
+  changeType: string;
+  changeDescription: string;
+  createdAt: Date;
+  createdByDisplayName: string;
+};
+
+export type DetailAuditEntry = {
+  auditLogId: number;
+  actionName: string;
+  changedByDisplayName: string;
+  timestamp: Date;
+  note: string | null;
+};
+
+export type DetailSupplyOrderRef = {
+  supplyOrderId: number;
+  status: string;
+};
+
+export type DetailException = {
+  supplyOrderId: number;
+  exceptionNote: string;
+  flaggedByUserId: number;
+  flaggedAt: Date;
+};
+
+// Process layer — keyed by processCode so adding Receiving/Machining later is additive
+export type PurchaseProcessData = {
+  purchaseStepId: number;
+  purchaseStepState: string;
+  subStatusId: number | null;
+  subStatusName: string | null;
+  eta: Date | null;
+  effectiveVendorId: number | null;
+  effectiveVendorName: string | null;
+  vendorOverrideId: number | null;
+  defaultVendorId: number | null;
+  defaultVendorName: string | null;
+  vendorPartNumber: string | null;
+  supplyOrderRefs: DetailSupplyOrderRef[];
+  exceptions: DetailException[];
+  blankLength: Decimal | null;
+  demandQty: Decimal;
+  plannedQty: Decimal;
+  materialCost: Decimal | null;
+  costUpdatedAt: Date | null;
+  costStale: boolean; // true if costUpdatedAt is null OR > 18 months ago
+};
+
+export type ProcessLayerData = {
+  PURCHASE?: PurchaseProcessData;
+  // Future: RECEIVE, MACHINING, ASSEMBLY, DISTRIBUTION
+};
+
+export type PartLayerData = {
+  partId: number;
+  partNumber: string;
+  partName: string;
+  partType: string;
+  stockCount: Decimal | null;
+  inventoryLocation: string | null;
+  binMin: number | null;
+  binMax: number | null;
+  activeWOs: Array<{
+    workOrderId: number;
+    quantity: Decimal;
+    activeStepName: string | null;
+    projectNumber: string;
+  }>;
+  parents: Array<{ partId: number; partNumber: string; partName: string }>;
+  children: Array<{ partId: number; partNumber: string; partName: string; quantity: Decimal }>;
+  auditLog: DetailAuditEntry[]; // last 5, Part-scoped
+};
+
+export type WOLayerData = {
+  workOrderId: number;
+  status: string;
+  projectId: number;
+  projectNumber: string;
+  projectColor: string | null;
+  topLevelRef: string;
+  priority: number | null;
+  dueDate: Date | null;
+  demandQty: Decimal;
+  quantity: Decimal;
+  partId: number;
+  partNumber: string;
+  partName: string;
+  batchId: number | null;
+  routingSteps: DetailRoutingStep[];
+  activeStepIndex: number | null;
+  dependency: {
+    // For Assembly WOs: child readiness
+    childReadiness: { completeCount: number; totalCount: number } | null;
+    children: Array<{ workOrderId: number; partNumber: string; status: string; activeStepName: string | null }>;
+    // For component WOs: parent reference
+    parentWO: { workOrderId: number; partNumber: string; partName: string } | null;
+  };
+  blocker: DetailBlocker | null;
+  definitionFlags: DetailDefinitionFlag[];
+  notes: string | null;
+  indicators: Array<{ type: "red" | "yellow" | "white"; label: string }>;
+};
+
+export type BatchWOLayerData = {
+  batchId: number;
+  status: string; // BatchStatus
+  partId: number;
+  partNumber: string;
+  partName: string;
+  totalQuantity: Decimal;
+  plannedQuantity: Decimal | null;
+  priority: number | null;
+  dueDate: Date | null;
+  memberWOs: Array<{
+    workOrderId: number;
+    quantity: Decimal;
+    projectNumber: string;
+    topLevelRef: string;
+    dueDate: Date | null;
+  }>;
+  routingSteps: DetailRoutingStep[];
+  activeStepIndex: number | null;
+  blocker: DetailBlocker | null;
+  definitionFlags: DetailDefinitionFlag[];
+  notes: string | null;
+  indicators: Array<{ type: "red" | "yellow" | "white"; label: string }>;
+};
+
+export type WorkOrderDetail = {
+  wo: WOLayerData;
+  process: ProcessLayerData;
+  part: PartLayerData;
+};
+
+export type BatchDetail = {
+  batch: BatchWOLayerData;
+  process: ProcessLayerData;
+  part: PartLayerData;
+};

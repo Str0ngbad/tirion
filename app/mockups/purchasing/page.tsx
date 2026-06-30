@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useCallback, useMemo, useEffect } from "react";
+import { DetailPanel, type DetailPanelEntity } from "@/components/detail-panel/detail-panel";
 import { toast } from "sonner";
 import {
   PURCHASING_ROWS,
@@ -2147,6 +2148,7 @@ export default function PurchasingPage() {
   // ── View state ──
   const [viewMode, setViewMode] = useState<"card" | "grid">("card");
   const [gridPanelOpen, setGridPanelOpen] = useState(false);
+  const [showNewDetailPanel, setShowNewDetailPanel] = useState(false);
 
   // ── Grid/filter/sort state ──
   const [rows, setRows] = useState<PrProductionRow[]>(PURCHASING_ROWS);
@@ -2212,6 +2214,17 @@ export default function PurchasingPage() {
   }, [filters, sortMode, visibleCols]);
 
   const selectedRowObj    = selectedRowId ? rows.find((r) => r.rowId === selectedRowId) ?? null : null;
+
+  // Derive a DetailPanelEntity from the mock rowId string.
+  // In production these would be real DB IDs; here we parse a synthetic numeric ID.
+  function rowIdToDetailEntity(rowId: string): DetailPanelEntity | null {
+    const batchMatch = rowId.match(/^B-(\d+)$/);
+    if (batchMatch) return { type: "batch", id: parseInt(batchMatch[1]!, 10) };
+    const woMatch = rowId.match(/^WO-(\d+)/);
+    if (woMatch) return { type: "workOrder", id: parseInt(woMatch[1]!, 10) };
+    return null;
+  }
+  const detailPanelEntity = selectedRowId ? rowIdToDetailEntity(selectedRowId) : null;
   const selectedRowsForSo = rows.filter((r) => selected.has(r.rowId));
 
   // ── Handlers ──
@@ -2528,14 +2541,36 @@ export default function PurchasingPage() {
                 onCancel={handleSoCancel}
               />
             ) : selectedRowObj ? (
-              <PurchasingDetailPanel
-                row={selectedRowObj}
-                onClose={() => setSelectedRowId(null)}
-                onStateChange={handleStateChange}
-                onSubStatusChange={handleSubStatusChange}
-                onAddProcessNote={handleAddProcessNote}
-                onAddWoNote={handleAddWoNote}
-              />
+              showNewDetailPanel && detailPanelEntity ? (
+                <DetailPanel
+                  entity={detailPanelEntity}
+                  surface="purchasing"
+                  onClose={() => setSelectedRowId(null)}
+                />
+              ) : (
+                <div className="flex flex-col h-full overflow-hidden">
+                  <div className="flex items-center justify-between px-3 py-1.5 border-b border-border bg-muted/20 shrink-0">
+                    <span className="text-[10px] text-muted-foreground uppercase tracking-wide font-medium">Mock Panel</span>
+                    <button
+                      type="button"
+                      className="text-[10px] text-blue-500 hover:underline"
+                      onClick={() => setShowNewDetailPanel(true)}
+                    >
+                      Switch to new Detail Panel →
+                    </button>
+                  </div>
+                  <div className="flex-1 overflow-hidden">
+                    <PurchasingDetailPanel
+                      row={selectedRowObj}
+                      onClose={() => setSelectedRowId(null)}
+                      onStateChange={handleStateChange}
+                      onSubStatusChange={handleSubStatusChange}
+                      onAddProcessNote={handleAddProcessNote}
+                      onAddWoNote={handleAddWoNote}
+                    />
+                  </div>
+                </div>
+              )
             ) : (
               <RightPanePlaceholder />
             )}
@@ -2583,14 +2618,36 @@ export default function PurchasingPage() {
                 onCancel={handleSoCancel}
               />
             ) : selectedRowObj ? (
-              <PurchasingDetailPanel
-                row={selectedRowObj}
-                onClose={() => { setGridPanelOpen(false); }}
-                onStateChange={handleStateChange}
-                onSubStatusChange={handleSubStatusChange}
-                onAddProcessNote={handleAddProcessNote}
-                onAddWoNote={handleAddWoNote}
-              />
+              showNewDetailPanel && detailPanelEntity ? (
+                <DetailPanel
+                  entity={detailPanelEntity}
+                  surface="purchasing"
+                  onClose={() => { setGridPanelOpen(false); }}
+                />
+              ) : (
+                <div className="flex flex-col h-full overflow-hidden">
+                  <div className="flex items-center justify-between px-3 py-1.5 border-b border-border bg-muted/20 shrink-0">
+                    <span className="text-[10px] text-muted-foreground uppercase tracking-wide font-medium">Mock Panel</span>
+                    <button
+                      type="button"
+                      className="text-[10px] text-blue-500 hover:underline"
+                      onClick={() => setShowNewDetailPanel(true)}
+                    >
+                      Switch to new Detail Panel →
+                    </button>
+                  </div>
+                  <div className="flex-1 overflow-hidden">
+                    <PurchasingDetailPanel
+                      row={selectedRowObj}
+                      onClose={() => { setGridPanelOpen(false); }}
+                      onStateChange={handleStateChange}
+                      onSubStatusChange={handleSubStatusChange}
+                      onAddProcessNote={handleAddProcessNote}
+                      onAddWoNote={handleAddWoNote}
+                    />
+                  </div>
+                </div>
+              )
             ) : (
               <RightPanePlaceholder />
             )}

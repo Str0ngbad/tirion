@@ -1,0 +1,468 @@
+/**
+ * Detail service tests.
+ * Uses mocked Prisma to isolate business logic from the database.
+ */
+
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { Prisma } from "@prisma/client";
+
+vi.mock("@/lib/db/client", () => ({
+  prisma: {
+    workOrder: {
+      findUniqueOrThrow: vi.fn(),
+      findMany: vi.fn(),
+    },
+    productionBatch: {
+      findUniqueOrThrow: vi.fn(),
+    },
+    part: {
+      findUniqueOrThrow: vi.fn(),
+    },
+    bOM: {
+      findMany: vi.fn(),
+    },
+    auditLog: {
+      findMany: vi.fn(),
+    },
+    blocker: {
+      findFirst: vi.fn(),
+    },
+    definitionChangeFlag: {
+      findMany: vi.fn(),
+    },
+    supplyOrderLineAllocation: {
+      findFirst: vi.fn(),
+    },
+  },
+}));
+
+import { prisma } from "@/lib/db/client";
+import { getWorkOrderDetail } from "@/lib/detail/wo-detail-service";
+import { getBatchDetail } from "@/lib/detail/batch-detail-service";
+import { buildPartLayer } from "@/lib/detail/builders";
+
+const mockPrisma = prisma as unknown as {
+  workOrder: { findUniqueOrThrow: ReturnType<typeof vi.fn>; findMany: ReturnType<typeof vi.fn> };
+  productionBatch: { findUniqueOrThrow: ReturnType<typeof vi.fn> };
+  part: { findUniqueOrThrow: ReturnType<typeof vi.fn> };
+  bOM: { findMany: ReturnType<typeof vi.fn> };
+  auditLog: { findMany: ReturnType<typeof vi.fn> };
+  blocker: { findFirst: ReturnType<typeof vi.fn> };
+  definitionChangeFlag: { findMany: ReturnType<typeof vi.fn> };
+  supplyOrderLineAllocation: { findFirst: ReturnType<typeof vi.fn> };
+};
+
+// ─── Fixtures ─────────────────────────────────────────────────────────────────
+
+function makeWOFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    workOrderId: 1001,
+    status: "Open",
+    topLevelIndex: 3,
+    priority: 5,
+    dueDate: null,
+    notes: null,
+    vendorOverrideId: null,
+    batchId: null,
+    partId: 42,
+    project: {
+      projectId: 10,
+      projectNumber: "10030",
+      color: "blue",
+    },
+    part: {
+      partId: 42,
+      partNumber: "P-100",
+      partName: "Steel Rod",
+      partType: "Part",
+      stockCount: new Prisma.Decimal(10),
+      inventoryLocation: "A1",
+      binMin: 5,
+      binMax: 20,
+      blankLength: new Prisma.Decimal(12),
+      vendorPartNumber: "SR-001",
+      partCost: new Prisma.Decimal(5.5),
+      partCostUpdatedAt: new Date("2025-01-01"),
+      defaultVendorId: 7,
+      defaultVendor: { vendorId: 7, vendorName: "Acme Metals" },
+      materialSpec: { materialName: "4140 Steel" },
+    },
+    vendorOverride: null,
+    batch: null,
+    quantity: new Prisma.Decimal(50),
+    steps: [
+      {
+        workOrderStepId: 201,
+        stepIndex: 1,
+        state: "Complete",
+        subStatusId: null,
+        subStatusNote: null,
+        completedQty: new Prisma.Decimal(50),
+        processType: { processCode: "MACHINING", processName: "Machining" },
+        subStatus: null,
+      },
+      {
+        workOrderStepId: 202,
+        stepIndex: 2,
+        state: "Ready",
+        subStatusId: null,
+        subStatusNote: null,
+        completedQty: null,
+        processType: { processCode: "PURCHASE", processName: "Purchasing" },
+        subStatus: null,
+      },
+    ],
+    supplyOrderAllocations: [],
+    parentWO: null,
+    childWOs: [],
+    ...overrides,
+  };
+}
+
+function makePartFixture() {
+  return {
+    partId: 42,
+    partNumber: "P-100",
+    partName: "Steel Rod",
+    partType: "Part",
+    stockCount: new Prisma.Decimal(10),
+    inventoryLocation: "A1",
+    binMin: 5,
+    binMax: 20,
+  };
+}
+
+function setupCommonMocks() {
+  mockPrisma.blocker.findFirst.mockResolvedValue(null);
+  mockPrisma.definitionChangeFlag.findMany.mockResolvedValue([]);
+  mockPrisma.supplyOrderLineAllocation.findFirst.mockResolvedValue(null);
+  mockPrisma.auditLog.findMany.mockResolvedValue([]);
+  mockPrisma.part.findUniqueOrThrow.mockResolvedValue(makePartFixture());
+  mockPrisma.bOM.findMany.mockResolvedValue([]);
+  mockPrisma.workOrder.findMany.mockResolvedValue([]);
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+// ─── getWorkOrderDetail ───────────────────────────────────────────────────────
+
+describe("getWorkOrderDetail", () => {
+  it("returns correct WO layer with topLevelRef formatted from projectNumber + topLevelIndex", async () => {
+    setupCommonMocks();
+    mockPrisma.workOrder.findUniqueOrThrow.mockResolvedValue(makeWOFixture());
+
+    const result = await getWorkOrderDetail(1001);
+
+    expect(result.wo.workOrderId).toBe(1001);
+    expect(result.wo.topLevelRef).toBe("10030.03");
+    expect(result.wo.projectNumber).toBe("10030");
+    expect(result.wo.projectColor).toBe("blue");
+    expect(result.wo.status).toBe("Open");
+  });
+
+  it("pads topLevelIndex to two digits", async () => {
+    setupCommonMocks();
+    mockPrisma.workOrder.findUniqueOrThrow.mockResolvedValue(
+      makeWOFixture({ topLevelIndex: 1 })
+    );
+
+    const result = await getWorkOrderDetail(1001);
+    expect(result.wo.topLevelRef).toBe("10030.01");
+  });
+
+  it("uses '??' when topLevelIndex is null", async () => {
+    setupCommonMocks();
+    mockPrisma.workOrder.findUniqueOrThrow.mockResolvedValue(
+      makeWOFixture({ topLevelIndex: null })
+    );
+
+    const result = await getWorkOrderDetail(1001);
+    expect(result.wo.topLevelRef).toBe("10030.??");
+  });
+
+  it("identifies activeStepIndex as the first Ready/Started step", async () => {
+    setupCommonMocks();
+    mockPrisma.workOrder.findUniqueOrThrow.mockResolvedValue(makeWOFixture());
+
+    const result = await getWorkOrderDetail(1001);
+    // Step at index 2 is "Ready"
+    expect(result.wo.activeStepIndex).toBe(2);
+  });
+
+  it("builds PURCHASE process data with effectiveVendor from defaultVendor when no override", async () => {
+    setupCommonMocks();
+    mockPrisma.workOrder.findUniqueOrThrow.mockResolvedValue(makeWOFixture());
+
+    const result = await getWorkOrderDetail(1001);
+
+    expect(result.process.PURCHASE).toBeDefined();
+    const p = result.process.PURCHASE!;
+    expect(p.effectiveVendorId).toBe(7);
+    expect(p.effectiveVendorName).toBe("Acme Metals");
+    expect(p.vendorOverrideId).toBeNull();
+    expect(p.defaultVendorName).toBe("Acme Metals");
+  });
+
+  it("builds PURCHASE process data with effectiveVendor from override when override is set", async () => {
+    setupCommonMocks();
+    const fixture = makeWOFixture({
+      vendorOverrideId: 99,
+      vendorOverride: { vendorId: 99, vendorName: "Override Vendor" },
+    });
+    mockPrisma.workOrder.findUniqueOrThrow.mockResolvedValue(fixture);
+
+    const result = await getWorkOrderDetail(1001);
+
+    const p = result.process.PURCHASE!;
+    expect(p.effectiveVendorId).toBe(99);
+    expect(p.effectiveVendorName).toBe("Override Vendor");
+    expect(p.vendorOverrideId).toBe(99);
+  });
+
+  it("returns null blocker when no active blocker exists", async () => {
+    setupCommonMocks();
+    mockPrisma.workOrder.findUniqueOrThrow.mockResolvedValue(makeWOFixture());
+    mockPrisma.blocker.findFirst.mockResolvedValue(null);
+
+    const result = await getWorkOrderDetail(1001);
+    expect(result.wo.blocker).toBeNull();
+  });
+
+  it("returns blocker with Open status when pendingAt is null", async () => {
+    setupCommonMocks();
+    mockPrisma.workOrder.findUniqueOrThrow.mockResolvedValue(makeWOFixture());
+    mockPrisma.blocker.findFirst.mockResolvedValue({
+      blockerId: 5,
+      entityType: "WorkOrder",
+      entityId: 1001,
+      pendingAt: null,
+      resolvedAt: null,
+      resolutionNote: null,
+      preBlockerState: "Ready",
+      createdAt: new Date("2025-06-01"),
+      createdBy: { displayName: "Alice" },
+      processType: { processCode: "PURCHASE" },
+    });
+
+    const result = await getWorkOrderDetail(1001);
+    expect(result.wo.blocker?.status).toBe("Open");
+    expect(result.wo.blocker?.blockerId).toBe(5);
+  });
+
+  it("returns blocker with Pending Resolution when pendingAt is set", async () => {
+    setupCommonMocks();
+    mockPrisma.workOrder.findUniqueOrThrow.mockResolvedValue(makeWOFixture());
+    mockPrisma.blocker.findFirst.mockResolvedValue({
+      blockerId: 5,
+      entityType: "WorkOrder",
+      entityId: 1001,
+      pendingAt: new Date("2025-06-15"),
+      resolvedAt: null,
+      resolutionNote: null,
+      preBlockerState: "Ready",
+      createdAt: new Date("2025-06-01"),
+      createdBy: { displayName: "Alice" },
+      processType: { processCode: "PURCHASE" },
+    });
+
+    const result = await getWorkOrderDetail(1001);
+    expect(result.wo.blocker?.status).toBe("Pending Resolution");
+  });
+
+  it("returns no PURCHASE process data when WO has no purchase step", async () => {
+    setupCommonMocks();
+    const fixture = makeWOFixture({
+      steps: [
+        {
+          workOrderStepId: 301,
+          stepIndex: 1,
+          state: "Ready",
+          subStatusId: null,
+          subStatusNote: null,
+          completedQty: null,
+          processType: { processCode: "MACHINING", processName: "Machining" },
+          subStatus: null,
+        },
+      ],
+    });
+    mockPrisma.workOrder.findUniqueOrThrow.mockResolvedValue(fixture);
+
+    const result = await getWorkOrderDetail(1001);
+    expect(result.process.PURCHASE).toBeUndefined();
+  });
+});
+
+// ─── getBatchDetail ───────────────────────────────────────────────────────────
+
+describe("getBatchDetail", () => {
+  function makeBatchFixture(overrides: Record<string, unknown> = {}) {
+    return {
+      batchId: 42,
+      status: "Active",
+      partId: 10,
+      totalQuantity: new Prisma.Decimal(100),
+      plannedQuantity: new Prisma.Decimal(110),
+      priority: 3,
+      dueDate: null,
+      part: {
+        partId: 10,
+        partNumber: "P-200",
+        partName: "Hex Bolt",
+        partType: "Part",
+        stockCount: new Prisma.Decimal(0),
+        inventoryLocation: null,
+        binMin: null,
+        binMax: null,
+        blankLength: null,
+        vendorPartNumber: null,
+        partCost: null,
+        partCostUpdatedAt: null,
+        defaultVendorId: null,
+        defaultVendor: null,
+      },
+      memberWOs: [
+        {
+          workOrderId: 201,
+          quantity: new Prisma.Decimal(60),
+          topLevelIndex: 2,
+          dueDate: null,
+          vendorOverrideId: null,
+          vendorOverride: null,
+          project: { projectNumber: "10030" },
+          part: { partNumber: "P-200" },
+          steps: [
+            {
+              workOrderStepId: 501,
+              stepIndex: 1,
+              state: "Ready",
+              subStatusId: null,
+              completedQty: null,
+              processType: { processCode: "PURCHASE", processName: "Purchasing" },
+              subStatus: null,
+            },
+          ],
+          supplyOrderAllocations: [],
+        },
+        {
+          workOrderId: 202,
+          quantity: new Prisma.Decimal(40),
+          topLevelIndex: 5,
+          dueDate: null,
+          vendorOverrideId: null,
+          vendorOverride: null,
+          project: { projectNumber: "10121" },
+          part: { partNumber: "P-200" },
+          steps: [
+            {
+              workOrderStepId: 502,
+              stepIndex: 1,
+              state: "Ready",
+              subStatusId: null,
+              completedQty: null,
+              processType: { processCode: "PURCHASE", processName: "Purchasing" },
+              subStatus: null,
+            },
+          ],
+          supplyOrderAllocations: [],
+        },
+      ],
+      ...overrides,
+    };
+  }
+
+  it("aggregates member WOs correctly", async () => {
+    setupCommonMocks();
+    mockPrisma.productionBatch.findUniqueOrThrow.mockResolvedValue(
+      makeBatchFixture()
+    );
+
+    const result = await getBatchDetail(42);
+
+    expect(result.batch.batchId).toBe(42);
+    expect(result.batch.memberWOs).toHaveLength(2);
+    expect(result.batch.memberWOs[0]!.workOrderId).toBe(201);
+    expect(result.batch.memberWOs[0]!.topLevelRef).toBe("10030.02");
+    expect(result.batch.memberWOs[1]!.workOrderId).toBe(202);
+    expect(result.batch.memberWOs[1]!.topLevelRef).toBe("10121.05");
+  });
+
+  it("sums member quantities as totalDemand when plannedQty is available", async () => {
+    setupCommonMocks();
+    mockPrisma.productionBatch.findUniqueOrThrow.mockResolvedValue(
+      makeBatchFixture()
+    );
+
+    const result = await getBatchDetail(42);
+
+    // plannedQty from batch.plannedQuantity = 110
+    expect(result.process.PURCHASE?.plannedQty.toNumber()).toBe(110);
+    // demandQty from batch.totalQuantity = 100
+    expect(result.process.PURCHASE?.demandQty.toNumber()).toBe(100);
+  });
+
+  it("uses totalDemand as plannedQty when batch.plannedQuantity is null", async () => {
+    setupCommonMocks();
+    mockPrisma.productionBatch.findUniqueOrThrow.mockResolvedValue(
+      makeBatchFixture({ plannedQuantity: null })
+    );
+
+    const result = await getBatchDetail(42);
+
+    // plannedQty falls back to totalQuantity (100)
+    expect(result.process.PURCHASE?.plannedQty.toNumber()).toBe(100);
+  });
+});
+
+// ─── buildPartLayer ───────────────────────────────────────────────────────────
+
+describe("buildPartLayer", () => {
+  it("excludes self/member WO IDs from activeWOs query filter", async () => {
+    mockPrisma.part.findUniqueOrThrow.mockResolvedValue(makePartFixture());
+    mockPrisma.bOM.findMany.mockResolvedValue([]);
+    mockPrisma.workOrder.findMany.mockResolvedValue([]);
+
+    await buildPartLayer(42, [1001, 1002, 1003]);
+
+    const findManyCall = mockPrisma.workOrder.findMany.mock.calls[0]![0] as {
+      where: { workOrderId?: { notIn: number[] } };
+    };
+    expect(findManyCall.where.workOrderId?.notIn).toEqual([1001, 1002, 1003]);
+  });
+
+  it("omits workOrderId filter when excludeWoIds is empty", async () => {
+    mockPrisma.part.findUniqueOrThrow.mockResolvedValue(makePartFixture());
+    mockPrisma.bOM.findMany.mockResolvedValue([]);
+    mockPrisma.workOrder.findMany.mockResolvedValue([]);
+
+    await buildPartLayer(42, []);
+
+    const findManyCall = mockPrisma.workOrder.findMany.mock.calls[0]![0] as {
+      where: { workOrderId?: unknown };
+    };
+    expect(findManyCall.where.workOrderId).toBeUndefined();
+  });
+
+  it("maps BOM parent rows to parents array", async () => {
+    mockPrisma.part.findUniqueOrThrow.mockResolvedValue(makePartFixture());
+    mockPrisma.bOM.findMany
+      .mockResolvedValueOnce([
+        {
+          quantity: new Prisma.Decimal(1),
+          parentPart: {
+            partId: 99,
+            partNumber: "ASM-001",
+            partName: "Top Assembly",
+          },
+        },
+      ])
+      .mockResolvedValueOnce([]); // children
+    mockPrisma.workOrder.findMany.mockResolvedValue([]);
+
+    const result = await buildPartLayer(42, []);
+
+    expect(result.parents).toHaveLength(1);
+    expect(result.parents[0]!.partNumber).toBe("ASM-001");
+  });
+});
