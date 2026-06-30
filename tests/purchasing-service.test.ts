@@ -645,8 +645,11 @@ describe("getPurchasingViewData effectiveVendor", () => {
     mockPrisma.workOrder.findMany.mockResolvedValue([wo]);
 
     const rows = await getPurchasingViewData();
-    expect(rows[0].effectiveVendorId).toBe(7); // Part.defaultVendor.vendorId
-    expect(rows[0].vendorOverrideId).toBeNull();
+    expect(rows).toHaveLength(1);
+    const row = rows[0];
+    if (!row) throw new Error("expected one row");
+    expect(row.effectiveVendorId).toBe(7); // Part.defaultVendor.vendorId
+    expect(row.vendorOverrideId).toBeNull();
   });
 
   it("uses WO vendorOverride when set", async () => {
@@ -657,8 +660,11 @@ describe("getPurchasingViewData effectiveVendor", () => {
     mockPrisma.workOrder.findMany.mockResolvedValue([wo]);
 
     const rows = await getPurchasingViewData();
-    expect(rows[0].effectiveVendorId).toBe(55);
-    expect(rows[0].effectiveVendorName).toBe("OverrideVendor");
-    expect(rows[0].vendorOverrideId).toBe(55);
+    expect(rows).toHaveLength(1);
+    const row = rows[0];
+    if (!row) throw new Error("expected one row");
+    expect(row.effectiveVendorId).toBe(55);
+    expect(row.effectiveVendorName).toBe("OverrideVendor");
+    expect(row.vendorOverrideId).toBe(55);
   });
 });

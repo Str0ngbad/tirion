@@ -350,10 +350,14 @@ export async function getPurchasingViewData(): Promise<PurchasingRow[]> {
 
     // Uniform override: report the override only if every member WO shares the same one.
     const overrideIds = members.map((m) => m.vendorOverrideId ?? null);
-    const allSame = overrideIds.every((id) => id === overrideIds[0]);
-    const uniformOverrideId = allSame ? overrideIds[0] : null;
-    const uniformOverrideName = uniformOverrideId
-      ? (members[0].vendorOverride?.vendorName ?? null)
+    const firstOverrideId = overrideIds[0];
+    const allSame =
+      overrideIds.length > 0 &&
+      firstOverrideId != null &&
+      overrideIds.every((id) => id === firstOverrideId);
+    const uniformOverrideId: number | null = allSame ? firstOverrideId : null;
+    const uniformOverrideName: string | null = allSame
+      ? (members.find((m) => m.vendorOverrideId === firstOverrideId)?.vendorOverride?.vendorName ?? null)
       : null;
 
     rows.push({
