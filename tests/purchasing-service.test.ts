@@ -1,0 +1,524 @@
+/**
+ * Purchasing service tests.
+ * Uses mocked Prisma to isolate business logic from the database.
+ */
+
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { Prisma } from "@prisma/client";
+
+vi.mock("@/lib/db/client", () => ({
+  prisma: {
+    workOrder: { findMany: vi.fn(), findUnique: vi.fn() },
+    workOrderStep: { update: vi.fn(), updateMany: vi.fn() },
+    supplyOrder: { create: vi.fn() },
+    supplyOrderLine: { create: vi.fn() },
+    supplyOrderLineAllocation: { create: vi.fn() },
+    part: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
+    project: { findMany: vi.fn() },
+    processType: { findUniqueOrThrow: vi.fn() },
+    processTypeSubStatus: { findUnique: vi.fn() },
+    auditAction: { findUniqueOrThrow: vi.fn() },
+    auditLog: { create: vi.fn() },
+    $transaction: vi.fn(),
+  },
+}));
+
+// Mock the step-completion helper so we can isolate the service logic.
+vi.mock("@/lib/work-orders/step-completion", () => ({
+  completeStepAndAdvance: vi.fn().mockResolvedValue({ woCompleted: false }),
+}));
+
+import { prisma } from "@/lib/db/client";
+import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
+import {
+  getPurchasingViewData,
+  createSupplyOrder,
+  updateSubStatus,
+} from "@/lib/purchasing/service";
+import {
+  WONotPurchasingCandidateError,
+  InvalidSubStatusError,
+  SupplyOrderCreationError,
+} from "@/lib/errors/purchasing-errors";
+
+const mockPrisma = prisma as any;
+const mockCompleteStepAndAdvance = completeStepAndAdvance as ReturnType<typeof vi.fn>;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  // Reset mocks that use mockResolvedValueOnce to prevent queue bleed between tests.
+  mockCompleteStepAndAdvance.mockReset();
+  mockPrisma.workOrder.findMany.mockReset();
+  mockPrisma.workOrder.findUnique.mockReset();
+  mockCompleteStepAndAdvance.mockResolvedValue({ woCompleted: false });
+});
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+function makePurchaseStep(state: string = "Ready", subStatusId: number | null = null) {
+  return {
+    workOrderStepId: 10,
+    stepIndex: 1,
+    state,
+    subStatusId,
+    processType: { processCode: "PURCHASE", processName: "Purchase" },
+    subStatus: null,
+  };
+}
+
+function makeReceiveStep(state: string = "Waiting") {
+  return {
+    workOrderStepId: 11,
+    stepIndex: 2,
+    state,
+    subStatusId: null,
+    processType: { processCode: "RECEIVE", processName: "Receive" },
+    subStatus: null,
+  };
+}
+
+function makeWO(overrides: Record<string, unknown> = {}) {
+  return {
+    workOrderId: 1,
+    projectId: 10,
+    partId: 5,
+    batchId: null,
+    status: "Open",
+    priority: 1,
+    dueDate: new Date("2025-12-01"),
+    eta: null,
+    quantity: new Prisma.Decimal(10),
+    batch: null,
+    part: {
+      partId: 5,
+      partNumber: "P-001",
+      partName: "Widget",
+      partType: "Part",
+      stockSize: "1in",
+      blankLength: null,
+      vendorPartNumber: "V-P001",
+      partCost: new Prisma.Decimal(25.5),
+      partCostUpdatedAt: new Date("2024-01-01"),
+      materialSpec: { materialName: "Steel" },
+      procurementCategory: { categoryCode: "PO" },
+      defaultVendor: { vendorId: 7, vendorName: "Acme" },
+    },
+    project: { projectId: 10, projectNumber: "10001" },
+    steps: [makePurchaseStep(), makeReceiveStep()],
+    supplyOrderAllocations: [],
+    ...overrides,
+  };
+}
+
+function setupTransaction() {
+  mockPrisma.$transaction.mockImplementation(
+    (fn: (tx: unknown) => Promise<unknown>, _opts?: unknown) => {
+      const tx = {
+        supplyOrder: { create: vi.fn().mockResolvedValue({ supplyOrderId: 99 }) },
+        supplyOrderLine: { create: vi.fn().mockResolvedValue({ supplyOrderLineId: 1 }) },
+        supplyOrderLineAllocation: { create: vi.fn().mockResolvedValue({}) },
+        workOrderStep: { update: vi.fn().mockResolvedValue({}) },
+        workOrder: { update: vi.fn().mockResolvedValue({}) },
+        part: { findUnique: vi.fn().mockResolvedValue({ partCost: null }), update: vi.fn().mockResolvedValue({}) },
+        auditLog: { create: vi.fn().mockResolvedValue({}) },
+      };
+      return fn(tx);
+    }
+  );
+}
+
+// ─── getPurchasingViewData ────────────────────────────────────────────────────
+
+describe("getPurchasingViewData", () => {
+  it("returns only Open WOs with Incomplete Purchase step", async () => {
+    const openWOWithPurchaseIncomplete = makeWO({
+      steps: [makePurchaseStep("Ready"), makeReceiveStep("Waiting")],
+    });
+    const openWOWithPurchaseComplete = makeWO({
+      workOrderId: 2,
+      steps: [makePurchaseStep("Complete"), makeReceiveStep("Ready")],
+    });
+
+    // The service filters at the DB query level — we simulate by returning only valid WOs.
+    mockPrisma.workOrder.findMany
+      .mockResolvedValueOnce([openWOWithPurchaseIncomplete]) // main query
+      .mockResolvedValueOnce([ // hierarchy query
+        { workOrderId: 1, projectId: 10, parentWoId: null, topLevelIndex: 1 },
+      ]);
+
+    // Unused WO with complete purchase step shouldn't appear.
+    void openWOWithPurchaseComplete;
+
+    const rows = await getPurchasingViewData();
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.workOrderIds).toContain(1);
+    expect(rows[0]?.purchaseStepState).toBe("Ready");
+  });
+
+  it("returns empty array when no qualifying WOs exist", async () => {
+    mockPrisma.workOrder.findMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([]);
+
+    const rows = await getPurchasingViewData();
+    expect(rows).toHaveLength(0);
+  });
+
+  it("uses plannedQty from batch when batched", async () => {
+    const batchedWO = makeWO({
+      batchId: 42,
+      batch: {
+        batchId: 42,
+        plannedQuantity: new Prisma.Decimal(20),
+        totalQuantity: new Prisma.Decimal(10),
+        priority: 1,
+        dueDate: new Date("2025-12-01"),
+      },
+    });
+
+    mockPrisma.workOrder.findMany
+      .mockResolvedValueOnce([batchedWO])
+      .mockResolvedValueOnce([
+        { workOrderId: 1, projectId: 10, parentWoId: null, topLevelIndex: 1 },
+      ]);
+
+    const rows = await getPurchasingViewData();
+    expect(rows).toHaveLength(1);
+    // plannedQty from batch.plannedQuantity
+    expect(rows[0]?.plannedQty.toString()).toBe("20");
+    expect(rows[0]?.demandQty.toString()).toBe("10");
+  });
+
+  it("uses WO demand as plannedQty when standalone (no batch)", async () => {
+    const standaloneWO = makeWO({ batchId: null, batch: null });
+
+    mockPrisma.workOrder.findMany
+      .mockResolvedValueOnce([standaloneWO])
+      .mockResolvedValueOnce([
+        { workOrderId: 1, projectId: 10, parentWoId: null, topLevelIndex: 1 },
+      ]);
+
+    const rows = await getPurchasingViewData();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.plannedQty.toString()).toBe("10");
+    expect(rows[0]?.demandQty.toString()).toBe("10");
+  });
+
+  it("aggregates demand for batch rows (MAX priority, MIN dueDate)", async () => {
+    const batchWO1 = makeWO({
+      workOrderId: 1,
+      batchId: 42,
+      quantity: new Prisma.Decimal(5),
+      priority: 1,
+      dueDate: new Date("2025-11-01"),
+      batch: {
+        batchId: 42,
+        plannedQuantity: new Prisma.Decimal(15),
+        totalQuantity: new Prisma.Decimal(10),
+        priority: 2,
+        dueDate: new Date("2025-11-01"),
+      },
+    });
+    const batchWO2 = makeWO({
+      workOrderId: 2,
+      batchId: 42,
+      quantity: new Prisma.Decimal(5),
+      priority: 2,
+      dueDate: new Date("2025-12-01"),
+      batch: {
+        batchId: 42,
+        plannedQuantity: new Prisma.Decimal(15),
+        totalQuantity: new Prisma.Decimal(10),
+        priority: 2,
+        dueDate: new Date("2025-11-01"),
+      },
+    });
+
+    mockPrisma.workOrder.findMany
+      .mockResolvedValueOnce([batchWO1, batchWO2])
+      .mockResolvedValueOnce([
+        { workOrderId: 1, projectId: 10, parentWoId: null, topLevelIndex: 1 },
+        { workOrderId: 2, projectId: 10, parentWoId: null, topLevelIndex: 2 },
+      ]);
+
+    const rows = await getPurchasingViewData();
+    // Both WOs share batchId=42 → one batch row
+    expect(rows).toHaveLength(1);
+    const row = rows[0]!;
+    expect(row.rowType).toBe("Batch");
+    expect(row.batchId).toBe(42);
+    expect(row.workOrderIds).toHaveLength(2);
+    expect(row.demandQty.toString()).toBe("10"); // 5 + 5
+    expect(row.priority).toBe(2); // MAX of 1 and 2
+    expect(row.dueDate).toEqual(new Date("2025-11-01")); // MIN
+  });
+});
+
+// ─── createSupplyOrder ────────────────────────────────────────────────────────
+
+const SUPPLY_ORDER_INPUT = {
+  vendorId: 7,
+  expectedEta: null,
+  trackingRef: null,
+  notes: null,
+  updatePartCost: true,
+  lines: [
+    {
+      workOrderIds: [1],
+      partId: 5,
+      materialSpecId: null,
+      orderedQty: new Prisma.Decimal(10),
+      unitCost: new Prisma.Decimal(30),
+    },
+  ],
+};
+
+function setupValidCandidateWOs() {
+  mockPrisma.workOrder.findMany.mockResolvedValue([
+    {
+      workOrderId: 1,
+      status: "Open",
+      quantity: new Prisma.Decimal(10),
+      steps: [
+        { ...makePurchaseStep("Ready"), workOrderStepId: 10 },
+        makeReceiveStep("Waiting"),
+      ],
+      project: { status: "Active" },
+    },
+  ]);
+  mockPrisma.processType.findUniqueOrThrow.mockResolvedValue({ processTypeId: 1 });
+  mockPrisma.processTypeSubStatus.findUnique.mockResolvedValue({
+    processTypeSubStatusId: 4,
+    subStatusName: "Ordered",
+  });
+  mockPrisma.auditAction.findUniqueOrThrow.mockResolvedValue({ auditActionId: 55 });
+}
+
+describe("createSupplyOrder", () => {
+  it("creates SO + lines + allocations and completes Purchase steps", async () => {
+    setupValidCandidateWOs();
+    setupTransaction();
+
+    const result = await createSupplyOrder(SUPPLY_ORDER_INPUT, 99);
+
+    expect(result.supplyOrderId).toBe(99);
+    expect(result.lineCount).toBe(1);
+    expect(result.coveredWoIds).toContain(1);
+    // completeStepAndAdvance called for the Purchase step
+    expect(mockCompleteStepAndAdvance).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ workOrderStepId: 10 })
+    );
+  });
+
+  it("writes Part.partCost when updatePartCost=true", async () => {
+    setupValidCandidateWOs();
+
+    let txPartUpdate: ReturnType<typeof vi.fn> | undefined;
+    mockPrisma.$transaction.mockImplementation(
+      (fn: (tx: unknown) => Promise<unknown>) => {
+        const tx = {
+          supplyOrder: { create: vi.fn().mockResolvedValue({ supplyOrderId: 99 }) },
+          supplyOrderLine: { create: vi.fn().mockResolvedValue({ supplyOrderLineId: 1 }) },
+          supplyOrderLineAllocation: { create: vi.fn().mockResolvedValue({}) },
+          workOrderStep: { update: vi.fn().mockResolvedValue({}) },
+          workOrder: { update: vi.fn().mockResolvedValue({}) },
+          part: {
+            findUnique: vi.fn().mockResolvedValue({ partCost: null }),
+            update: vi.fn().mockResolvedValue({}),
+          },
+          auditLog: { create: vi.fn().mockResolvedValue({}) },
+        };
+        txPartUpdate = tx.part.update;
+        return fn(tx);
+      }
+    );
+
+    await createSupplyOrder(SUPPLY_ORDER_INPUT, 99);
+
+    expect(txPartUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { partId: 5 },
+        data: expect.objectContaining({
+          partCost: SUPPLY_ORDER_INPUT.lines[0]!.unitCost,
+        }),
+      })
+    );
+  });
+
+  it("does NOT write Part.partCost when updatePartCost=false", async () => {
+    setupValidCandidateWOs();
+
+    let txPartUpdate: ReturnType<typeof vi.fn> | undefined;
+    mockPrisma.$transaction.mockImplementation(
+      (fn: (tx: unknown) => Promise<unknown>) => {
+        const tx = {
+          supplyOrder: { create: vi.fn().mockResolvedValue({ supplyOrderId: 99 }) },
+          supplyOrderLine: { create: vi.fn().mockResolvedValue({ supplyOrderLineId: 1 }) },
+          supplyOrderLineAllocation: { create: vi.fn().mockResolvedValue({}) },
+          workOrderStep: { update: vi.fn().mockResolvedValue({}) },
+          workOrder: { update: vi.fn().mockResolvedValue({}) },
+          part: {
+            findUnique: vi.fn().mockResolvedValue({ partCost: null }),
+            update: vi.fn().mockResolvedValue({}),
+          },
+          auditLog: { create: vi.fn().mockResolvedValue({}) },
+        };
+        txPartUpdate = tx.part.update;
+        return fn(tx);
+      }
+    );
+
+    await createSupplyOrder({ ...SUPPLY_ORDER_INPUT, updatePartCost: false }, 99);
+
+    expect(txPartUpdate).not.toHaveBeenCalled();
+  });
+
+  it("rejects when a covered WO is not a Purchasing candidate (wrong status)", async () => {
+    mockPrisma.workOrder.findMany.mockResolvedValue([
+      {
+        workOrderId: 1,
+        status: "Unreleased", // not Open
+        quantity: new Prisma.Decimal(10),
+        steps: [makePurchaseStep("Ready")],
+        project: { status: "Active" },
+      },
+    ]);
+
+    await expect(createSupplyOrder(SUPPLY_ORDER_INPUT, 99)).rejects.toBeInstanceOf(
+      WONotPurchasingCandidateError
+    );
+  });
+
+  it("rejects when a covered WO has no Purchase step", async () => {
+    mockPrisma.workOrder.findMany.mockResolvedValue([
+      {
+        workOrderId: 1,
+        status: "Open",
+        quantity: new Prisma.Decimal(10),
+        steps: [makeReceiveStep()], // no Purchase step
+        project: { status: "Active" },
+      },
+    ]);
+
+    await expect(createSupplyOrder(SUPPLY_ORDER_INPUT, 99)).rejects.toBeInstanceOf(
+      WONotPurchasingCandidateError
+    );
+  });
+
+  it("rejects when a covered WO Purchase step is already Complete", async () => {
+    mockPrisma.workOrder.findMany.mockResolvedValue([
+      {
+        workOrderId: 1,
+        status: "Open",
+        quantity: new Prisma.Decimal(10),
+        steps: [makePurchaseStep("Complete")], // already done
+        project: { status: "Active" },
+      },
+    ]);
+
+    await expect(createSupplyOrder(SUPPLY_ORDER_INPUT, 99)).rejects.toBeInstanceOf(
+      WONotPurchasingCandidateError
+    );
+  });
+
+  it("rejects when vendorId is missing", async () => {
+    await expect(
+      createSupplyOrder({ ...SUPPLY_ORDER_INPUT, vendorId: 0 }, 99)
+    ).rejects.toBeInstanceOf(SupplyOrderCreationError);
+  });
+});
+
+// ─── updateSubStatus ──────────────────────────────────────────────────────────
+
+describe("updateSubStatus", () => {
+  function setupValidWO() {
+    mockPrisma.workOrder.findUnique.mockResolvedValue({
+      workOrderId: 1,
+      status: "Open",
+      steps: [makePurchaseStep("Ready", null)],
+      project: { status: "Active" },
+    });
+  }
+
+  it("sets the Purchase step sub-status without changing step state", async () => {
+    setupValidWO();
+    mockPrisma.processType.findUniqueOrThrow.mockResolvedValue({ processTypeId: 1 });
+    mockPrisma.processTypeSubStatus.findUnique.mockResolvedValue({
+      processTypeSubStatusId: 3,
+      processTypeId: 1,
+      subStatusName: "RFQ Pending",
+    });
+    mockPrisma.auditAction.findUniqueOrThrow.mockResolvedValue({ auditActionId: 55 });
+
+    let txStepUpdate: ReturnType<typeof vi.fn> | undefined;
+    mockPrisma.$transaction.mockImplementation(
+      (fn: (tx: unknown) => Promise<unknown>) => {
+        const tx = {
+          workOrderStep: { update: vi.fn().mockResolvedValue({}) },
+          auditLog: { create: vi.fn().mockResolvedValue({}) },
+        };
+        txStepUpdate = tx.workOrderStep.update;
+        return fn(tx);
+      }
+    );
+
+    await updateSubStatus(1, 3, 99);
+
+    expect(txStepUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { workOrderStepId: 10 },
+        data: { subStatusId: 3 }, // only subStatusId, NOT state
+      })
+    );
+  });
+
+  it("allows clearing sub-status (null)", async () => {
+    setupValidWO();
+    mockPrisma.auditAction.findUniqueOrThrow.mockResolvedValue({ auditActionId: 55 });
+
+    let txStepUpdate: ReturnType<typeof vi.fn> | undefined;
+    mockPrisma.$transaction.mockImplementation(
+      (fn: (tx: unknown) => Promise<unknown>) => {
+        const tx = {
+          workOrderStep: { update: vi.fn().mockResolvedValue({}) },
+          auditLog: { create: vi.fn().mockResolvedValue({}) },
+        };
+        txStepUpdate = tx.workOrderStep.update;
+        return fn(tx);
+      }
+    );
+
+    await updateSubStatus(1, null, 99);
+
+    expect(txStepUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { subStatusId: null } })
+    );
+  });
+
+  it("rejects when subStatusId does not belong to PURCHASE process", async () => {
+    setupValidWO();
+    mockPrisma.processType.findUniqueOrThrow.mockResolvedValue({ processTypeId: 1 });
+    mockPrisma.processTypeSubStatus.findUnique.mockResolvedValue({
+      processTypeSubStatusId: 99,
+      processTypeId: 2, // different process (e.g., MACHINE)
+      subStatusName: "Setup",
+    });
+
+    await expect(updateSubStatus(1, 99, 5)).rejects.toBeInstanceOf(InvalidSubStatusError);
+  });
+
+  it("rejects when WO is not a Purchasing candidate", async () => {
+    mockPrisma.workOrder.findUnique.mockResolvedValue({
+      workOrderId: 1,
+      status: "Complete", // not Open
+      steps: [],
+      project: { status: "Active" },
+    });
+
+    await expect(updateSubStatus(1, 3, 99)).rejects.toBeInstanceOf(
+      WONotPurchasingCandidateError
+    );
+  });
+});

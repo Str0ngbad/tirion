@@ -1,6 +1,7 @@
 /**
  * markOnHand unit tests.
- * Uses mocked Prisma to isolate business logic from the database.
+ * Uses mocked Prisma and mocked completeStepAndAdvance to isolate
+ * markOnHand's orchestration logic from DB and the step-completion helper.
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -18,7 +19,16 @@ vi.mock("@/lib/db/client", () => ({
   },
 }));
 
+// Mock completeStepAndAdvance so markOnHand tests don't depend on its
+// internals (which load from tx and require a richer tx mock).
+vi.mock("@/lib/work-orders/step-completion", () => ({
+  completeStepAndAdvance: vi.fn().mockResolvedValue({ woCompleted: false }),
+  deriveReadyAfterCompletion: vi.fn().mockReturnValue([]),
+  NotImplementedError: class NotImplementedError extends Error {},
+}));
+
 import { prisma } from "@/lib/db/client";
+import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
 import { markOnHand } from "@/lib/purchasing/service";
 import {
   PurchaseStepNotFoundError,
@@ -38,6 +48,8 @@ const mockPrisma = prisma as unknown as {
   auditLog: { create: ReturnType<typeof vi.fn> };
   $transaction: ReturnType<typeof vi.fn>;
 };
+
+const mockCompleteStepAndAdvance = completeStepAndAdvance as ReturnType<typeof vi.fn>;
 
 const AUDIT_ACTION = { auditActionId: 42 };
 
@@ -66,7 +78,18 @@ function makeWO(steps: ReturnType<typeof makeStep>[], status = "Open") {
   };
 }
 
-function setupTransaction() {
+function setupTransaction(opts?: {
+  completePurchaseResult?: { woCompleted: boolean };
+  completeReceiveResult?: { woCompleted: boolean };
+}) {
+  const purchaseResult = opts?.completePurchaseResult ?? { woCompleted: false };
+  const receiveResult = opts?.completeReceiveResult ?? { woCompleted: false };
+
+  // completeStepAndAdvance returns different results per call.
+  mockCompleteStepAndAdvance
+    .mockResolvedValueOnce(purchaseResult)
+    .mockResolvedValueOnce(receiveResult);
+
   mockPrisma.$transaction.mockImplementation(
     (fn: (tx: unknown) => Promise<unknown>, _opts?: unknown) => {
       const tx = {
@@ -81,7 +104,10 @@ function setupTransaction() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // Reset completeStepAndAdvance fully (clears once-queue from previous tests).
+  mockCompleteStepAndAdvance.mockReset();
   mockPrisma.auditAction.findUniqueOrThrow.mockResolvedValue(AUDIT_ACTION);
+  mockCompleteStepAndAdvance.mockResolvedValue({ woCompleted: false });
 });
 
 // ─── Rejection tests ──────────────────────────────────────────────────────────
@@ -141,80 +167,52 @@ describe("markOnHand — rejections", () => {
 // ─── Happy-path: Purchase + Receive ──────────────────────────────────────────
 
 describe("markOnHand — completes Purchase and adjacent Receive", () => {
-  it("completes both steps in one transaction", async () => {
+  it("calls completeStepAndAdvance for both Purchase and Receive steps", async () => {
     mockPrisma.workOrder.findUnique.mockResolvedValue(
       makeWO([
         makeStep({ workOrderStepId: 10, stepIndex: 1, processCode: "PURCHASE" }),
         makeStep({ workOrderStepId: 11, stepIndex: 2, processCode: "RECEIVE" }),
       ])
     );
-
-    let txStepUpdate: ReturnType<typeof vi.fn> | undefined;
-    mockPrisma.$transaction.mockImplementation(
-      (fn: (tx: unknown) => Promise<unknown>, _opts?: unknown) => {
-        const tx = {
-          workOrderStep: { update: vi.fn().mockResolvedValue({}) },
-          workOrder: { update: vi.fn().mockResolvedValue({}) },
-          auditLog: { create: vi.fn().mockResolvedValue({}) },
-        };
-        txStepUpdate = tx.workOrderStep.update;
-        return fn(tx);
-      }
-    );
+    setupTransaction();
 
     const result = await markOnHand(1, 99);
 
     expect(result.purchaseStepId).toBe(10);
     expect(result.receiveStepId).toBe(11);
-    // Both step updates fired
-    expect(txStepUpdate).toHaveBeenCalledTimes(2);
-    expect(txStepUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { workOrderStepId: 10 },
-        data: expect.objectContaining({ state: "Complete", subStatusId: null }),
-      })
+    // completeStepAndAdvance called twice: Purchase then Receive
+    expect(mockCompleteStepAndAdvance).toHaveBeenCalledTimes(2);
+    expect(mockCompleteStepAndAdvance).toHaveBeenNthCalledWith(
+      1,
+      expect.anything(),
+      expect.objectContaining({ workOrderStepId: 10, clearSubStatus: true })
     );
-    expect(txStepUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { workOrderStepId: 11 },
-        data: expect.objectContaining({ state: "Complete" }),
-      })
+    expect(mockCompleteStepAndAdvance).toHaveBeenNthCalledWith(
+      2,
+      expect.anything(),
+      expect.objectContaining({ workOrderStepId: 11 })
     );
   });
 
-  it("transitions WO to Complete when Purchase + Receive are the only steps", async () => {
+  it("returns woCompleted=true when Receive step completion completes the WO", async () => {
     mockPrisma.workOrder.findUnique.mockResolvedValue(
       makeWO([
         makeStep({ workOrderStepId: 10, stepIndex: 1, processCode: "PURCHASE" }),
         makeStep({ workOrderStepId: 11, stepIndex: 2, processCode: "RECEIVE" }),
       ])
     );
-
-    let txWOUpdate: ReturnType<typeof vi.fn> | undefined;
-    mockPrisma.$transaction.mockImplementation(
-      (fn: (tx: unknown) => Promise<unknown>, _opts?: unknown) => {
-        const tx = {
-          workOrderStep: { update: vi.fn().mockResolvedValue({}) },
-          workOrder: { update: vi.fn().mockResolvedValue({}) },
-          auditLog: { create: vi.fn().mockResolvedValue({}) },
-        };
-        txWOUpdate = tx.workOrder.update;
-        return fn(tx);
-      }
-    );
+    // Receive completion triggers WO completion
+    setupTransaction({
+      completePurchaseResult: { woCompleted: false },
+      completeReceiveResult: { woCompleted: true },
+    });
 
     const result = await markOnHand(1, 99);
 
     expect(result.woCompleted).toBe(true);
-    expect(txWOUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { workOrderId: 1 },
-        data: { status: "Complete" },
-      })
-    );
   });
 
-  it("does NOT transition WO to Complete when downstream steps remain", async () => {
+  it("returns woCompleted=false when downstream steps remain", async () => {
     mockPrisma.workOrder.findUnique.mockResolvedValue(
       makeWO([
         makeStep({ workOrderStepId: 10, stepIndex: 1, processCode: "PURCHASE" }),
@@ -222,62 +220,41 @@ describe("markOnHand — completes Purchase and adjacent Receive", () => {
         makeStep({ workOrderStepId: 12, stepIndex: 3, processCode: "MACHINE", state: "Waiting" }),
       ])
     );
-
-    let txWOUpdate: ReturnType<typeof vi.fn> | undefined;
-    mockPrisma.$transaction.mockImplementation(
-      (fn: (tx: unknown) => Promise<unknown>, _opts?: unknown) => {
-        const tx = {
-          workOrderStep: { update: vi.fn().mockResolvedValue({}) },
-          workOrder: { update: vi.fn().mockResolvedValue({}) },
-          auditLog: { create: vi.fn().mockResolvedValue({}) },
-        };
-        txWOUpdate = tx.workOrder.update;
-        return fn(tx);
-      }
-    );
+    setupTransaction({
+      completePurchaseResult: { woCompleted: false },
+      completeReceiveResult: { woCompleted: false },
+    });
 
     const result = await markOnHand(1, 99);
 
     expect(result.woCompleted).toBe(false);
-    expect(txWOUpdate).not.toHaveBeenCalled();
   });
 });
 
 // ─── Defensive path: no adjacent Receive step ─────────────────────────────────
 
 describe("markOnHand — no adjacent Receive step (defensive path)", () => {
-  it("completes only Purchase when no Receive step exists at all", async () => {
+  it("calls completeStepAndAdvance only for Purchase when no Receive step exists", async () => {
     mockPrisma.workOrder.findUnique.mockResolvedValue(
       makeWO([
         makeStep({ workOrderStepId: 10, stepIndex: 1, processCode: "PURCHASE" }),
         makeStep({ workOrderStepId: 12, stepIndex: 2, processCode: "MACHINE", state: "Waiting" }),
       ])
     );
-
-    let txStepUpdate: ReturnType<typeof vi.fn> | undefined;
-    mockPrisma.$transaction.mockImplementation(
-      (fn: (tx: unknown) => Promise<unknown>, _opts?: unknown) => {
-        const tx = {
-          workOrderStep: { update: vi.fn().mockResolvedValue({}) },
-          workOrder: { update: vi.fn().mockResolvedValue({}) },
-          auditLog: { create: vi.fn().mockResolvedValue({}) },
-        };
-        txStepUpdate = tx.workOrderStep.update;
-        return fn(tx);
-      }
-    );
+    setupTransaction();
 
     const result = await markOnHand(1, 99);
 
     expect(result.receiveStepId).toBeNull();
-    // Only the Purchase step update
-    expect(txStepUpdate).toHaveBeenCalledTimes(1);
-    expect(txStepUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { workOrderStepId: 10 } })
+    // Only called for Purchase step
+    expect(mockCompleteStepAndAdvance).toHaveBeenCalledTimes(1);
+    expect(mockCompleteStepAndAdvance).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ workOrderStepId: 10 })
     );
   });
 
-  it("completes only Purchase when Receive exists but is not adjacent", async () => {
+  it("returns receiveStepId=null when Receive exists but is not adjacent", async () => {
     // Receive is stepIndex 3, not stepIndex 2 — not immediately after Purchase
     mockPrisma.workOrder.findUnique.mockResolvedValue(
       makeWO([
@@ -286,7 +263,6 @@ describe("markOnHand — no adjacent Receive step (defensive path)", () => {
         makeStep({ workOrderStepId: 11, stepIndex: 3, processCode: "RECEIVE", state: "Waiting" }),
       ])
     );
-
     setupTransaction();
 
     const result = await markOnHand(1, 99);
@@ -300,8 +276,8 @@ describe("markOnHand — no adjacent Receive step (defensive path)", () => {
         makeStep({ workOrderStepId: 11, stepIndex: 2, processCode: "RECEIVE", state: "Complete" }),
       ])
     );
-
-    let txStepUpdate: ReturnType<typeof vi.fn> | undefined;
+    // Only one call (Purchase) — Receive already terminal
+    mockCompleteStepAndAdvance.mockResolvedValueOnce({ woCompleted: true });
     mockPrisma.$transaction.mockImplementation(
       (fn: (tx: unknown) => Promise<unknown>, _opts?: unknown) => {
         const tx = {
@@ -309,7 +285,6 @@ describe("markOnHand — no adjacent Receive step (defensive path)", () => {
           workOrder: { update: vi.fn().mockResolvedValue({}) },
           auditLog: { create: vi.fn().mockResolvedValue({}) },
         };
-        txStepUpdate = tx.workOrderStep.update;
         return fn(tx);
       }
     );
@@ -317,9 +292,9 @@ describe("markOnHand — no adjacent Receive step (defensive path)", () => {
     const result = await markOnHand(1, 99);
 
     expect(result.receiveStepId).toBeNull();
-    // Only Purchase step updated — Receive was already Complete
-    expect(txStepUpdate).toHaveBeenCalledTimes(1);
-    // Both steps were terminal after (Purchase via update, Receive already was) → WO should complete
+    // Only Purchase step was completed via helper
+    expect(mockCompleteStepAndAdvance).toHaveBeenCalledTimes(1);
+    // WO completed because Purchase completion returned woCompleted=true
     expect(result.woCompleted).toBe(true);
   });
 });
@@ -369,6 +344,7 @@ describe("markOnHand — audit log", () => {
     );
 
     let txAuditCreate: ReturnType<typeof vi.fn> | undefined;
+    mockCompleteStepAndAdvance.mockResolvedValue({ woCompleted: false });
     mockPrisma.$transaction.mockImplementation(
       (fn: (tx: unknown) => Promise<unknown>, _opts?: unknown) => {
         const tx = {
@@ -383,7 +359,6 @@ describe("markOnHand — audit log", () => {
 
     await markOnHand(1, 99);
 
-    expect(txAuditCreate).toHaveBeenCalledTimes(1);
     expect(txAuditCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({

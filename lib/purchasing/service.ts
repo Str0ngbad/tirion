@@ -1,20 +1,25 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
 import {
   PurchaseStepNotFoundError,
   PurchaseStepNotActiveError,
   WONotPurchasingCandidateError,
+  InvalidSubStatusError,
+  SupplyOrderCreationError,
 } from "@/lib/errors/purchasing-errors";
+import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
+import type { PurchasingRow } from "./types";
 
 const PURCHASE_CODE = "PURCHASE";
 const RECEIVE_CODE = "RECEIVE";
 
-// States that mean a step is done — counts toward WO completion.
 const TERMINAL_STEP_STATES = new Set(["Complete", "Skipped"]);
+const INCOMPLETE_STEP_STATES = new Set(["Waiting", "Ready", "Started", "Blocked"]);
 
 export type MarkOnHandResult = {
   workOrderId: number;
   purchaseStepId: number;
-  receiveStepId: number | null; // null when no adjacent Receive step existed
+  receiveStepId: number | null;
   woCompleted: boolean;
 };
 
@@ -24,17 +29,10 @@ export type MarkOnHandResult = {
 //
 // Both step completions are atomic — they happen in one transaction or
 // neither does.
-//
-// Note: the next Waiting step after Receive is NOT transitioned to Ready here.
-// Ready-derivation is intentionally deferred to a shared step-completion
-// helper (lib/work-orders/step-completion.ts — not yet built). This function
-// only handles WO-level completion, which is required for On Hand to be
-// observable. See TESTS_BACKLOG.md for the Ready-derivation gap.
 export async function markOnHand(
   workOrderId: number,
   actingUserId: number
 ): Promise<MarkOnHandResult> {
-  // 1. Load WO with steps ordered by stepIndex, including processType code for lookup.
   const wo = await prisma.workOrder.findUnique({
     where: { workOrderId },
     include: {
@@ -49,7 +47,6 @@ export async function markOnHand(
     throw new WONotPurchasingCandidateError(workOrderId, "work order not found");
   }
 
-  // 2. Validate WO is Open.
   if (wo.status !== "Open") {
     throw new WONotPurchasingCandidateError(
       workOrderId,
@@ -57,19 +54,15 @@ export async function markOnHand(
     );
   }
 
-  // 3. Find the Purchase step.
   const purchaseStep = wo.steps.find((s) => s.processType.processCode === PURCHASE_CODE);
   if (!purchaseStep) {
     throw new PurchaseStepNotFoundError(workOrderId);
   }
 
-  // 4. Validate Purchase step is not already terminal.
   if (TERMINAL_STEP_STATES.has(purchaseStep.state)) {
     throw new PurchaseStepNotActiveError(workOrderId, purchaseStep.state);
   }
 
-  // 5. Find the adjacent Receive step — RECEIVE with stepIndex immediately
-  //    following Purchase. Absent in malformed routings; handled defensively.
   const receiveStep =
     wo.steps.find(
       (s) =>
@@ -77,62 +70,42 @@ export async function markOnHand(
         s.stepIndex === purchaseStep.stepIndex + 1
     ) ?? null;
 
-  // Pre-fetch audit action outside the transaction (fails loud if not seeded).
-  const auditAction = await prisma.auditAction.findUniqueOrThrow({
+  const onHandAction = await prisma.auditAction.findUniqueOrThrow({
     where: { actionName: "PurchaseOnHand" },
   });
 
   const result = await prisma.$transaction(
     async (tx) => {
-      const now = new Date();
-
-      // Complete Purchase step; clear sub-status.
-      await tx.workOrderStep.update({
-        where: { workOrderStepId: purchaseStep.workOrderStepId },
-        data: {
-          state: "Complete",
-          completedAt: now,
-          subStatusId: null,
-        },
+      // Complete Purchase step via the shared helper (also derives Receive→Ready).
+      const purchaseResult = await completeStepAndAdvance(tx, {
+        workOrderStepId: purchaseStep.workOrderStepId,
+        clearSubStatus: true,
+        actingUserId,
       });
 
-      // Complete adjacent Receive step if it exists and is not already terminal.
       let receiveStepId: number | null = null;
+      let woCompleted = purchaseResult.woCompleted;
+
+      // Complete adjacent Receive step if it exists and is not already terminal.
       if (receiveStep !== null && !TERMINAL_STEP_STATES.has(receiveStep.state)) {
-        await tx.workOrderStep.update({
-          where: { workOrderStepId: receiveStep.workOrderStepId },
-          data: {
-            state: "Complete",
-            completedAt: now,
-          },
+        const receiveResult = await completeStepAndAdvance(tx, {
+          workOrderStepId: receiveStep.workOrderStepId,
+          actingUserId,
         });
         receiveStepId = receiveStep.workOrderStepId;
+        woCompleted = woCompleted || receiveResult.woCompleted;
+      } else if (receiveStep !== null && TERMINAL_STEP_STATES.has(receiveStep.state)) {
+        // Receive was already terminal — check if WO is now complete after Purchase completion.
+        // completeStepAndAdvance already handled this; receiveStepId stays null (no new completion).
+        woCompleted = purchaseResult.woCompleted;
       }
 
-      // Derive WO completion: all steps are terminal after this transaction
-      // if every step is either already terminal in the snapshot OR is one of
-      // the steps we just completed.
-      const completedNow = new Set([purchaseStep.workOrderStepId]);
-      if (receiveStepId !== null) completedNow.add(receiveStepId);
-
-      const allDone = wo.steps.every(
-        (s) => TERMINAL_STEP_STATES.has(s.state) || completedNow.has(s.workOrderStepId)
-      );
-
-      let woCompleted = false;
-      if (allDone) {
-        await tx.workOrder.update({
-          where: { workOrderId },
-          data: { status: "Complete" },
-        });
-        woCompleted = true;
-      }
-
+      // Write the On Hand specific audit entry (distinct from the per-step StepStateChanged).
       await tx.auditLog.create({
         data: {
           entityType: "WorkOrder",
           entityId: workOrderId,
-          auditActionId: auditAction.auditActionId,
+          auditActionId: onHandAction.auditActionId,
           changedByUserId: actingUserId,
           previousValue: {
             purchaseStepState: purchaseStep.state,
@@ -159,4 +132,583 @@ export async function markOnHand(
   );
 
   return result;
+}
+
+// ─── getPurchasingViewData ────────────────────────────────────────────────────
+
+function buildTopLevelRef(projectNumber: string, topLevelIndex: number): string {
+  return `${projectNumber}.${topLevelIndex.toString().padStart(2, "0")}`;
+}
+
+export async function getPurchasingViewData(): Promise<PurchasingRow[]> {
+  // Fetch all Open WOs in Active projects where Purchase step is Incomplete.
+  const wos = await prisma.workOrder.findMany({
+    where: {
+      status: "Open",
+      project: { status: "Active" },
+      steps: {
+        some: {
+          processType: { processCode: PURCHASE_CODE },
+          state: { in: ["Waiting", "Ready", "Started", "Blocked"] },
+        },
+      },
+    },
+    include: {
+      part: {
+        include: {
+          materialSpec: { select: { materialName: true } },
+          procurementCategory: { select: { categoryCode: true } },
+          defaultVendor: { select: { vendorId: true, vendorName: true } },
+        },
+      },
+      project: {
+        select: { projectNumber: true, projectId: true },
+      },
+      batch: {
+        select: {
+          batchId: true,
+          plannedQuantity: true,
+          totalQuantity: true,
+          priority: true,
+          dueDate: true,
+        },
+      },
+      steps: {
+        include: {
+          processType: { select: { processCode: true, processName: true } },
+          subStatus: { select: { subStatusName: true } },
+        },
+        orderBy: { stepIndex: "asc" },
+      },
+      supplyOrderAllocations: {
+        include: {
+          supplyOrderLine: {
+            include: {
+              supplyOrder: { select: { supplyOrderId: true, status: true, expectedEta: true } },
+            },
+          },
+        },
+      },
+    },
+    orderBy: [{ batchId: "asc" }, { workOrderId: "asc" }],
+  });
+
+  if (wos.length === 0) return [];
+
+  // Compute cumulative demand per partId across ALL open rows (before grouping).
+  const cumulativeByPart = new Map<number, Prisma.Decimal>();
+  for (const wo of wos) {
+    const prev = cumulativeByPart.get(wo.partId) ?? new Prisma.Decimal(0);
+    cumulativeByPart.set(wo.partId, prev.add(wo.quantity));
+  }
+
+  // For topLevelRef we need WO hierarchy within each project.
+  const projectIds = [...new Set(wos.map((w) => w.projectId))];
+  const allProjectWOs = await prisma.workOrder.findMany({
+    where: { projectId: { in: projectIds } },
+    select: { workOrderId: true, projectId: true, parentWoId: true, topLevelIndex: true },
+  });
+
+  function resolveTopLevelIndex(workOrderId: number): number {
+    const woIndexMap = new Map(
+      allProjectWOs.filter((w) => w.topLevelIndex !== null).map((w) => [w.workOrderId, w.topLevelIndex!])
+    );
+    const woParentMap = new Map(allProjectWOs.map((w) => [w.workOrderId, w.parentWoId]));
+
+    let id: number | null = workOrderId;
+    while (id !== null) {
+      const idx = woIndexMap.get(id);
+      if (idx !== undefined) return idx;
+      id = woParentMap.get(id) ?? null;
+    }
+    return 0;
+  }
+
+  // Group by batchId (batched WOs share a row) or standalone (batchId=null).
+  const rows: PurchasingRow[] = [];
+  const batchGroups = new Map<number, typeof wos>();
+  const standalone: typeof wos = [];
+
+  for (const wo of wos) {
+    if (wo.batchId !== null) {
+      const group = batchGroups.get(wo.batchId) ?? [];
+      group.push(wo);
+      batchGroups.set(wo.batchId, group);
+    } else {
+      standalone.push(wo);
+    }
+  }
+
+  // Build batch rows.
+  for (const [batchId, members] of batchGroups) {
+    const first = members[0]!;
+    const batch = first.batch!;
+
+    const demandQty = members.reduce(
+      (sum, w) => sum.add(w.quantity),
+      new Prisma.Decimal(0)
+    );
+    const plannedQty =
+      batch.plannedQuantity !== null ? batch.plannedQuantity : demandQty;
+    const priority = members.reduce(
+      (max: number | null, w) =>
+        w.priority === null ? max : max === null ? w.priority : Math.max(max, w.priority),
+      null as number | null
+    );
+    const dueDate = members.reduce(
+      (min: Date | null, w) =>
+        w.dueDate === null ? min : min === null ? w.dueDate : w.dueDate < min ? w.dueDate : min,
+      null as Date | null
+    );
+
+    // Purchase step info from first member (all members share same routing template).
+    const purchaseStep = first.steps.find(
+      (s) => s.processType.processCode === PURCHASE_CODE
+    );
+
+    const supplyOrderRefs = buildSupplyOrderRefs(members.flatMap((m) => m.supplyOrderAllocations));
+    const eta = buildEta(members.flatMap((m) => m.supplyOrderAllocations));
+
+    rows.push({
+      rowId: `B-${batchId}`,
+      rowType: "Batch",
+      workOrderIds: members.map((m) => m.workOrderId),
+      batchId,
+      partId: first.partId,
+      partNumber: first.part.partNumber,
+      partName: first.part.partName,
+      materialSpecName: first.part.materialSpec?.materialName ?? null,
+      stockSize: first.part.stockSize ?? null,
+      blankLength: first.part.blankLength ?? null,
+      procurementCategory: first.part.procurementCategory?.categoryCode ?? null,
+      effectiveVendorId: first.part.defaultVendor?.vendorId ?? null,
+      effectiveVendorName: first.part.defaultVendor?.vendorName ?? null,
+      vendorOverrideId: null, // field not yet in schema
+      defaultVendorId: first.part.defaultVendor?.vendorId ?? null,
+      vendorPartNumber: first.part.vendorPartNumber ?? null,
+      priority,
+      dueDate,
+      demandQty,
+      plannedQty,
+      cumulativeQty: cumulativeByPart.get(first.partId) ?? demandQty,
+      purchaseStepState: purchaseStep?.state ?? "Waiting",
+      subStatusId: purchaseStep?.subStatusId ?? null,
+      subStatusName: purchaseStep?.subStatus?.subStatusName ?? null,
+      supplyOrderRefs,
+      eta,
+      routingSteps: buildRoutingSteps(first.steps),
+      indicators: [],
+      materialCost: first.part.partCost ?? null,
+      costUpdatedAt: first.part.partCostUpdatedAt ?? null,
+    });
+  }
+
+  // Build standalone WO rows.
+  for (const wo of standalone) {
+    const purchaseStep = wo.steps.find(
+      (s) => s.processType.processCode === PURCHASE_CODE
+    );
+
+    const topLevelRef = buildTopLevelRef(
+      wo.project.projectNumber,
+      resolveTopLevelIndex(wo.workOrderId)
+    );
+
+    const supplyOrderRefs = buildSupplyOrderRefs(wo.supplyOrderAllocations);
+    const eta = buildEta(wo.supplyOrderAllocations);
+
+    rows.push({
+      rowId: `WO-${topLevelRef}`,
+      rowType: "WO",
+      workOrderIds: [wo.workOrderId],
+      batchId: null,
+      partId: wo.partId,
+      partNumber: wo.part.partNumber,
+      partName: wo.part.partName,
+      materialSpecName: wo.part.materialSpec?.materialName ?? null,
+      stockSize: wo.part.stockSize ?? null,
+      blankLength: wo.part.blankLength ?? null,
+      procurementCategory: wo.part.procurementCategory?.categoryCode ?? null,
+      effectiveVendorId: wo.part.defaultVendor?.vendorId ?? null,
+      effectiveVendorName: wo.part.defaultVendor?.vendorName ?? null,
+      vendorOverrideId: null, // field not yet in schema
+      defaultVendorId: wo.part.defaultVendor?.vendorId ?? null,
+      vendorPartNumber: wo.part.vendorPartNumber ?? null,
+      priority: wo.priority,
+      dueDate: wo.dueDate,
+      demandQty: wo.quantity,
+      plannedQty: wo.quantity, // standalone: planned = demand (no batch)
+      cumulativeQty: cumulativeByPart.get(wo.partId) ?? wo.quantity,
+      purchaseStepState: purchaseStep?.state ?? "Waiting",
+      subStatusId: purchaseStep?.subStatusId ?? null,
+      subStatusName: purchaseStep?.subStatus?.subStatusName ?? null,
+      supplyOrderRefs,
+      eta,
+      routingSteps: buildRoutingSteps(wo.steps),
+      indicators: [],
+      materialCost: wo.part.partCost ?? null,
+      costUpdatedAt: wo.part.partCostUpdatedAt ?? null,
+    });
+  }
+
+  return rows;
+}
+
+type StepWithProcess = {
+  stepIndex: number;
+  processType: { processName: string };
+};
+
+function buildRoutingSteps(steps: StepWithProcess[]) {
+  return steps.map((s) => ({
+    stepIndex: s.stepIndex,
+    processTypeName: s.processType.processName,
+  }));
+}
+
+type AllocationWithRefs = {
+  supplyOrderLine: {
+    supplyOrder: { supplyOrderId: number; status: string };
+  };
+};
+
+function buildSupplyOrderRefs(allocations: AllocationWithRefs[]) {
+  const seen = new Set<number>();
+  const refs: { supplyOrderId: number; status: string }[] = [];
+  for (const a of allocations) {
+    const soId = a.supplyOrderLine.supplyOrder.supplyOrderId;
+    if (!seen.has(soId)) {
+      seen.add(soId);
+      refs.push({ supplyOrderId: soId, status: a.supplyOrderLine.supplyOrder.status });
+    }
+  }
+  return refs;
+}
+
+type AllocationWithEta = {
+  supplyOrderLine: {
+    eta: Date | null;
+    supplyOrder: { expectedEta: Date | null };
+  };
+};
+
+function buildEta(allocations: AllocationWithEta[]): Date | null {
+  for (const a of allocations) {
+    if (a.supplyOrderLine.eta) return a.supplyOrderLine.eta;
+    if (a.supplyOrderLine.supplyOrder.expectedEta) {
+      return a.supplyOrderLine.supplyOrder.expectedEta;
+    }
+  }
+  return null;
+}
+
+// ─── createSupplyOrder ────────────────────────────────────────────────────────
+
+export type CreateSupplyOrderInput = {
+  vendorId: number;
+  expectedEta?: Date | null;
+  trackingRef?: string | null;
+  notes?: string | null;
+  lines: {
+    workOrderIds: number[];
+    partId?: number | null;
+    materialSpecId?: number | null;
+    orderedQty: Prisma.Decimal;
+    unitCost?: Prisma.Decimal | null;
+  }[];
+  updatePartCost: boolean;
+};
+
+export type CreateSupplyOrderResult = {
+  supplyOrderId: number;
+  lineCount: number;
+  coveredWoIds: number[];
+  partCostsUpdated: number;
+};
+
+export async function createSupplyOrder(
+  input: CreateSupplyOrderInput,
+  actingUserId: number
+): Promise<CreateSupplyOrderResult> {
+  if (!input.vendorId) {
+    throw new SupplyOrderCreationError("vendorId is required");
+  }
+  if (!input.lines || input.lines.length === 0) {
+    throw new SupplyOrderCreationError("at least one line is required");
+  }
+
+  const allWoIds = input.lines.flatMap((l) => l.workOrderIds);
+  if (allWoIds.length === 0) {
+    throw new SupplyOrderCreationError("each line must cover at least one work order");
+  }
+
+  // Validate all covered WOs are Purchasing candidates before opening the transaction.
+  const coveredWOs = await prisma.workOrder.findMany({
+    where: { workOrderId: { in: allWoIds } },
+    include: {
+      steps: {
+        include: { processType: { select: { processCode: true } } },
+      },
+      project: { select: { status: true } },
+    },
+  });
+
+  for (const woId of allWoIds) {
+    const wo = coveredWOs.find((w) => w.workOrderId === woId);
+    if (!wo) {
+      throw new WONotPurchasingCandidateError(woId, "work order not found");
+    }
+    if (wo.status !== "Open") {
+      throw new WONotPurchasingCandidateError(woId, `status is ${wo.status}, expected Open`);
+    }
+    if (wo.project.status !== "Active") {
+      throw new WONotPurchasingCandidateError(woId, "parent project is not Active");
+    }
+    const purchaseStep = wo.steps.find((s) => s.processType.processCode === PURCHASE_CODE);
+    if (!purchaseStep) {
+      throw new WONotPurchasingCandidateError(woId, "no Purchase step found");
+    }
+    if (!INCOMPLETE_STEP_STATES.has(purchaseStep.state)) {
+      throw new WONotPurchasingCandidateError(
+        woId,
+        `Purchase step is ${purchaseStep.state}, not Incomplete`
+      );
+    }
+  }
+
+  // Look up the Purchase sub-status "Ordered" for PURCHASE process.
+  const purchaseProcess = await prisma.processType.findUniqueOrThrow({
+    where: { processCode: PURCHASE_CODE },
+  });
+  const orderedSubStatus = await prisma.processTypeSubStatus.findUnique({
+    where: {
+      processTypeId_subStatusName: {
+        processTypeId: purchaseProcess.processTypeId,
+        subStatusName: "Ordered",
+      },
+    },
+  });
+
+  const [supplyOrderCreatedAction, partCostUpdatedAction, subStatusChangedAction] =
+    await Promise.all([
+      prisma.auditAction.findUniqueOrThrow({ where: { actionName: "SupplyOrderCreated" } }),
+      prisma.auditAction.findUniqueOrThrow({ where: { actionName: "PartCostUpdated" } }),
+      prisma.auditAction.findUniqueOrThrow({ where: { actionName: "SubStatusChanged" } }),
+    ]);
+
+  const result = await prisma.$transaction(
+    async (tx) => {
+      const now = new Date();
+
+      // 1. Create the SupplyOrder.
+      const supplyOrder = await tx.supplyOrder.create({
+        data: {
+          vendorId: input.vendorId,
+          status: "Ordered",
+          orderDate: now,
+          expectedEta: input.expectedEta ?? null,
+          trackingRef: input.trackingRef ?? null,
+          notes: input.notes ?? null,
+        },
+      });
+
+      const coveredWoIds: number[] = [];
+      const partCostUpdates = new Map<number, Prisma.Decimal>(); // partId → unitCost
+
+      // 2. Process each line.
+      for (const line of input.lines) {
+        const soLine = await tx.supplyOrderLine.create({
+          data: {
+            supplyOrderId: supplyOrder.supplyOrderId,
+            partId: line.partId ?? null,
+            materialSpecId: line.materialSpecId ?? null,
+            orderedQty: line.orderedQty,
+            unitCost: line.unitCost ?? null,
+            eta: input.expectedEta ?? null,
+          },
+        });
+
+        // Allocate each covered WO — divide orderedQty proportionally by WO demand.
+        const lineWOs = coveredWOs.filter((w) => line.workOrderIds.includes(w.workOrderId));
+        const totalLineDemand = lineWOs.reduce(
+          (sum, w) => sum.add(w.quantity),
+          new Prisma.Decimal(0)
+        );
+
+        for (const wo of lineWOs) {
+          // Allocate proportionally: woQty / totalLineDemand * orderedQty.
+          // Round to 4 decimal places to avoid drift.
+          const allocatedQty = totalLineDemand.gt(0)
+            ? wo.quantity.div(totalLineDemand).mul(line.orderedQty).toDecimalPlaces(4)
+            : line.orderedQty;
+
+          await tx.supplyOrderLineAllocation.create({
+            data: {
+              supplyOrderLineId: soLine.supplyOrderLineId,
+              workOrderId: wo.workOrderId,
+              allocatedQty,
+            },
+          });
+          coveredWoIds.push(wo.workOrderId);
+        }
+
+        // Collect part cost update if provided and updatePartCost is on.
+        if (input.updatePartCost && line.unitCost !== null && line.unitCost !== undefined && line.partId !== null && line.partId !== undefined) {
+          partCostUpdates.set(line.partId, line.unitCost);
+        }
+
+        // Complete the Purchase step on each covered WO via the shared helper.
+        // Also set sub-status to Ordered.
+        for (const wo of lineWOs) {
+          const purchaseStep = wo.steps.find((s) => s.processType.processCode === PURCHASE_CODE)!;
+
+          await completeStepAndAdvance(tx, {
+            workOrderStepId: purchaseStep.workOrderStepId,
+            actingUserId,
+          });
+
+          // Set sub-status to "Ordered" if the sub-status record exists.
+          if (orderedSubStatus) {
+            await tx.workOrderStep.update({
+              where: { workOrderStepId: purchaseStep.workOrderStepId },
+              data: { subStatusId: orderedSubStatus.processTypeSubStatusId },
+            });
+
+            await tx.auditLog.create({
+              data: {
+                entityType: "WorkOrderStep",
+                entityId: purchaseStep.workOrderStepId,
+                auditActionId: subStatusChangedAction.auditActionId,
+                changedByUserId: actingUserId,
+                previousValue: { subStatusId: purchaseStep.subStatusId },
+                newValue: {
+                  subStatusId: orderedSubStatus.processTypeSubStatusId,
+                  subStatusName: "Ordered",
+                },
+              },
+            });
+          }
+        }
+      }
+
+      // 3. Write Part cost updates to Part records (never WO or step).
+      let partCostsUpdated = 0;
+      for (const [partId, unitCost] of partCostUpdates) {
+        const partBefore = await tx.part.findUnique({
+          where: { partId },
+          select: { partCost: true },
+        });
+
+        await tx.part.update({
+          where: { partId },
+          data: { partCost: unitCost, partCostUpdatedAt: now },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            entityType: "Part",
+            entityId: partId,
+            auditActionId: partCostUpdatedAction.auditActionId,
+            changedByUserId: actingUserId,
+            previousValue: { partCost: partBefore?.partCost?.toString() ?? null },
+            newValue: { partCost: unitCost.toString(), partCostUpdatedAt: now.toISOString() },
+          },
+        });
+        partCostsUpdated++;
+      }
+
+      // 4. Audit: SupplyOrderCreated.
+      await tx.auditLog.create({
+        data: {
+          entityType: "SupplyOrder",
+          entityId: supplyOrder.supplyOrderId,
+          auditActionId: supplyOrderCreatedAction.auditActionId,
+          changedByUserId: actingUserId,
+          newValue: {
+            vendorId: input.vendorId,
+            coveredWoIds,
+            lineCount: input.lines.length,
+          },
+        },
+      });
+
+      return {
+        supplyOrderId: supplyOrder.supplyOrderId,
+        lineCount: input.lines.length,
+        coveredWoIds: [...new Set(coveredWoIds)],
+        partCostsUpdated,
+      };
+    },
+    { timeout: 60_000 }
+  );
+
+  return result;
+}
+
+// ─── updateSubStatus ──────────────────────────────────────────────────────────
+
+export async function updateSubStatus(
+  workOrderId: number,
+  subStatusId: number | null,
+  actingUserId: number
+): Promise<void> {
+  const wo = await prisma.workOrder.findUnique({
+    where: { workOrderId },
+    include: {
+      steps: {
+        include: { processType: { select: { processCode: true } } },
+      },
+      project: { select: { status: true } },
+    },
+  });
+
+  if (!wo || wo.status !== "Open" || wo.project.status !== "Active") {
+    throw new WONotPurchasingCandidateError(
+      workOrderId,
+      wo ? `status=${wo.status}, project=${wo.project.status}` : "not found"
+    );
+  }
+
+  const purchaseStep = wo.steps.find((s) => s.processType.processCode === PURCHASE_CODE);
+  if (!purchaseStep || !INCOMPLETE_STEP_STATES.has(purchaseStep.state)) {
+    throw new WONotPurchasingCandidateError(
+      workOrderId,
+      purchaseStep ? `Purchase step is ${purchaseStep.state}` : "no Purchase step"
+    );
+  }
+
+  // Validate the subStatusId belongs to the PURCHASE process.
+  if (subStatusId !== null) {
+    const purchaseProcess = await prisma.processType.findUniqueOrThrow({
+      where: { processCode: PURCHASE_CODE },
+    });
+    const subStatus = await prisma.processTypeSubStatus.findUnique({
+      where: { processTypeSubStatusId: subStatusId },
+    });
+    if (!subStatus || subStatus.processTypeId !== purchaseProcess.processTypeId) {
+      throw new InvalidSubStatusError(subStatusId, "does not belong to PURCHASE process");
+    }
+  }
+
+  const subStatusChangedAction = await prisma.auditAction.findUniqueOrThrow({
+    where: { actionName: "SubStatusChanged" },
+  });
+
+  await prisma.$transaction(async (tx) => {
+    await tx.workOrderStep.update({
+      where: { workOrderStepId: purchaseStep.workOrderStepId },
+      data: { subStatusId },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        entityType: "WorkOrderStep",
+        entityId: purchaseStep.workOrderStepId,
+        auditActionId: subStatusChangedAction.auditActionId,
+        changedByUserId: actingUserId,
+        previousValue: { subStatusId: purchaseStep.subStatusId },
+        newValue: { subStatusId },
+      },
+    });
+  });
 }

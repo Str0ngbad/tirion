@@ -34,3 +34,25 @@ export class WONotPurchasingCandidateError extends DomainError {
     this.details = { workOrderId, reason };
   }
 }
+
+export class InvalidSubStatusError extends DomainError {
+  readonly statusCode = 400;
+  readonly errorCode = "INVALID_SUB_STATUS";
+  readonly details: Record<string, unknown>;
+
+  constructor(subStatusId: number, reason: string) {
+    super(`Sub-status ${subStatusId} is not valid for this operation: ${reason}`);
+    this.details = { subStatusId, reason };
+  }
+}
+
+export class SupplyOrderCreationError extends DomainError {
+  readonly statusCode = 409;
+  readonly errorCode = "SUPPLY_ORDER_CREATION_ERROR";
+  readonly details: Record<string, unknown>;
+
+  constructor(reason: string, details?: Record<string, unknown>) {
+    super(`Supply Order creation failed: ${reason}`);
+    this.details = details ?? { reason };
+  }
+}

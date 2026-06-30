@@ -152,8 +152,11 @@ async function seedAuditActions() {
     { actionName: "StockAllocation", category: "Stock", description: "From-stock attribution on a Project View edit (combined WO state + stock decrement)" },
     { actionName: "InventoryAdjusted", category: "Stock", description: "Direct inventory adjustment (Distribution Lens, Parts Master)" },
 
-    // SupplyOrder (5) + Purchasing (1)
+    // SupplyOrder (5) + Purchasing (1) + new Purchasing actions (4)
     { actionName: "PurchaseOnHand", category: "WO", description: "Material marked On Hand from Purchasing — completes Purchase step and adjacent Receive step without a Supply Order; no cost or stock change" },
+    { actionName: "SupplyOrderCreated", category: "SupplyOrder", description: "Supply Order created by buyer — links WOs via SupplyOrderLineAllocations; completes Purchase steps" },
+    { actionName: "SubStatusChanged", category: "WO", description: "Purchase or Receive step sub-status updated by operator (distinct from StepStateChanged — sub-status never drives state)" },
+    { actionName: "PartCostUpdated", category: "Part", description: "Part.partCost updated from a Supply Order unit cost (cost opt-in on SO creation)" },
     { actionName: "SupplyOrderLineFulfilled", category: "SupplyOrder", description: "Supply Order Line marked Fulfilled — satisfies all unsatisfied WOs allocated to it" },
     { actionName: "SupplyOrderLinePartialReceipt", category: "SupplyOrder", description: "Partial qty received recorded on a Supply Order Line (does not satisfy WOs)" },
     { actionName: "SupplyOrderLineExceptionSet", category: "SupplyOrder", description: "Exception flagged on a Supply Order Line by receiver" },
@@ -349,7 +352,7 @@ async function verify() {
   console.log("\nVerification:");
   console.log(`  ProcessTypes:           ${processTypeCount} (expected = 9)`);
   console.log(`  ProcessTypeSubStatuses: ${subStatusCount} (expected = 16)`);
-  console.log(`  AuditActions:           ${auditActionCount} (expected = 94)`);
+  console.log(`  AuditActions:           ${auditActionCount} (expected = 97)`);
   console.log(`  ProcurementCategories:  ${procurementCategoryCount} (expected = 4)`);
   console.log(`  Views:                  ${viewCount} (expected = 5)`);
   console.log(`  Admin user present:     ${userCount === 1 ? "yes" : "NO — check seed"}`);
