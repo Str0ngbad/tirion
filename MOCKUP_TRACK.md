@@ -18,6 +18,111 @@ Entries are ordered most recent first.
 
 ---
 
+## Session: Purchasing Lens — Phase 2 Mockup + Handoff (2026-06-30)
+
+### Commits in this session
+
+1. `feat(mockup): purchasing panel restructure — parts panel base, purchasing block, grid toggle`
+2. `fix(mockup): supply order panel — spinner removal, details column, length field`
+3. `fix(mockup): supply order table — per-item header row, drop part column, fix input font`
+4. `feat(mockup): state interactions, SO data model fixes, On Hand, inline editing, UI cleanup`
+5. `fix(mockup): narrow status block 130→90px, reclaim space for part name`
+6. `fix: scroll cutoff + vendor override regroup in purchasing panel`
+7. `fix: h-screen → h-full on purchasing page root — eliminates toolbar scrollTop drift`
+8. `docs: Purchasing Lens handoff document, MOCKUP_TRACK closing entry`
+
+### Scope
+
+Completed `app/mockups/purchasing/page.tsx` with Phase 2 dual-view layout,
+persistent side panel, Supply Order creation panel, inline editing, and layout
+fixes. Created `mockup_track/purchasing_handoff.md`.
+
+**What's built:**
+
+- **Dual view modes:** Card view (default) + Grid view, toggled via
+  LayoutList / Table icon buttons in the toolbar.
+- **Card layout:** 7 fixed-column blocks per card — Part Name + Number |
+  Material + Stock Size | Vendor + Vendor Part # | Proc Type + Cost |
+  Project badge + Qty→Planned + Due Date + Priority | State icon +
+  Sub-status abbr + Indicators. Grouped by Vendor (primary) → Material
+  (secondary) in default sort; flat in column-sort mode.
+- **65/35 split layout:** card view: content pane 65% (left), right panel
+  35% (persistent). Grid view: content pane 100%, right panel slides over
+  (35%, `translateX` transition) via pull-tab toggle at right edge.
+- **Inline state editing on cards:** `InlineStatePopover` — click state icon
+  to choose Incomplete / Blocked / On Hand. `InlineSubStatusPopover` — click
+  sub-status abbr chip to choose from 5 options (Order Placed excluded from
+  inline, panel-only).
+- **On Hand state:** new purchase-state action (not in spec) that simultaneously
+  marks Purchasing + Receiving complete without requiring a Supply Order.
+  Toast: "Material marked On Hand — Purchasing and Receiving complete."
+- **Supply Order panel:** right-pane panel (replaces detail panel when active).
+  Header fields (Vendor*, ETA, Order Ref, Tracking Num), multi-vendor warning
+  banner, line items table with per-item header rows + editable Qty + Unit Cost,
+  Length column (conditional on Stock Cut / Pre-Cut rows), cost update opt-out
+  checkbox, total cost footer, Confirm / Cancel buttons.
+- **Side detail panel:** 10+ collapsible sections — Purchasing block (State,
+  Sub-Status, SO link, ETA, SO Exception callout, Purchasing Notes), Blocker
+  (conditional), Definition Changes (conditional), Details, Vendor (with
+  Override / Remove UI + contact info + Purchase History inner collapsible),
+  Routing (active-step outline, Skipped strikethrough), Inventory (stub),
+  Other Active WOs (stub), Parents/Where-used (conditional), Batch Context
+  (conditional), WO Notes, Audit Log (stub). Jump links in header navigate to
+  anchored sections.
+- **Layout fix:** `h-screen` → `h-full` on page root div eliminates 49px
+  `main.scrollTop` drift caused by `scrollIntoView` on `overflow-hidden`
+  ancestors. `pb-8` on panel scroll body prevents last section clipping.
+- **Vendor override UI (Vendor section):** Default vendor row + Override button
+  expands inline input; when override set, shows amber vendor name + Remove
+  button. Relocated from Purchasing block to Vendor Details per the actual
+  data grouping.
+
+**Mock data extensions (Phase 2):**
+
+- `PrProductionRow` extended with `blankLength`, `plannedQty`, `materialCost`,
+  `costLastUpdatedAt`, `routingSteps`, `vendorDetails`, `purchaseHistory`,
+  `processNotes`, `woNotes`, `parentAssembly`, `batchMembers`,
+  `definitionChangeFlag`, `blocker`, `supplyOrderException`.
+- Ryerson, National Aluminum, Midwest Metals vendor contact details seeded.
+- WO-10412.01: Red Flag + Blocker record (backordered material note).
+- WO-10030.03: Yellow Flag + Definition Change Flag + Purchase History (2 SOs).
+- B-038: Supply Order Exception callout.
+- Cost staleness: B-042 (2024-03-15) and WO-10412.01 (2023-11-01) stale
+  (>18 months). Last Cost renders in amber.
+
+### Verification (Playwright, 2026-06-30)
+
+1. Card view loads; 10 cards in 3 vendor groups; group headers collapsible ✓
+2. Click card → detail panel opens at 35%; active card gets blue left-border ✓
+3. InlineStatePopover: 3 options; "On Hand" → state icon checkmark + toast ✓
+4. InlineSubStatusPopover: 5 options; abbreviation chip updates on select ✓
+5. Grid view: table renders; column picker visible; pull tab at right edge ✓
+6. Grid pull tab → panel slides in (200ms); pull tab relocates to 35% left ✓
+7. SO panel: "Create Supply Order (2)" → panel appears; multi-vendor warning fires ✓
+8. SO confirm: rows marked Complete; SO ref written; counter increments ✓
+9. Vendor Override: Override button → inline input expands; Set → amber row ✓
+10. Blocker section (WO-10412.01): red callout + 3 stub resolution buttons ✓
+11. Panel scroll: Audit Log reachable; no clipping (`pb-8` confirmed) ✓
+12. `main.scrollTop === 0` before and after panel scroll (`h-full` fix) ✓
+
+### Spec gaps
+
+See `mockup_track/purchasing_handoff.md` Section 2 for the complete gap
+analysis (12 items). Key gaps for implementation review:
+
+| Gap | Description |
+|-----|-------------|
+| Card view | Not in spec; entirely new view mode |
+| On Hand state | Not in spec; sets Purchasing + Receiving complete simultaneously |
+| SO as right-pane panel | Spec implies modal; mockup uses in-pane panel |
+| Vendor override placement | Mockup: Vendor section. Spec: Process-Specific Section |
+| `blankLength` field | Not in spec; appears in grid, card, SO table, and details |
+| Sub-status abbreviations | Not in spec; card view only |
+| Cost update opt-out | Not in spec; new checkbox on SO confirm |
+| `plannedQty` on row | Mockup shows it; spec lists only Demand Qty |
+
+---
+
 ## Session: Purchasing Lens — Phase 1 Mockup (2026-06-22)
 
 ### Commits in this session
