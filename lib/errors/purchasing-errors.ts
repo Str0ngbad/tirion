@@ -46,6 +46,17 @@ export class InvalidSubStatusError extends DomainError {
   }
 }
 
+export class VendorNotFoundError extends DomainError {
+  readonly statusCode = 400;
+  readonly errorCode = "VENDOR_NOT_FOUND";
+  readonly details: Record<string, unknown>;
+
+  constructor(vendorId: number, reason: string) {
+    super(`Vendor ${vendorId} cannot be used as override: ${reason}`);
+    this.details = { vendorId, reason };
+  }
+}
+
 export class SupplyOrderCreationError extends DomainError {
   readonly statusCode = 409;
   readonly errorCode = "SUPPLY_ORDER_CREATION_ERROR";

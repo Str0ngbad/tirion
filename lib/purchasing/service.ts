@@ -6,6 +6,7 @@ import {
   WONotPurchasingCandidateError,
   InvalidSubStatusError,
   SupplyOrderCreationError,
+  VendorNotFoundError,
 } from "@/lib/errors/purchasing-errors";
 import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
 import type { PurchasingRow } from "./types";
@@ -134,6 +135,83 @@ export async function markOnHand(
   return result;
 }
 
+// ─── setVendorOverride ────────────────────────────────────────────────────────
+
+export type SetVendorOverrideResult = {
+  workOrderId: number;
+  vendorOverrideId: number | null;
+};
+
+export async function setVendorOverride(
+  workOrderId: number,
+  vendorId: number | null,
+  actingUserId: number
+): Promise<SetVendorOverrideResult> {
+  // Validate WO exists and has a Purchase step.
+  const wo = await prisma.workOrder.findUnique({
+    where: { workOrderId },
+    include: {
+      steps: {
+        include: { processType: { select: { processCode: true } } },
+      },
+    },
+  });
+  if (!wo) {
+    throw new WONotPurchasingCandidateError(workOrderId, "work order not found");
+  }
+  const purchaseStep = wo.steps.find((s) => s.processType.processCode === PURCHASE_CODE);
+  if (!purchaseStep) {
+    throw new WONotPurchasingCandidateError(workOrderId, "no Purchase step");
+  }
+  if (TERMINAL_STEP_STATES.has(purchaseStep.state)) {
+    throw new WONotPurchasingCandidateError(
+      workOrderId,
+      `Purchase step is already ${purchaseStep.state}`
+    );
+  }
+
+  // If setting (not clearing), validate vendor exists and is active.
+  if (vendorId !== null) {
+    const vendor = await prisma.vendor.findUnique({ where: { vendorId } });
+    if (!vendor) {
+      throw new VendorNotFoundError(vendorId, "vendor does not exist");
+    }
+    if (!vendor.isActive) {
+      throw new VendorNotFoundError(vendorId, "vendor is inactive");
+    }
+  }
+
+  const isClearing = vendorId === null;
+
+  const [setAction, clearAction] = await Promise.all([
+    prisma.auditAction.findUniqueOrThrow({ where: { actionName: "VendorOverrideSet" } }),
+    prisma.auditAction.findUniqueOrThrow({ where: { actionName: "VendorOverrideCleared" } }),
+  ]);
+
+  const result = await prisma.$transaction(async (tx) => {
+    const updated = await tx.workOrder.update({
+      where: { workOrderId },
+      data: { vendorOverrideId: vendorId },
+      select: { workOrderId: true, vendorOverrideId: true },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        entityType: "WorkOrder",
+        entityId: workOrderId,
+        auditActionId: isClearing ? clearAction.auditActionId : setAction.auditActionId,
+        changedByUserId: actingUserId,
+        previousValue: { vendorOverrideId: wo.vendorOverrideId },
+        newValue: { vendorOverrideId: vendorId },
+      },
+    });
+
+    return updated;
+  });
+
+  return { workOrderId: result.workOrderId, vendorOverrideId: result.vendorOverrideId };
+}
+
 // ─── getPurchasingViewData ────────────────────────────────────────────────────
 
 function buildTopLevelRef(projectNumber: string, topLevelIndex: number): string {
@@ -173,6 +251,7 @@ export async function getPurchasingViewData(): Promise<PurchasingRow[]> {
           dueDate: true,
         },
       },
+      vendorOverride: { select: { vendorId: true, vendorName: true } },
       steps: {
         include: {
           processType: { select: { processCode: true, processName: true } },
@@ -269,6 +348,14 @@ export async function getPurchasingViewData(): Promise<PurchasingRow[]> {
     const supplyOrderRefs = buildSupplyOrderRefs(members.flatMap((m) => m.supplyOrderAllocations));
     const eta = buildEta(members.flatMap((m) => m.supplyOrderAllocations));
 
+    // Uniform override: report the override only if every member WO shares the same one.
+    const overrideIds = members.map((m) => m.vendorOverrideId ?? null);
+    const allSame = overrideIds.every((id) => id === overrideIds[0]);
+    const uniformOverrideId = allSame ? overrideIds[0] : null;
+    const uniformOverrideName = uniformOverrideId
+      ? (members[0].vendorOverride?.vendorName ?? null)
+      : null;
+
     rows.push({
       rowId: `B-${batchId}`,
       rowType: "Batch",
@@ -281,9 +368,9 @@ export async function getPurchasingViewData(): Promise<PurchasingRow[]> {
       stockSize: first.part.stockSize ?? null,
       blankLength: first.part.blankLength ?? null,
       procurementCategory: first.part.procurementCategory?.categoryCode ?? null,
-      effectiveVendorId: first.part.defaultVendor?.vendorId ?? null,
-      effectiveVendorName: first.part.defaultVendor?.vendorName ?? null,
-      vendorOverrideId: null, // field not yet in schema
+      effectiveVendorId: uniformOverrideId ?? first.part.defaultVendor?.vendorId ?? null,
+      effectiveVendorName: uniformOverrideName ?? first.part.defaultVendor?.vendorName ?? null,
+      vendorOverrideId: uniformOverrideId,
       defaultVendorId: first.part.defaultVendor?.vendorId ?? null,
       vendorPartNumber: first.part.vendorPartNumber ?? null,
       priority,
@@ -329,9 +416,9 @@ export async function getPurchasingViewData(): Promise<PurchasingRow[]> {
       stockSize: wo.part.stockSize ?? null,
       blankLength: wo.part.blankLength ?? null,
       procurementCategory: wo.part.procurementCategory?.categoryCode ?? null,
-      effectiveVendorId: wo.part.defaultVendor?.vendorId ?? null,
-      effectiveVendorName: wo.part.defaultVendor?.vendorName ?? null,
-      vendorOverrideId: null, // field not yet in schema
+      effectiveVendorId: wo.vendorOverrideId ?? wo.part.defaultVendor?.vendorId ?? null,
+      effectiveVendorName: wo.vendorOverride?.vendorName ?? wo.part.defaultVendor?.vendorName ?? null,
+      vendorOverrideId: wo.vendorOverrideId ?? null,
       defaultVendorId: wo.part.defaultVendor?.vendorId ?? null,
       vendorPartNumber: wo.part.vendorPartNumber ?? null,
       priority: wo.priority,

@@ -130,6 +130,7 @@ model Vendor {
   // Relations
   parts        Part[]
   supplyOrders SupplyOrder[]
+  overriddenWOs WorkOrder[] @relation("WOVendorOverride")
 }
 
 model ProcessType {
@@ -218,6 +219,7 @@ model WorkOrder {
   eta                         DateTime? // per-WO ETA, independently editable; receives propagated updates from Supply Order Line ETA edits
   status                      WOStatus  @default(Unreleased)
   batchId                     Int?      // FK to ProductionBatch; null if unbatched
+  vendorOverrideId            Int?      // buyer-set per-WO vendor override; null = use Part.defaultVendor
   stockFulfillmentReviewedAt  DateTime? // stamped when WO has a Stock Fulfillment decision recorded
   bomPath                     String[]  // leaf-first ancestry chain: "{partNumber} {partName}" per ancestor. Index 0 = immediate parent, last = top-level ref. Empty for top-level WOs.
   notes                       String?
@@ -230,6 +232,7 @@ model WorkOrder {
   childWOs        WorkOrder[]       @relation("WOHierarchy")
   routingTemplate RoutingTemplateDefinition @relation(fields: [routingTemplateDefinitionId], references: [routingTemplateDefinitionId])
   batch           ProductionBatch?  @relation(fields: [batchId], references: [batchId])
+  vendorOverride  Vendor?           @relation("WOVendorOverride", fields: [vendorOverrideId], references: [vendorId])
   steps           WorkOrderStep[]
   supplyOrderAllocations SupplyOrderLineAllocation[]
 }

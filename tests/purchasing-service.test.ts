@@ -8,12 +8,13 @@ import { Prisma } from "@prisma/client";
 
 vi.mock("@/lib/db/client", () => ({
   prisma: {
-    workOrder: { findMany: vi.fn(), findUnique: vi.fn() },
+    workOrder: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
     workOrderStep: { update: vi.fn(), updateMany: vi.fn() },
     supplyOrder: { create: vi.fn() },
     supplyOrderLine: { create: vi.fn() },
     supplyOrderLineAllocation: { create: vi.fn() },
     part: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
+    vendor: { findUnique: vi.fn() },
     project: { findMany: vi.fn() },
     processType: { findUniqueOrThrow: vi.fn() },
     processTypeSubStatus: { findUnique: vi.fn() },
@@ -34,11 +35,13 @@ import {
   getPurchasingViewData,
   createSupplyOrder,
   updateSubStatus,
+  setVendorOverride,
 } from "@/lib/purchasing/service";
 import {
   WONotPurchasingCandidateError,
   InvalidSubStatusError,
   SupplyOrderCreationError,
+  VendorNotFoundError,
 } from "@/lib/errors/purchasing-errors";
 
 const mockPrisma = prisma as any;
@@ -50,6 +53,7 @@ beforeEach(() => {
   mockCompleteStepAndAdvance.mockReset();
   mockPrisma.workOrder.findMany.mockReset();
   mockPrisma.workOrder.findUnique.mockReset();
+  mockPrisma.vendor.findUnique.mockReset();
   mockCompleteStepAndAdvance.mockResolvedValue({ woCompleted: false });
 });
 
@@ -520,5 +524,141 @@ describe("updateSubStatus", () => {
     await expect(updateSubStatus(1, 3, 99)).rejects.toBeInstanceOf(
       WONotPurchasingCandidateError
     );
+  });
+});
+
+// ─── setVendorOverride ────────────────────────────────────────────────────────
+
+function makeWOForOverride(overrides: Record<string, unknown> = {}) {
+  return {
+    workOrderId: 1,
+    vendorOverrideId: null,
+    steps: [
+      {
+        workOrderStepId: 10,
+        state: "Ready",
+        processType: { processCode: "PURCHASE" },
+      },
+    ],
+    ...overrides,
+  };
+}
+
+describe("setVendorOverride", () => {
+  it("sets vendorOverrideId and writes VendorOverrideSet audit log", async () => {
+    mockPrisma.workOrder.findUnique.mockResolvedValue(makeWOForOverride());
+    mockPrisma.vendor.findUnique.mockResolvedValue({ vendorId: 20, vendorName: "NewVendor", isActive: true });
+    mockPrisma.auditAction.findUniqueOrThrow
+      .mockResolvedValueOnce({ auditActionId: 201 }) // VendorOverrideSet
+      .mockResolvedValueOnce({ auditActionId: 202 }); // VendorOverrideCleared
+
+    const txUpdate = vi.fn().mockResolvedValue({ workOrderId: 1, vendorOverrideId: 20 });
+    const txAuditCreate = vi.fn().mockResolvedValue({});
+    mockPrisma.$transaction.mockImplementation((fn: (tx: unknown) => Promise<unknown>) =>
+      fn({ workOrder: { update: txUpdate }, auditLog: { create: txAuditCreate } })
+    );
+
+    const result = await setVendorOverride(1, 20, 99);
+
+    expect(result).toEqual({ workOrderId: 1, vendorOverrideId: 20 });
+    expect(txUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { vendorOverrideId: 20 } })
+    );
+    expect(txAuditCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ auditActionId: 201, newValue: { vendorOverrideId: 20 } }),
+      })
+    );
+  });
+
+  it("clears vendorOverrideId and writes VendorOverrideCleared audit log", async () => {
+    mockPrisma.workOrder.findUnique.mockResolvedValue(makeWOForOverride({ vendorOverrideId: 20 }));
+    mockPrisma.auditAction.findUniqueOrThrow
+      .mockResolvedValueOnce({ auditActionId: 201 })
+      .mockResolvedValueOnce({ auditActionId: 202 });
+
+    const txUpdate = vi.fn().mockResolvedValue({ workOrderId: 1, vendorOverrideId: null });
+    const txAuditCreate = vi.fn().mockResolvedValue({});
+    mockPrisma.$transaction.mockImplementation((fn: (tx: unknown) => Promise<unknown>) =>
+      fn({ workOrder: { update: txUpdate }, auditLog: { create: txAuditCreate } })
+    );
+
+    const result = await setVendorOverride(1, null, 99);
+
+    expect(result).toEqual({ workOrderId: 1, vendorOverrideId: null });
+    expect(txAuditCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ auditActionId: 202, newValue: { vendorOverrideId: null } }),
+      })
+    );
+  });
+
+  it("rejects when vendor does not exist", async () => {
+    mockPrisma.workOrder.findUnique.mockResolvedValue(makeWOForOverride());
+    mockPrisma.vendor.findUnique.mockResolvedValue(null);
+
+    await expect(setVendorOverride(1, 99, 99)).rejects.toBeInstanceOf(VendorNotFoundError);
+  });
+
+  it("rejects when vendor is inactive", async () => {
+    mockPrisma.workOrder.findUnique.mockResolvedValue(makeWOForOverride());
+    mockPrisma.vendor.findUnique.mockResolvedValue({ vendorId: 99, isActive: false });
+
+    await expect(setVendorOverride(1, 99, 99)).rejects.toBeInstanceOf(VendorNotFoundError);
+  });
+
+  it("rejects when WO has no Purchase step", async () => {
+    mockPrisma.workOrder.findUnique.mockResolvedValue(makeWOForOverride({ steps: [] }));
+
+    await expect(setVendorOverride(1, 20, 99)).rejects.toBeInstanceOf(
+      WONotPurchasingCandidateError
+    );
+  });
+
+  it("rejects when Purchase step is Complete", async () => {
+    mockPrisma.workOrder.findUnique.mockResolvedValue(
+      makeWOForOverride({
+        steps: [{ workOrderStepId: 10, state: "Complete", processType: { processCode: "PURCHASE" } }],
+      })
+    );
+
+    await expect(setVendorOverride(1, 20, 99)).rejects.toBeInstanceOf(
+      WONotPurchasingCandidateError
+    );
+  });
+});
+
+// ─── getPurchasingViewData — effectiveVendor with override ────────────────────
+
+describe("getPurchasingViewData effectiveVendor", () => {
+  function makeWOWithOverride(overrides: Record<string, unknown> = {}) {
+    return {
+      ...makeWO(),
+      vendorOverrideId: null,
+      vendorOverride: null,
+      ...overrides,
+    };
+  }
+
+  it("uses Part default vendor when no override is set", async () => {
+    const wo = makeWOWithOverride();
+    mockPrisma.workOrder.findMany.mockResolvedValue([wo]);
+
+    const rows = await getPurchasingViewData();
+    expect(rows[0].effectiveVendorId).toBe(7); // Part.defaultVendor.vendorId
+    expect(rows[0].vendorOverrideId).toBeNull();
+  });
+
+  it("uses WO vendorOverride when set", async () => {
+    const wo = makeWOWithOverride({
+      vendorOverrideId: 55,
+      vendorOverride: { vendorId: 55, vendorName: "OverrideVendor" },
+    });
+    mockPrisma.workOrder.findMany.mockResolvedValue([wo]);
+
+    const rows = await getPurchasingViewData();
+    expect(rows[0].effectiveVendorId).toBe(55);
+    expect(rows[0].effectiveVendorName).toBe("OverrideVendor");
+    expect(rows[0].vendorOverrideId).toBe(55);
   });
 });
