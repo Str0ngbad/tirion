@@ -96,3 +96,8 @@ export {
   BatchEligibilityError,
   OpenRowHeadroomError,
 } from "@/lib/errors/batching-errors";
+export {
+  PurchaseStepNotFoundError,
+  PurchaseStepNotActiveError,
+  WONotPurchasingCandidateError,
+} from "@/lib/errors/purchasing-errors";
