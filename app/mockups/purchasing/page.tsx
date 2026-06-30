@@ -1249,7 +1249,7 @@ function PurchasingDetailPanel({ row, onClose, onStateChange, onSubStatusChange,
       </div>
 
       {/* ── Scrollable body ─────────────────────────── */}
-      <div ref={scrollRef} className="flex-1 overflow-y-auto">
+      <div ref={scrollRef} className="flex-1 overflow-y-auto pb-8">
 
         {/* ══ Purchasing block ══════════════════════════════════════════════════ */}
         <div id={PANEL_SECTION.purchasing} className="border-b border-border/40">
@@ -1312,38 +1312,6 @@ function PurchasingDetailPanel({ row, onClose, onStateChange, onSubStatusChange,
                   <SelectItem value="Delayed" className="text-xs">Delayed</SelectItem>
                 </SelectContent>
               </Select>
-            </div>
-
-            {/* Vendor Override */}
-            <div>
-              <label className="text-[10px] uppercase tracking-wide text-muted-foreground block mb-1">Vendor Override</label>
-              {hasOverride ? (
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-medium">{row.vendorOverride}</span>
-                  <span className="text-[10px] bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300 rounded px-1.5 py-0.5 leading-none">Override</span>
-                  <button type="button" className="ml-auto text-[10px] text-muted-foreground hover:text-destructive transition-colors"
-                    onClick={() => toast("Remove vendor override — stub")}>
-                    Remove
-                  </button>
-                </div>
-              ) : vendorOverrideExpanded ? (
-                <div className="flex items-center gap-1.5">
-                  <Input placeholder="Vendor name…" className="h-7 text-xs flex-1" />
-                  <Button size="sm" className="h-7 text-xs px-2 shrink-0"
-                    onClick={() => { setVendorOverrideExpanded(false); toast("Vendor override saved — stub"); }}>
-                    Set
-                  </Button>
-                  <button type="button" className="text-muted-foreground hover:text-foreground transition-colors"
-                    onClick={() => setVendorOverrideExpanded(false)}>
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              ) : (
-                <button type="button" className="text-xs text-blue-500 hover:text-blue-400 underline underline-offset-2"
-                  onClick={() => setVendorOverrideExpanded(true)}>
-                  Override default vendor →
-                </button>
-              )}
             </div>
 
             {/* Associated Supply Orders */}
@@ -1462,28 +1430,62 @@ function PurchasingDetailPanel({ row, onClose, onStateChange, onSubStatusChange,
         <CollapsibleSection title="Vendor" id={PANEL_SECTION.vendor}>
           <div className="flex flex-col gap-3">
             {/* Primary vendor + override */}
-            <div className="grid grid-cols-[80px_1fr] gap-x-3 gap-y-1 text-xs">
-              <span className="text-muted-foreground">Default</span>
-              <span>{row.vendorName ?? "—"}</span>
+            <div className="flex flex-col gap-1 text-xs">
+              {/* Default vendor row with Override button */}
+              <div className="flex items-center gap-3">
+                <span className="text-muted-foreground w-[80px] shrink-0">Vendor</span>
+                <div className="flex-1 min-w-0 flex items-center justify-between gap-2">
+                  <span className="truncate">{row.vendorName ?? "—"}</span>
+                  {!hasOverride && !vendorOverrideExpanded && (
+                    <button type="button"
+                      className="shrink-0 text-[10px] text-blue-500 hover:text-blue-400 transition-colors"
+                      onClick={() => setVendorOverrideExpanded(true)}>
+                      Override ▾
+                    </button>
+                  )}
+                </div>
+              </div>
+              {/* Override: inline input when expanding */}
+              {!hasOverride && vendorOverrideExpanded && (
+                <div className="flex items-center gap-1.5 pl-[92px]">
+                  <Input placeholder="Vendor name…" className="h-7 text-xs flex-1" />
+                  <Button size="sm" className="h-7 text-xs px-2 shrink-0"
+                    onClick={() => { setVendorOverrideExpanded(false); toast("Vendor override saved — stub"); }}>
+                    Set
+                  </Button>
+                  <button type="button" className="text-muted-foreground hover:text-foreground transition-colors"
+                    onClick={() => setVendorOverrideExpanded(false)}>
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+              {/* Override: display row when set */}
               {hasOverride && (
-                <>
-                  <span className="text-muted-foreground">Override</span>
-                  <span className="font-medium text-amber-600 dark:text-amber-400">{row.vendorOverride}</span>
-                </>
+                <div className="flex items-center gap-2 pl-[92px]">
+                  <span className="text-muted-foreground/60 shrink-0">↳</span>
+                  <span className="font-medium text-amber-600 dark:text-amber-400 flex-1 truncate">{row.vendorOverride}</span>
+                  <button type="button"
+                    className="shrink-0 text-[10px] text-muted-foreground hover:text-destructive transition-colors"
+                    onClick={() => toast("Remove vendor override — stub")}>
+                    Remove
+                  </button>
+                </div>
               )}
+              {/* Vendor Part # */}
               {row.vendorPartId && (
-                <>
-                  <span className="text-muted-foreground">Vendor Part #</span>
+                <div className="flex items-center gap-3">
+                  <span className="text-muted-foreground w-[80px] shrink-0">Vendor Part #</span>
                   <span className="font-mono">{row.vendorPartId}</span>
-                </>
+                </div>
               )}
+              {/* Last Cost */}
               {row.materialCost !== null && (
-                <>
-                  <span className="text-muted-foreground">Last Cost</span>
+                <div className="flex items-center gap-3">
+                  <span className="text-muted-foreground w-[80px] shrink-0">Last Cost</span>
                   <span className={`tabular-nums ${isCostStale(row.costLastUpdatedAt) ? "text-amber-500" : ""}`}>
                     {formatCost(row.materialCost)}
                   </span>
-                </>
+                </div>
               )}
             </div>
 
