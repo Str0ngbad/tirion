@@ -1894,3 +1894,37 @@ This is a correct implementation of the spec's intent — not a deviation from i
 - `lib/projects/top-level-items.ts` — `addTopLevelItem` uses counter instead of `MAX()`
 
 ---
+
+## 2026-06-30 — WorkOrder.vendorOverrideId field missing from schema; setVendorOverride skipped
+
+- **Phase:** Phase 6 — Purchasing Lens
+- **Commit:** 4e212d7
+- **Spec reference:** spec/purchasing_lens_spec.md (vendor override column, row indicator)
+- **Discovery:** The purchasing_lens_spec describes a vendor override per WO — the buyer
+  can override the default vendor on a specific work order. This implies a
+  `WorkOrder.vendorOverrideId` FK field in the schema. The field does NOT exist in
+  `prisma/schema.prisma`. As a result, `setVendorOverride()` was not implemented and
+  the vendor PATCH route was not created.
+- **Impact:** Vendor override is display-only (effectiveVendorId always falls back to
+  Part.defaultVendor). The spec feature is a no-op at the data level until the schema
+  is updated.
+- **Resolution needed:** Add `vendorOverrideId Int? @relation(...)` FK to `WorkOrder`,
+  create a migration, then implement `setVendorOverride()` and the PATCH route.
+
+---
+
+## 2026-06-30 — No Buyer role in UserRole enum; Purchasing routes use Manager/Admin/Lead
+
+- **Phase:** Phase 6 — Purchasing Lens
+- **Commit:** 4e212d7
+- **Spec reference:** spec/purchasing_lens_spec.md (role-based access implied by Buyer persona)
+- **Discovery:** The purchasing lens spec is written from a Buyer's perspective, implying
+  a Buyer role. The `UserRole` enum in `prisma/schema.prisma` contains only
+  `Operator | Lead | Manager | Admin`. No Buyer role exists. Purchasing routes
+  accept any authenticated user (Rev 1 model); no role guard was added.
+- **Impact:** All users can currently access purchasing actions. When role-based access
+  is added in Rev 2, a Buyer role (or equivalent permission) will need to be introduced.
+- **Resolution needed:** Add `Buyer` to `UserRole` enum (or use a permission-based model
+  instead) if fine-grained purchasing access control is desired before Rev 2.
+
+---
