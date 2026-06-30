@@ -1433,15 +1433,15 @@ function PurchasingDetailPanel({ row, onClose, onStateChange, onSubStatusChange,
             <div className="flex flex-col gap-1 text-xs">
               {/* Default vendor row with Override button */}
               <div className="flex items-center gap-3">
-                <span className="text-muted-foreground w-[80px] shrink-0">Vendor</span>
+                <span className="text-muted-foreground w-[80px] shrink-0">Default</span>
                 <div className="flex-1 min-w-0 flex items-center justify-between gap-2">
                   <span className="truncate">{row.vendorName ?? "—"}</span>
                   {!hasOverride && !vendorOverrideExpanded && (
-                    <button type="button"
-                      className="shrink-0 text-[10px] text-blue-500 hover:text-blue-400 transition-colors"
+                    <Button size="sm"
+                      className="h-6 text-[10px] px-2 shrink-0 bg-teal-600 hover:bg-teal-500 text-white"
                       onClick={() => setVendorOverrideExpanded(true)}>
-                      Override ▾
-                    </button>
+                      Override
+                    </Button>
                   )}
                 </div>
               </div>
@@ -1461,14 +1461,14 @@ function PurchasingDetailPanel({ row, onClose, onStateChange, onSubStatusChange,
               )}
               {/* Override: display row when set */}
               {hasOverride && (
-                <div className="flex items-center gap-2 pl-[92px]">
-                  <span className="text-muted-foreground/60 shrink-0">↳</span>
+                <div className="flex items-center gap-2">
+                  <span className="text-muted-foreground w-[80px] shrink-0">Override</span>
                   <span className="font-medium text-amber-600 dark:text-amber-400 flex-1 truncate">{row.vendorOverride}</span>
-                  <button type="button"
-                    className="shrink-0 text-[10px] text-muted-foreground hover:text-destructive transition-colors"
+                  <Button size="sm"
+                    className="h-6 text-[10px] px-2 shrink-0 bg-teal-600 hover:bg-teal-500 text-white"
                     onClick={() => toast("Remove vendor override — stub")}>
                     Remove
-                  </button>
+                  </Button>
                 </div>
               )}
               {/* Vendor Part # */}
@@ -2315,7 +2315,7 @@ export default function PurchasingPage() {
   };
 
   return (
-    <div className="flex flex-col h-screen bg-background">
+    <div className="flex flex-col h-full bg-background">
 
       {/* ── Toolbar ── */}
       <div className="flex items-center gap-3 px-4 py-2.5 border-b border-border bg-card shrink-0 min-h-[48px]">
