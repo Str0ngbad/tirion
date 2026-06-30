@@ -668,6 +668,21 @@ npm run test:watch
 npm run test:coverage
 ```
 
+### Playwright screenshots
+
+When using the Playwright MCP tools to verify mockups, save all screenshots to
+`.playwright-screenshots/` at the repo root — never to the repo root directly.
+The directory is gitignored and will not appear in `git status`.
+
+Use explicit paths in `browser_take_screenshot` calls:
+
+```
+.playwright-screenshots/after-feature-name.png
+```
+
+The directory already exists. Do not save screenshots to the project root,
+`/tmp`, or any other location.
+
 ---
 
 ## Spec Reference Map
