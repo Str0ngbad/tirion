@@ -1438,7 +1438,7 @@ function PurchasingDetailPanel({ row, onClose, onStateChange, onSubStatusChange,
                   <span className="truncate">{row.vendorName ?? "—"}</span>
                   {!hasOverride && !vendorOverrideExpanded && (
                     <Button size="sm"
-                      className="h-6 text-[10px] px-2 shrink-0 bg-teal-600 hover:bg-teal-500 text-white"
+                      className="h-6 text-[10px] px-2 shrink-0"
                       onClick={() => setVendorOverrideExpanded(true)}>
                       Override
                     </Button>
@@ -1465,7 +1465,7 @@ function PurchasingDetailPanel({ row, onClose, onStateChange, onSubStatusChange,
                   <span className="text-muted-foreground w-[80px] shrink-0">Override</span>
                   <span className="font-medium text-amber-600 dark:text-amber-400 flex-1 truncate">{row.vendorOverride}</span>
                   <Button size="sm"
-                    className="h-6 text-[10px] px-2 shrink-0 bg-teal-600 hover:bg-teal-500 text-white"
+                    className="h-6 text-[10px] px-2 shrink-0"
                     onClick={() => toast("Remove vendor override — stub")}>
                     Remove
                   </Button>
