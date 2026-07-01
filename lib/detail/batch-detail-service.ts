@@ -5,15 +5,9 @@ import {
   buildBlocker,
   buildDefinitionFlags,
   buildIndicators,
-  costStale,
 } from "./builders";
-import type {
-  BatchDetail,
-  DetailRoutingStep,
-  PurchaseProcessData,
-  DetailSupplyOrderRef,
-  DetailException,
-} from "./types";
+import { buildPurchaseProcess } from "./process-builders/purchase";
+import type { BatchDetail, DetailRoutingStep } from "./types";
 import { Prisma } from "@prisma/client";
 
 const PURCHASE_CODE = "PURCHASE";
@@ -103,90 +97,46 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
 
   // Uniform vendor override rule (same as getPurchasingViewData)
   const overrideIds = batch.memberWOs.map((m) => m.vendorOverrideId ?? null);
-  const allSame = overrideIds.every((id) => id === overrideIds[0]);
-  const uniformOverrideId: number | null = allSame ? (overrideIds[0] ?? null) : null;
-  const uniformOverrideVendor = uniformOverrideId
-    ? batch.memberWOs[0]?.vendorOverride ?? null
+  const firstOverrideId = overrideIds[0];
+  const allSame =
+    overrideIds.length > 0 &&
+    firstOverrideId != null &&
+    overrideIds.every((id) => id === firstOverrideId);
+  const uniformOverrideId: number | null = allSame ? firstOverrideId : null;
+  const uniformOverrideVendor = allSame
+    ? (batch.memberWOs.find((m) => m.vendorOverrideId === firstOverrideId)
+        ?.vendorOverride ?? null)
     : null;
 
-  // PURCHASE process data for the batch
+  // PURCHASE process layer
   const purchaseStep = first.steps.find(
     (s) => s.processType.processCode === PURCHASE_CODE
   );
-  let purchaseProcess: PurchaseProcessData | undefined;
-  if (purchaseStep) {
-    const seenSO = new Set<number>();
-    const supplyOrderRefs: DetailSupplyOrderRef[] = [];
-    const exceptions: DetailException[] = [];
-
-    for (const member of batch.memberWOs) {
-      for (const alloc of member.supplyOrderAllocations) {
-        const line = alloc.supplyOrderLine;
-        const soId = line.supplyOrder.supplyOrderId;
-        if (!seenSO.has(soId)) {
-          seenSO.add(soId);
-          supplyOrderRefs.push({
-            supplyOrderId: soId,
-            status: line.supplyOrder.status,
-          });
-        }
-        if (line.hasException && line.exceptionNote) {
-          exceptions.push({
-            supplyOrderId: soId,
-            exceptionNote: line.exceptionNote,
-            flaggedByUserId: line.exceptionCreatedByUserId ?? 0,
-            flaggedAt: line.exceptionCreatedAt ?? new Date(),
-          });
-        }
-      }
-    }
-
-    // ETA from any member's allocations
-    let eta: Date | null = null;
-    outer: for (const member of batch.memberWOs) {
-      for (const alloc of member.supplyOrderAllocations) {
-        if (alloc.supplyOrderLine.eta) {
-          eta = alloc.supplyOrderLine.eta;
-          break outer;
-        }
-        if (alloc.supplyOrderLine.supplyOrder.expectedEta) {
-          eta = alloc.supplyOrderLine.supplyOrder.expectedEta;
-          break outer;
-        }
-      }
-    }
-
-    const totalDemand = batch.memberWOs.reduce(
-      (sum, m) => sum.add(m.quantity),
-      new Prisma.Decimal(0)
-    );
-    const plannedQty = batch.plannedQuantity ?? totalDemand;
-
-    purchaseProcess = {
-      purchaseStepId: purchaseStep.workOrderStepId,
-      purchaseStepState: purchaseStep.state,
-      subStatusId: purchaseStep.subStatusId,
-      subStatusName: purchaseStep.subStatus?.subStatusName ?? null,
-      eta,
-      effectiveVendorId: uniformOverrideId ?? batch.part.defaultVendorId,
-      effectiveVendorName:
-        uniformOverrideVendor?.vendorName ??
-        batch.part.defaultVendor?.vendorName ??
-        null,
-      vendorOverrideId: uniformOverrideId,
-      defaultVendorId: batch.part.defaultVendorId,
-      defaultVendorName: batch.part.defaultVendor?.vendorName ?? null,
-      vendorPartNumber: batch.part.vendorPartNumber,
-      supplyOrderRefs,
-      exceptions,
-      blankLength: batch.part.blankLength,
-      demandQty: batch.totalQuantity,
-      plannedQty,
-      materialCost: batch.part.partCost,
-      costUpdatedAt: batch.part.partCostUpdatedAt,
-      costStale: costStale(batch.part.partCostUpdatedAt),
-    };
-  }
+  const totalDemand = batch.memberWOs.reduce(
+    (sum, m) => sum.add(m.quantity),
+    new Prisma.Decimal(0)
+  );
+  const purchaseProcess = purchaseStep
+    ? buildPurchaseProcess({
+        purchaseStep: {
+          workOrderStepId: purchaseStep.workOrderStepId,
+          state: purchaseStep.state,
+          subStatusId: purchaseStep.subStatusId,
+          subStatus: purchaseStep.subStatus ?? null,
+        },
+        allAllocations: batch.memberWOs.flatMap((m) => m.supplyOrderAllocations),
+        vendorOverrideId: uniformOverrideId,
+        vendorOverrideName: uniformOverrideVendor?.vendorName ?? null,
+        defaultVendorId: batch.part.defaultVendorId,
+        defaultVendorName: batch.part.defaultVendor?.vendorName ?? null,
+        vendorPartNumber: batch.part.vendorPartNumber,
+        blankLength: batch.part.blankLength,
+        materialCost: batch.part.partCost,
+        costUpdatedAt: batch.part.partCostUpdatedAt,
+        demandQty: batch.totalQuantity,
+        plannedQty: batch.plannedQuantity ?? totalDemand,
+      })
+    : undefined;
 
   return {
     batch: {

@@ -100,6 +100,21 @@ export type PartLayerData = {
   auditLog: DetailAuditEntry[]; // last 5, Part-scoped
 };
 
+export type BatchContextData = {
+  batchId: number;
+  batchStatus: string;
+  memberCount: number;
+  batchPriority: number | null; // MAX priority across non-cancelled members
+  batchDueDate: Date | null;    // MIN due date across non-cancelled members with a date
+  members: Array<{
+    workOrderId: number;
+    quantity: Decimal;
+    projectNumber: string;
+    dueDate: Date | null;
+    parentPartName: string | null;
+  }>;
+};
+
 export type WOLayerData = {
   workOrderId: number;
   status: string;
@@ -115,6 +130,7 @@ export type WOLayerData = {
   partNumber: string;
   partName: string;
   batchId: number | null;
+  batchContext: BatchContextData | null;
   routingSteps: DetailRoutingStep[];
   activeStepIndex: number | null;
   dependency: {

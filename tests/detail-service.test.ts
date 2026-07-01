@@ -271,6 +271,105 @@ describe("getWorkOrderDetail", () => {
     expect(result.wo.blocker?.status).toBe("Pending Resolution");
   });
 
+  it("populates batchContext with member count, priority, dueDate, and top members when WO is batched", async () => {
+    setupCommonMocks();
+    const fixture = makeWOFixture({
+      batchId: 5,
+      batch: {
+        batchId: 5,
+        status: "Active",
+        priority: null,
+        dueDate: null,
+        plannedQuantity: new Prisma.Decimal(100),
+        totalQuantity: new Prisma.Decimal(80),
+        memberWOs: [
+          {
+            workOrderId: 1001,
+            quantity: new Prisma.Decimal(50),
+            status: "Open",
+            priority: 3,
+            dueDate: new Date("2026-09-01"),
+            project: { projectNumber: "10030" },
+            parentWO: null,
+          },
+          {
+            workOrderId: 1002,
+            quantity: new Prisma.Decimal(30),
+            status: "Open",
+            priority: 7,
+            dueDate: new Date("2026-08-01"),
+            project: { projectNumber: "10121" },
+            parentWO: {
+              workOrderId: 900,
+              part: { partName: "Housing Assembly" },
+            },
+          },
+        ],
+      },
+    });
+    mockPrisma.workOrder.findUniqueOrThrow.mockResolvedValue(fixture);
+
+    const result = await getWorkOrderDetail(1001);
+
+    const bc = result.wo.batchContext;
+    expect(bc).not.toBeNull();
+    expect(bc!.batchId).toBe(5);
+    expect(bc!.batchStatus).toBe("Active");
+    expect(bc!.memberCount).toBe(2);
+    // MAX priority across non-cancelled members: max(3, 7) = 7
+    expect(bc!.batchPriority).toBe(7);
+    // MIN due date across non-cancelled members: Aug < Sep
+    expect(bc!.batchDueDate).toEqual(new Date("2026-08-01"));
+    expect(bc!.members).toHaveLength(2);
+    expect(bc!.members[0]!.workOrderId).toBe(1001);
+    expect(bc!.members[0]!.parentPartName).toBeNull();
+    expect(bc!.members[1]!.workOrderId).toBe(1002);
+    expect(bc!.members[1]!.parentPartName).toBe("Housing Assembly");
+  });
+
+  it("excludes cancelled members from priority and dueDate aggregation", async () => {
+    setupCommonMocks();
+    const fixture = makeWOFixture({
+      batchId: 6,
+      batch: {
+        batchId: 6,
+        status: "Active",
+        priority: null,
+        dueDate: null,
+        plannedQuantity: null,
+        totalQuantity: new Prisma.Decimal(50),
+        memberWOs: [
+          {
+            workOrderId: 2001,
+            quantity: new Prisma.Decimal(50),
+            status: "Open",
+            priority: 2,
+            dueDate: new Date("2026-10-01"),
+            project: { projectNumber: "10030" },
+            parentWO: null,
+          },
+          {
+            workOrderId: 2002,
+            quantity: new Prisma.Decimal(0),
+            status: "Cancelled",
+            priority: 99,
+            dueDate: new Date("2025-01-01"), // earlier but cancelled
+            project: { projectNumber: "10030" },
+            parentWO: null,
+          },
+        ],
+      },
+    });
+    mockPrisma.workOrder.findUniqueOrThrow.mockResolvedValue(fixture);
+
+    const result = await getWorkOrderDetail(1001);
+
+    const bc = result.wo.batchContext;
+    expect(bc!.memberCount).toBe(2); // total count includes cancelled
+    expect(bc!.batchPriority).toBe(2); // cancelled member's priority 99 excluded
+    expect(bc!.batchDueDate).toEqual(new Date("2026-10-01")); // cancelled date excluded
+  });
+
   it("returns no PURCHASE process data when WO has no purchase step", async () => {
     setupCommonMocks();
     const fixture = makeWOFixture({

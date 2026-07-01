@@ -2,17 +2,21 @@
 
 import { CollapsibleSection } from "./collapsible-section";
 
-type MemberWO = {
+type MemberSummary = {
   workOrderId: number;
   quantity: unknown;
   projectNumber: string;
-  topLevelRef: string;
+  // WO-panel context provides parentPartName; batch-panel context provides topLevelRef
+  topLevelRef?: string;
+  parentPartName?: string | null;
   dueDate: Date | null;
 };
 
 type Props = {
   batchId: number | null;
-  memberWOs?: MemberWO[];
+  batchStatus?: string;
+  memberWOs?: MemberSummary[];
+  memberCount?: number; // total member count (may exceed memberWOs.length if truncated)
   totalQuantity?: unknown;
   plannedQuantity?: unknown | null;
   priority?: number | null;
@@ -21,7 +25,9 @@ type Props = {
 
 export function PanelBatchContext({
   batchId,
+  batchStatus,
   memberWOs,
+  memberCount,
   totalQuantity,
   plannedQuantity,
   priority,
@@ -31,15 +37,23 @@ export function PanelBatchContext({
   const formatDate = (d: Date | null | undefined) =>
     d ? new Date(d).toLocaleDateString() : "—";
   const displayMembers = memberWOs?.slice(0, 3) ?? [];
-  const hasMore = (memberWOs?.length ?? 0) > 3;
+  const totalCount = memberCount ?? memberWOs?.length ?? 0;
+  const hasMore = totalCount > displayMembers.length;
+
   return (
     <CollapsibleSection title="Batch Context" defaultExpanded={true}>
       <div className="flex flex-col gap-2 text-xs">
         <div className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-1.5">
           <span className="text-muted-foreground">Batch ID</span>
           <span className="font-mono">B-{batchId}</span>
+          {batchStatus && (
+            <>
+              <span className="text-muted-foreground">Status</span>
+              <span>{batchStatus}</span>
+            </>
+          )}
           <span className="text-muted-foreground">Members</span>
-          <span>{memberWOs?.length ?? "—"}</span>
+          <span>{totalCount > 0 ? totalCount : "—"}</span>
           {totalQuantity !== undefined && (
             <>
               <span className="text-muted-foreground">Total Qty</span>
@@ -63,21 +77,32 @@ export function PanelBatchContext({
               Members
             </span>
             {displayMembers.map((m) => (
-              <div key={m.workOrderId} className="flex items-center gap-2">
-                <span className="font-mono text-muted-foreground">
-                  {m.topLevelRef}
-                </span>
-                <span className="text-muted-foreground/60">·</span>
-                <span className="tabular-nums">{String(m.quantity)} pcs</span>
-                <span className="text-muted-foreground/60">·</span>
-                <span className="text-muted-foreground">
-                  {formatDate(m.dueDate)}
-                </span>
+              <div key={m.workOrderId} className="flex flex-col gap-0.5">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-muted-foreground">
+                    {m.topLevelRef ?? `WO-${m.workOrderId}`}
+                  </span>
+                  <span className="text-muted-foreground/60">·</span>
+                  <span className="tabular-nums">{String(m.quantity)} pcs</span>
+                  <span className="text-muted-foreground/60">·</span>
+                  <span className="text-muted-foreground">
+                    {m.projectNumber}
+                  </span>
+                  <span className="text-muted-foreground/60">·</span>
+                  <span className="text-muted-foreground">
+                    {formatDate(m.dueDate)}
+                  </span>
+                </div>
+                {m.parentPartName && (
+                  <span className="pl-1 text-muted-foreground/70">
+                    ↳ {m.parentPartName}
+                  </span>
+                )}
               </div>
             ))}
             {hasMore && (
               <span className="text-[10px] text-muted-foreground">
-                +{(memberWOs?.length ?? 0) - 3} more…
+                +{totalCount - displayMembers.length} more…
               </span>
             )}
           </div>

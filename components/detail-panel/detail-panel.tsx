@@ -130,7 +130,14 @@ function WOPanel({
           <>
             <PanelDependency dependency={data.wo.dependency} />
             {data.wo.batchId && (
-              <PanelBatchContext batchId={data.wo.batchId} />
+              <PanelBatchContext
+                batchId={data.wo.batchId}
+                batchStatus={data.wo.batchContext?.batchStatus}
+                memberCount={data.wo.batchContext?.memberCount}
+                memberWOs={data.wo.batchContext?.members}
+                priority={data.wo.batchContext?.batchPriority}
+                dueDate={data.wo.batchContext?.batchDueDate}
+              />
             )}
             <PanelDefinitionFlags flags={data.wo.definitionFlags} />
             <PanelBlocker blocker={data.wo.blocker} />

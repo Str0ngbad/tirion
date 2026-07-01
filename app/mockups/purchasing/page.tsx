@@ -2215,13 +2215,22 @@ export default function PurchasingPage() {
 
   const selectedRowObj    = selectedRowId ? rows.find((r) => r.rowId === selectedRowId) ?? null : null;
 
-  // Derive a DetailPanelEntity from the mock rowId string.
-  // In production these would be real DB IDs; here we parse a synthetic numeric ID.
+  // TEMP: dev-verification wiring, replaced by real Purchasing lens
+  // Mock rows use synthetic IDs; the dev DB has different PK values.
+  const MOCK_TO_REAL_ID: Record<string, DetailPanelEntity> = {
+    "B-038": { type: "batch",     id: 1 },   // Clamp Sleeve Housing, batchId=1
+    "B-042": { type: "batch",     id: 2 },   // Tailstock Lower batch, batchId=2
+    "B-051": { type: "batch",     id: 2 },   // fallback to batch 2
+    "WO-10030.03": { type: "workOrder", id: 318 },
+    "WO-10030.07": { type: "workOrder", id: 334 },
+    "WO-10489.03": { type: "workOrder", id: 318 }, // Tailstock Upper → real WO 318
+    "WO-10489.02": { type: "workOrder", id: 334 },
+    "WO-10121.05": { type: "workOrder", id: 318 },
+    "WO-10121.06": { type: "workOrder", id: 334 },
+    "WO-10412.01": { type: "workOrder", id: 318 },
+  };
   function rowIdToDetailEntity(rowId: string): DetailPanelEntity | null {
-    const batchMatch = rowId.match(/^B-(\d+)$/);
-    if (batchMatch) return { type: "batch", id: parseInt(batchMatch[1]!, 10) };
-    const woMatch = rowId.match(/^WO-(\d+)/);
-    if (woMatch) return { type: "workOrder", id: parseInt(woMatch[1]!, 10) };
+    if (rowId in MOCK_TO_REAL_ID) return MOCK_TO_REAL_ID[rowId]!;
     return null;
   }
   const detailPanelEntity = selectedRowId ? rowIdToDetailEntity(selectedRowId) : null;

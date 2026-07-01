@@ -5,16 +5,9 @@ import {
   buildBlocker,
   buildDefinitionFlags,
   buildIndicators,
-  costStale,
 } from "./builders";
-import type {
-  WorkOrderDetail,
-  DetailRoutingStep,
-  PurchaseProcessData,
-  DetailSupplyOrderRef,
-  DetailException,
-} from "./types";
-import { Prisma } from "@prisma/client";
+import { buildPurchaseProcess } from "./process-builders/purchase";
+import type { WorkOrderDetail, DetailRoutingStep, BatchContextData } from "./types";
 
 const PURCHASE_CODE = "PURCHASE";
 const ACTIVE_STATES = new Set(["Ready", "Started"]);
@@ -43,7 +36,20 @@ export async function getWorkOrderDetail(
         },
       },
       vendorOverride: { select: { vendorId: true, vendorName: true } },
-      batch: { select: { batchId: true, plannedQuantity: true } },
+      batch: {
+        include: {
+          memberWOs: {
+            include: {
+              project: { select: { projectNumber: true } },
+              parentWO: {
+                include: {
+                  part: { select: { partName: true } },
+                },
+              },
+            },
+          },
+        },
+      },
       steps: {
         include: {
           processType: {
@@ -136,74 +142,65 @@ export async function getWorkOrderDetail(
       buildWOAuditLog(workOrderId),
     ]);
 
-  // Build PURCHASE process data if this WO has a purchase step
+  // Batch context: when batched, aggregate member priority/dueDate and list top 3
+  let batchContext: BatchContextData | null = null;
+  if (wo.batch) {
+    const nonCancelled = wo.batch.memberWOs.filter(
+      (m) => m.status !== "Cancelled"
+    );
+    const priorities = nonCancelled
+      .map((m) => m.priority)
+      .filter((p): p is number => p !== null);
+    const dueDates = nonCancelled
+      .map((m) => m.dueDate)
+      .filter((d): d is Date => d !== null);
+    const batchPriority =
+      priorities.length > 0 ? Math.max(...priorities) : null;
+    const batchDueDate =
+      dueDates.length > 0
+        ? new Date(Math.min(...dueDates.map((d) => d.getTime())))
+        : null;
+    batchContext = {
+      batchId: wo.batch.batchId,
+      batchStatus: wo.batch.status,
+      memberCount: wo.batch.memberWOs.length,
+      batchPriority,
+      batchDueDate,
+      members: wo.batch.memberWOs.slice(0, 3).map((m) => ({
+        workOrderId: m.workOrderId,
+        quantity: m.quantity,
+        projectNumber: m.project.projectNumber,
+        dueDate: m.dueDate,
+        parentPartName: m.parentWO?.part.partName ?? null,
+      })),
+    };
+  }
+
+  // PURCHASE process layer
   const purchaseStep = wo.steps.find(
     (s) => s.processType.processCode === PURCHASE_CODE
   );
-  let purchaseProcess: PurchaseProcessData | undefined;
-  if (purchaseStep) {
-    const seenSO = new Set<number>();
-    const supplyOrderRefs: DetailSupplyOrderRef[] = [];
-    const exceptions: DetailException[] = [];
-
-    for (const alloc of wo.supplyOrderAllocations) {
-      const line = alloc.supplyOrderLine;
-      const soId = line.supplyOrder.supplyOrderId;
-      if (!seenSO.has(soId)) {
-        seenSO.add(soId);
-        supplyOrderRefs.push({ supplyOrderId: soId, status: line.supplyOrder.status });
-      }
-      if (line.hasException && line.exceptionNote) {
-        exceptions.push({
-          supplyOrderId: soId,
-          exceptionNote: line.exceptionNote,
-          flaggedByUserId: line.exceptionCreatedByUserId ?? 0,
-          flaggedAt: line.exceptionCreatedAt ?? new Date(),
-        });
-      }
-    }
-
-    // ETA: first non-null line ETA, then SO expectedEta
-    let eta: Date | null = null;
-    for (const alloc of wo.supplyOrderAllocations) {
-      if (alloc.supplyOrderLine.eta) {
-        eta = alloc.supplyOrderLine.eta;
-        break;
-      }
-      if (alloc.supplyOrderLine.supplyOrder.expectedEta) {
-        eta = alloc.supplyOrderLine.supplyOrder.expectedEta;
-        break;
-      }
-    }
-
-    // Planned qty: batch.plannedQuantity when batched, else WO demand
-    const plannedQty = wo.batch?.plannedQuantity ?? wo.quantity;
-
-    purchaseProcess = {
-      purchaseStepId: purchaseStep.workOrderStepId,
-      purchaseStepState: purchaseStep.state,
-      subStatusId: purchaseStep.subStatusId,
-      subStatusName: purchaseStep.subStatus?.subStatusName ?? null,
-      eta,
-      effectiveVendorId: wo.vendorOverrideId ?? wo.part.defaultVendorId,
-      effectiveVendorName:
-        wo.vendorOverride?.vendorName ??
-        wo.part.defaultVendor?.vendorName ??
-        null,
-      vendorOverrideId: wo.vendorOverrideId,
-      defaultVendorId: wo.part.defaultVendorId,
-      defaultVendorName: wo.part.defaultVendor?.vendorName ?? null,
-      vendorPartNumber: wo.part.vendorPartNumber,
-      supplyOrderRefs,
-      exceptions,
-      blankLength: wo.part.blankLength,
-      demandQty: wo.quantity,
-      plannedQty,
-      materialCost: wo.part.partCost,
-      costUpdatedAt: wo.part.partCostUpdatedAt,
-      costStale: costStale(wo.part.partCostUpdatedAt),
-    };
-  }
+  const purchaseProcess = purchaseStep
+    ? buildPurchaseProcess({
+        purchaseStep: {
+          workOrderStepId: purchaseStep.workOrderStepId,
+          state: purchaseStep.state,
+          subStatusId: purchaseStep.subStatusId,
+          subStatus: purchaseStep.subStatus ?? null,
+        },
+        allAllocations: wo.supplyOrderAllocations,
+        vendorOverrideId: wo.vendorOverrideId,
+        vendorOverrideName: wo.vendorOverride?.vendorName ?? null,
+        defaultVendorId: wo.part.defaultVendorId,
+        defaultVendorName: wo.part.defaultVendor?.vendorName ?? null,
+        vendorPartNumber: wo.part.vendorPartNumber,
+        blankLength: wo.part.blankLength,
+        materialCost: wo.part.partCost,
+        costUpdatedAt: wo.part.partCostUpdatedAt,
+        demandQty: wo.quantity,
+        plannedQty: wo.batch?.plannedQuantity ?? wo.quantity,
+      })
+    : undefined;
 
   return {
     wo: {
@@ -221,6 +218,7 @@ export async function getWorkOrderDetail(
       partNumber: wo.part.partNumber,
       partName: wo.part.partName,
       batchId: wo.batchId,
+      batchContext,
       routingSteps,
       activeStepIndex,
       dependency: {
@@ -243,6 +241,3 @@ export async function getWorkOrderDetail(
     part: { ...partLayer, auditLog },
   };
 }
-
-// Suppress unused import warning — Prisma is imported for potential Decimal usage
-void Prisma;
