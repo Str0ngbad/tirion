@@ -95,6 +95,42 @@ export function useMarkOnHand() {
   });
 }
 
+export type CreateSupplyOrderPayload = {
+  vendorId: number;
+  expectedEta?: string | null;
+  trackingRef?: string | null;
+  notes?: string | null;
+  lines: {
+    workOrderIds: number[];
+    partId?: number | null;
+    materialSpecId?: number | null;
+    orderedQty: string;
+    unitCost?: string | null;
+  }[];
+  updatePartCost: boolean;
+};
+
+export type CreateSupplyOrderResult = {
+  supplyOrderId: number;
+  lineCount: number;
+  coveredWoIds: number[];
+  partCostsUpdated: number;
+};
+
+export function useCreateSupplyOrder() {
+  const qc = useQueryClient();
+  return useMutation<CreateSupplyOrderResult, Error, CreateSupplyOrderPayload>({
+    mutationFn: (payload) =>
+      apiFetch<CreateSupplyOrderResult>("/api/v1/purchasing/supply-orders", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: [PURCHASING_QUERY_KEY] });
+    },
+  });
+}
+
 export function useSetVendorOverride() {
   const qc = useQueryClient();
   return useMutation<void, Error, { workOrderId: number; vendorId: number | null; batchId?: number | null }>({

@@ -6,9 +6,12 @@ import {
   usePurchasingViewData,
   useUpdateSubStatus,
   useMarkOnHand,
+  useCreateSupplyOrder,
   type PurchasingRowWire,
   type PurchaseSubStatus,
+  type CreateSupplyOrderPayload,
 } from "@/lib/api/purchasing";
+import { SupplyOrderPanel } from "@/components/purchasing/supply-order-panel";
 import {
   DetailPanel,
   type DetailPanelEntity,
@@ -872,6 +875,7 @@ export default function PurchasingPage() {
   const { data, isLoading, error } = usePurchasingViewData();
   const updateSubStatusMutation = useUpdateSubStatus();
   const markOnHandMutation = useMarkOnHand();
+  const createSOmutation = useCreateSupplyOrder();
 
   const [viewMode, setViewMode] = useState<ViewMode>("Card");
   const [searchQuery, setSearchQuery] = useState("");
@@ -881,12 +885,19 @@ export default function PurchasingPage() {
   const [statusFilter, setStatusFilter] = useState<string | null>(null);
   const [selectedRowIds, setSelectedRowIds] = useState<Set<string>>(new Set());
   const [openRowId, setOpenRowId] = useState<string | null>(null);
+  const [soOpen, setSoOpen] = useState(false);
   const [visibleCols, setVisibleCols] = useState<Set<ColId>>(DEFAULT_VISIBLE);
   const [sortCol, setSortCol] = useState<ColId | null>(null);
   const [sortAsc, setSortAsc] = useState(true);
 
   const rows = data?.data ?? [];
   const subStatuses = data?.subStatuses ?? [];
+
+  // Rows currently checked for SO creation
+  const selectedRows = useMemo(
+    () => rows.filter((r) => selectedRowIds.has(r.rowId)),
+    [rows, selectedRowIds]
+  );
 
   // Derive available process types from row routing steps
   const availableProcessTypes = useMemo(() => {
@@ -950,7 +961,26 @@ export default function PurchasingPage() {
   // Handlers
 
   function handleRowClick(rowId: string) {
+    setSoOpen(false); // row click closes SO panel; detail restores
     setOpenRowId((prev) => (prev === rowId ? null : rowId));
+  }
+
+  const handleSoConfirm = useCallback(async (payload: CreateSupplyOrderPayload) => {
+    try {
+      await createSOmutation.mutateAsync(payload);
+      toast.success("Supply Order created — rows will clear from lens.");
+      setSoOpen(false);
+      setOpenRowId(null);
+      setSelectedRowIds(new Set());
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to create Supply Order.");
+      // Keep panel open so buyer doesn't lose edits
+    }
+  }, [createSOmutation]);
+
+  function handleSoCancel() {
+    setSoOpen(false);
+    // openRowId still set → DetailPanel restores automatically
   }
 
   function handleSelectToggle(rowId: string) {
@@ -1170,15 +1200,12 @@ export default function PurchasingPage() {
           <ColumnPicker visibleCols={visibleCols} onToggle={handleToggleCol} />
         )}
 
-        {/* Create Supply Order — stubbed for Part B */}
+        {/* Create Supply Order */}
         <Button
           size="sm"
           className="h-8 text-xs"
           disabled={selectedCount === 0}
-          onClick={() => {
-            // TODO: Part B — Supply Order creation panel
-            toast("Supply Order creation coming in Part B.");
-          }}
+          onClick={() => setSoOpen(true)}
         >
           Create Supply Order
           {selectedCount > 0 && (
@@ -1246,9 +1273,16 @@ export default function PurchasingPage() {
           )}
         </div>
 
-        {/* Right: detail panel */}
+        {/* Right: SO panel or detail panel (mutually exclusive) */}
         <div className="w-[360px] shrink-0 border-l border-border flex flex-col overflow-hidden">
-          {openRowEntity ? (
+          {soOpen ? (
+            <SupplyOrderPanel
+              selectedRows={selectedRows}
+              onConfirm={handleSoConfirm}
+              onCancel={handleSoCancel}
+              isSubmitting={createSOmutation.isPending}
+            />
+          ) : openRowEntity ? (
             <DetailPanel
               entity={openRowEntity}
               surface="purchasing"
