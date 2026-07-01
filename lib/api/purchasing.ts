@@ -56,43 +56,55 @@ export function usePurchasingViewData() {
   });
 }
 
+function invalidatePurchasingAndPanel(
+  qc: ReturnType<typeof useQueryClient>,
+  workOrderId: number,
+  batchId?: number | null,
+) {
+  qc.invalidateQueries({ queryKey: [PURCHASING_QUERY_KEY] });
+  qc.invalidateQueries({ queryKey: ["workOrderDetail", workOrderId] });
+  if (batchId != null) {
+    qc.invalidateQueries({ queryKey: ["batchDetail", batchId] });
+  }
+}
+
 export function useUpdateSubStatus() {
   const qc = useQueryClient();
-  return useMutation<void, Error, { workOrderId: number; subStatusId: number | null }>({
+  return useMutation<void, Error, { workOrderId: number; subStatusId: number | null; batchId?: number | null }>({
     mutationFn: ({ workOrderId, subStatusId }) =>
       apiFetch(`/api/v1/purchasing/wos/${workOrderId}/sub-status`, {
         method: "PATCH",
         body: JSON.stringify({ subStatusId }),
       }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: [PURCHASING_QUERY_KEY] });
+    onSuccess: (_, { workOrderId, batchId }) => {
+      invalidatePurchasingAndPanel(qc, workOrderId, batchId);
     },
   });
 }
 
 export function useMarkOnHand() {
   const qc = useQueryClient();
-  return useMutation<void, Error, { workOrderId: number }>({
+  return useMutation<void, Error, { workOrderId: number; batchId?: number | null }>({
     mutationFn: ({ workOrderId }) =>
       apiFetch(`/api/v1/purchasing/wos/${workOrderId}/on-hand`, {
         method: "POST",
       }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: [PURCHASING_QUERY_KEY] });
+    onSuccess: (_, { workOrderId, batchId }) => {
+      invalidatePurchasingAndPanel(qc, workOrderId, batchId);
     },
   });
 }
 
 export function useSetVendorOverride() {
   const qc = useQueryClient();
-  return useMutation<void, Error, { workOrderId: number; vendorId: number | null }>({
+  return useMutation<void, Error, { workOrderId: number; vendorId: number | null; batchId?: number | null }>({
     mutationFn: ({ workOrderId, vendorId }) =>
       apiFetch(`/api/v1/purchasing/wos/${workOrderId}/vendor`, {
         method: "PATCH",
         body: JSON.stringify({ vendorId }),
       }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: [PURCHASING_QUERY_KEY] });
+    onSuccess: (_, { workOrderId, batchId }) => {
+      invalidatePurchasingAndPanel(qc, workOrderId, batchId);
     },
   });
 }

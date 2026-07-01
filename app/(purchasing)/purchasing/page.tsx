@@ -965,7 +965,7 @@ export default function PurchasingPage() {
     try {
       await Promise.all(
         row.workOrderIds.map((woId) =>
-          updateSubStatusMutation.mutateAsync({ workOrderId: woId, subStatusId })
+          updateSubStatusMutation.mutateAsync({ workOrderId: woId, subStatusId, batchId: row.batchId })
         )
       );
       toast.success("Sub-status updated.");
@@ -978,7 +978,7 @@ export default function PurchasingPage() {
     try {
       await Promise.all(
         row.workOrderIds.map((woId) =>
-          markOnHandMutation.mutateAsync({ workOrderId: woId })
+          markOnHandMutation.mutateAsync({ workOrderId: woId, batchId: row.batchId })
         )
       );
       toast.success("Material marked On Hand — Purchasing and Receiving complete.");
