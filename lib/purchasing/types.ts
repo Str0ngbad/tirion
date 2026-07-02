@@ -24,7 +24,8 @@ export type PurchasingRow = {
   materialSpecName: string | null;
   stockSize: string | null;
   blankLength: Decimal | null;
-  procurementCategory: string | null; // categoryCode
+  projectNumbers: string[];
+  procurementCategory: string | null; // categoryName
   effectiveVendorId: number | null;
   effectiveVendorName: string | null;
   vendorOverrideId: number | null; // WO-level override — field not yet in schema; always null until migration

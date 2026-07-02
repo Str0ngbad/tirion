@@ -122,7 +122,7 @@ export function SupplyOrderPanel({
       {/* Header */}
       <div className="px-4 py-3 border-b border-border shrink-0 flex items-center justify-between">
         <div>
-          <p className="text-sm font-semibold">New Supply Order</p>
+          <p className="text-sm font-semibold">Draft Supply Order</p>
           <p className="text-[11px] text-muted-foreground">
             {selectedRows.length} line{selectedRows.length !== 1 ? "s" : ""}
           </p>
@@ -139,9 +139,9 @@ export function SupplyOrderPanel({
       {/* Scrollable body */}
       <div className="flex-1 overflow-y-auto px-4 py-3 flex flex-col gap-4">
 
-        {/* Header fields */}
+        {/* Header fields — row 1: Vendor | ETA; row 2: Order Ref | Tracking */}
         <div className="grid grid-cols-2 gap-3">
-          <div className="col-span-2">
+          <div>
             <label className="text-[10px] uppercase tracking-wide text-muted-foreground font-medium block mb-1">
               Vendor <span className="text-destructive">*</span>
             </label>
@@ -159,7 +159,7 @@ export function SupplyOrderPanel({
             </Select>
             {multiVendor && (
               <p className="text-[10px] text-amber-600 dark:text-amber-400 mt-1 leading-tight">
-                Multiple vendors in selection — review before confirming.
+                Multiple vendors — review before confirming.
               </p>
             )}
           </div>
@@ -175,6 +175,7 @@ export function SupplyOrderPanel({
               className="h-7 text-xs"
             />
           </div>
+
           <div>
             <label className="text-[10px] uppercase tracking-wide text-muted-foreground font-medium block mb-1">
               Order Reference
@@ -186,7 +187,8 @@ export function SupplyOrderPanel({
               placeholder="PO number, etc."
             />
           </div>
-          <div className="col-span-2">
+
+          <div>
             <label className="text-[10px] uppercase tracking-wide text-muted-foreground font-medium block mb-1">
               Tracking Number
             </label>

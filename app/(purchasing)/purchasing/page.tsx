@@ -56,7 +56,7 @@ import {
 type ColId =
   | "partNumber" | "partName" | "materialSpec" | "stockSize" | "blankLength"
   | "procType" | "vendor" | "vendorPartNum" | "demandQty" | "plannedQty"
-  | "cumulativeQty" | "cost" | "priority" | "dueDate" | "purchaseState"
+  | "cumulativeQty" | "cost" | "projectId" | "priority" | "dueDate" | "purchaseState"
   | "subStatus" | "supplyOrderRef" | "eta" | "routing" | "indicators";
 
 type ColMeta = {
@@ -81,8 +81,9 @@ const COLUMNS: ColMeta[] = [
   { id: "plannedQty",     label: "Planned",       width: "min-w-[60px] w-[60px]",    sortable: true, numeric: true },
   { id: "cumulativeQty",  label: "Cumulative",    width: "min-w-[72px] w-[72px]",    sortable: true, numeric: true, hiddenByDefault: true },
   { id: "cost",           label: "Cost",          width: "min-w-[72px] w-[72px]",    sortable: false },
-  { id: "priority",       label: "Priority",      width: "min-w-[50px] w-[50px]",    sortable: true, numeric: true },
-  { id: "dueDate",        label: "Due Date",      width: "min-w-[90px] w-[90px]",    sortable: true },
+  { id: "projectId",      label: "Project",       width: "min-w-[80px] w-[80px]",    sortable: false },
+  { id: "priority",       label: "Priority",      width: "min-w-[50px] w-[50px]",    sortable: true, numeric: true, hiddenByDefault: true },
+  { id: "dueDate",        label: "Due Date",      width: "min-w-[90px] w-[90px]",    sortable: true, hiddenByDefault: true },
   { id: "purchaseState",  label: "State",         width: "min-w-[44px] w-[44px]",    sortable: false },
   { id: "subStatus",      label: "Sub-Status",    width: "min-w-[150px] w-[150px]",  sortable: false },
   { id: "supplyOrderRef", label: "SO Ref",        width: "min-w-[80px] w-[80px]",    sortable: false, hiddenByDefault: true },
@@ -186,6 +187,34 @@ function groupRows(rows: PurchasingRowWire[]): VendorGroup[] {
     result.push({ vendorName, subGroups });
   }
   return result;
+}
+
+// ─── Project badge helpers ────────────────────────────────────────────────────
+
+const PROJECT_BADGE_COLORS = [
+  "bg-blue-500", "bg-purple-500", "bg-orange-500", "bg-green-500",
+  "bg-pink-500", "bg-teal-500", "bg-amber-500", "bg-sky-500",
+];
+
+function projectBadgeClass(projectNumber: string): string {
+  let hash = 0;
+  for (let i = 0; i < projectNumber.length; i++) {
+    hash = (hash * 31 + projectNumber.charCodeAt(i)) & 0xffff;
+  }
+  return PROJECT_BADGE_COLORS[hash % PROJECT_BADGE_COLORS.length]!;
+}
+
+function ProjectBadge({ projectNumbers }: { projectNumbers: string[] }) {
+  if (projectNumbers.length === 0) return <span className="text-muted-foreground/40 text-xs">—</span>;
+  if (projectNumbers.length === 1) {
+    const pn = projectNumbers[0]!;
+    return (
+      <span className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium leading-none tabular-nums whitespace-nowrap ${projectBadgeClass(pn)} text-white`}>
+        {pn}
+      </span>
+    );
+  }
+  return <span className="text-[11px] text-muted-foreground">{projectNumbers.length}p</span>;
 }
 
 // ─── Sub-status helpers ───────────────────────────────────────────────────────
@@ -562,11 +591,12 @@ function PurchasingCard({ row, selected, isOpen, subStatuses, onSelectToggle, on
         </span>
       </div>
 
-      {/* Project / Qty / Due / Priority — 130px */}
-      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-2" style={{ width: 130 }}>
+      {/* Project / Qty / Due / Priority — 120px */}
+      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-2" style={{ width: 120 }}>
         <div className="flex items-center gap-1 leading-tight min-w-0">
+          <ProjectBadge projectNumbers={row.projectNumbers} />
           <span className="text-[11px] tabular-nums whitespace-nowrap truncate">
-            <span className="text-muted-foreground text-[10px]">Qty: </span>
+            <span className="text-muted-foreground text-[10px]">Qty:</span>{" "}
             {parseFloat(row.demandQty)}→{parseFloat(row.plannedQty)}
           </span>
         </div>
@@ -576,7 +606,7 @@ function PurchasingCard({ row, selected, isOpen, subStatuses, onSelectToggle, on
           </span>
           {row.priority !== null && (
             <span className="text-[11px] tabular-nums whitespace-nowrap">
-              <span className="text-muted-foreground text-[10px]">P</span>{row.priority}
+              <span className="text-muted-foreground text-[10px]">Pri:</span>{" "}{row.priority}
             </span>
           )}
         </div>
@@ -728,10 +758,45 @@ function ColumnPicker({ visibleCols, onToggle }: { visibleCols: Set<ColId>; onTo
   );
 }
 
+// ─── Grid group headers ───────────────────────────────────────────────────────
+
+function GridVendorGroupHeader({ vendorName, rowCount, colSpan, expanded, onToggle }: {
+  vendorName: string; rowCount: number; colSpan: number; expanded: boolean; onToggle: () => void;
+}) {
+  return (
+    <tr className="bg-muted/60">
+      <td colSpan={colSpan} className="px-3 py-1.5 border-b border-border">
+        <button type="button" onClick={onToggle}
+          className="flex items-center gap-2 text-xs font-semibold text-foreground hover:text-foreground/80 transition-colors">
+          {expanded
+            ? <ChevronDown  className="h-3.5 w-3.5 text-muted-foreground" />
+            : <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />}
+          <span>{vendorName}</span>
+          <span className="text-muted-foreground font-normal">({rowCount})</span>
+        </button>
+      </td>
+    </tr>
+  );
+}
+
+function GridMaterialSubGroupHeader({ materialSpecName, rowCount, colSpan }: {
+  materialSpecName: string; rowCount: number; colSpan: number;
+}) {
+  return (
+    <tr className="bg-muted/20">
+      <td colSpan={colSpan} className="px-6 py-1 border-b border-border/40">
+        <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">{materialSpecName}</span>
+        <span className="text-[11px] text-muted-foreground/60 ml-1.5">({rowCount})</span>
+      </td>
+    </tr>
+  );
+}
+
 // ─── Grid view ────────────────────────────────────────────────────────────────
 
-function GridView({ rows, selectedRowIds, openRowId, visibleCols, sortCol, sortAsc, subStatuses, onSelectToggle, onRowClick, onSort, onMarkOnHand, onSubStatusChange, onToggleCol }: {
+function GridView({ rows, groups, selectedRowIds, openRowId, visibleCols, sortCol, sortAsc, subStatuses, onSelectToggle, onRowClick, onSort, onMarkOnHand, onSubStatusChange, onToggleCol }: {
   rows: PurchasingRowWire[];
+  groups: VendorGroup[];
   selectedRowIds: Set<string>;
   openRowId: string | null;
   visibleCols: Set<ColId>;
@@ -745,6 +810,28 @@ function GridView({ rows, selectedRowIds, openRowId, visibleCols, sortCol, sortA
   onSubStatusChange: (row: PurchasingRowWire, subStatusId: number | null) => void;
   onToggleCol: (col: ColId) => void;
 }) {
+  const [expandedVendors, setExpandedVendors] = useState<Set<string>>(() => {
+    const s = new Set<string>();
+    groups.forEach((g) => s.add(g.vendorName));
+    return s;
+  });
+
+  React.useEffect(() => {
+    setExpandedVendors((prev) => {
+      const next = new Set(prev);
+      groups.forEach((g) => { if (!next.has(g.vendorName)) next.add(g.vendorName); });
+      return next;
+    });
+  }, [groups]);
+
+  function toggleVendor(name: string) {
+    setExpandedVendors((prev) => {
+      const next = new Set(prev);
+      next.has(name) ? next.delete(name) : next.add(name);
+      return next;
+    });
+  }
+
   const sortedRows = useMemo(() => {
     if (!sortCol) return rows;
     return [...rows].sort((a, b) => {
@@ -782,6 +869,7 @@ function GridView({ rows, selectedRowIds, openRowId, visibleCols, sortCol, sortA
         const stale = isCostStale(row.costUpdatedAt);
         return <span className={`text-xs tabular-nums ${stale ? "text-amber-500" : ""}`}>{formatCost(row.materialCost)}</span>;
       }
+      case "projectId":     return <ProjectBadge projectNumbers={row.projectNumbers} />;
       case "priority":      return <span className="text-xs tabular-nums">{row.priority ?? "—"}</span>;
       case "dueDate":       return <span className="text-xs text-muted-foreground">{formatDate(row.dueDate)}</span>;
       case "purchaseState": return <PurchaseStateIcon state={row.purchaseStepState} />;
@@ -800,6 +888,23 @@ function GridView({ rows, selectedRowIds, openRowId, visibleCols, sortCol, sortA
 
   const visibleColsList = COLUMNS.filter((c) => visibleCols.has(c.id));
   const td = "px-2 py-2 text-sm border-b border-border/40 align-middle";
+
+  function renderGridRow(row: PurchasingRowWire) {
+    return (
+      <tr
+        key={row.rowId}
+        className={`hover:bg-muted/30 transition-colors cursor-pointer ${selectedRowIds.has(row.rowId) ? "bg-primary/5" : ""} ${openRowId === row.rowId ? "bg-blue-50/30 dark:bg-blue-950/20" : ""}`}
+        onClick={(e) => { e.stopPropagation(); onRowClick(row.rowId); }}
+      >
+        <td className={`${td} w-9`} onClick={(e) => e.stopPropagation()}>
+          <Checkbox checked={selectedRowIds.has(row.rowId)} onCheckedChange={() => onSelectToggle(row.rowId)} className="h-3.5 w-3.5" />
+        </td>
+        {visibleColsList.map((c) => (
+          <td key={c.id} className={td}>{cellContent(row, c.id)}</td>
+        ))}
+      </tr>
+    );
+  }
 
   return (
     <div className="overflow-x-auto h-full">
@@ -824,20 +929,30 @@ function GridView({ rows, selectedRowIds, openRowId, visibleCols, sortCol, sortA
           </tr>
         </thead>
         <tbody>
-          {sortedRows.map((row) => (
-            <tr
-              key={row.rowId}
-              className={`hover:bg-muted/30 transition-colors cursor-pointer ${selectedRowIds.has(row.rowId) ? "bg-primary/5" : ""} ${openRowId === row.rowId ? "bg-blue-50/30 dark:bg-blue-950/20" : ""}`}
-              onClick={(e) => { e.stopPropagation(); onRowClick(row.rowId); }}
-            >
-              <td className={`${td} w-9`} onClick={(e) => e.stopPropagation()}>
-                <Checkbox checked={selectedRowIds.has(row.rowId)} onCheckedChange={() => onSelectToggle(row.rowId)} className="h-3.5 w-3.5" />
-              </td>
-              {visibleColsList.map((c) => (
-                <td key={c.id} className={td}>{cellContent(row, c.id)}</td>
-              ))}
-            </tr>
-          ))}
+          {sortCol !== null
+            ? sortedRows.map((row) => renderGridRow(row))
+            : groups.map((vg) => (
+                <React.Fragment key={vg.vendorName}>
+                  <GridVendorGroupHeader
+                    vendorName={vg.vendorName}
+                    rowCount={vg.subGroups.reduce((s, m) => s + m.rows.length, 0)}
+                    colSpan={visibleColsList.length + 1}
+                    expanded={expandedVendors.has(vg.vendorName)}
+                    onToggle={() => toggleVendor(vg.vendorName)}
+                  />
+                  {expandedVendors.has(vg.vendorName) && vg.subGroups.map((mg) => (
+                    <React.Fragment key={mg.materialSpecName}>
+                      <GridMaterialSubGroupHeader
+                        materialSpecName={mg.materialSpecName}
+                        rowCount={mg.rows.length}
+                        colSpan={visibleColsList.length + 1}
+                      />
+                      {mg.rows.map((row) => renderGridRow(row))}
+                    </React.Fragment>
+                  ))}
+                </React.Fragment>
+              ))
+          }
         </tbody>
       </table>
     </div>
@@ -1060,21 +1175,16 @@ export default function PurchasingPage() {
       {/* ── Toolbar ─────────────────────────────────────────────────────────── */}
       <div className="flex items-center gap-3 px-4 py-2.5 border-b border-border bg-muted/30 shrink-0 flex-wrap">
 
-        {/* View toggle */}
-        <div className="flex rounded border border-border overflow-hidden text-xs shrink-0">
-          {(["Card", "Grid"] as const).map((mode) => (
-            <button
-              key={mode}
-              onClick={() => setViewMode(mode)}
-              className={[
-                "flex items-center gap-1.5 px-2.5 py-1 transition-colors whitespace-nowrap",
-                viewMode === mode ? "bg-primary text-primary-foreground" : "bg-background hover:bg-muted text-foreground",
-              ].join(" ")}
-            >
-              {mode === "Card" ? <LayoutList className="h-3.5 w-3.5" /> : <TableIcon className="h-3.5 w-3.5" />}
-              {mode}
-            </button>
-          ))}
+        {/* View toggle — icon-only */}
+        <div className="flex items-center rounded-md border border-border overflow-hidden shrink-0">
+          <button type="button" title="Card view" onClick={() => setViewMode("Card")}
+            className={["p-1.5 transition-colors", viewMode === "Card" ? "bg-primary text-primary-foreground" : "bg-background text-muted-foreground hover:text-foreground"].join(" ")}>
+            <LayoutList className="h-3.5 w-3.5" />
+          </button>
+          <button type="button" title="Grid view" onClick={() => setViewMode("Grid")}
+            className={["p-1.5 transition-colors border-l border-border", viewMode === "Grid" ? "bg-primary text-primary-foreground" : "bg-background text-muted-foreground hover:text-foreground"].join(" ")}>
+            <TableIcon className="h-3.5 w-3.5" />
+          </button>
         </div>
 
         <div className="h-4 w-px bg-border" />
@@ -1257,6 +1367,7 @@ export default function PurchasingPage() {
           ) : (
             <GridView
               rows={filteredRows}
+              groups={groupedView}
               selectedRowIds={selectedRowIds}
               openRowId={openRowId}
               visibleCols={visibleCols}
