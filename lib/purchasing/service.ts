@@ -410,7 +410,7 @@ export async function getPurchasingViewData(): Promise<PurchasingRow[]> {
     const eta = buildEta(wo.supplyOrderAllocations);
 
     rows.push({
-      rowId: `WO-${topLevelRef}`,
+      rowId: `WO-${wo.workOrderId}`,
       rowType: "WO",
       workOrderIds: [wo.workOrderId],
       batchId: null,

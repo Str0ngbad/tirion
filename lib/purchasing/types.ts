@@ -14,7 +14,7 @@ export type RowIndicator = {
 };
 
 export type PurchasingRow = {
-  rowId: string; // "B-{batchId}" or "WO-{topLevelRef}"
+  rowId: string; // unique identity key: "B-{batchId}" for batches, "WO-{workOrderId}" for standalone WOs. topLevelRef is display-only; never use it for identity.
   rowType: "Batch" | "WO";
   workOrderIds: number[]; // members for batch; single for WO
   batchId: number | null;
