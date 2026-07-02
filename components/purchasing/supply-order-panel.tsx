@@ -271,7 +271,7 @@ export function SupplyOrderPanel({
                       <td className="px-2 pt-0.5 pb-2">
                         {row.procurementCategory === "Purchased" ? (
                           <>
-                            <div className="text-[11px]">
+                            <div className="text-[11px] truncate max-w-[160px]" title={row.vendorPartNumber ?? undefined}>
                               {row.vendorPartNumber ?? "—"}
                             </div>
                             <div className="text-[10px] text-muted-foreground">
