@@ -25,6 +25,7 @@ export type PurchasingRow = {
   stockSize: string | null;
   blankLength: Decimal | null;
   projectNumbers: string[];
+  projectColors: Record<string, string | null>; // projectNumber → project.color (null if unset)
   procurementCategory: string | null; // categoryName
   effectiveVendorId: number | null;
   effectiveVendorName: string | null;

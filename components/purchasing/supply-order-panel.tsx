@@ -136,10 +136,8 @@ export function SupplyOrderPanel({
         </button>
       </div>
 
-      {/* Scrollable body */}
-      <div className="flex-1 overflow-y-auto px-4 py-3 flex flex-col gap-4">
-
-        {/* Header fields — row 1: Vendor | ETA; row 2: Order Ref | Tracking */}
+      {/* Frozen header fields — Vendor|ETA / OrderRef|Tracking; does not scroll */}
+      <div className="px-4 py-3 border-b border-border shrink-0">
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="text-[10px] uppercase tracking-wide text-muted-foreground font-medium block mb-1">
@@ -200,6 +198,10 @@ export function SupplyOrderPanel({
             />
           </div>
         </div>
+      </div>
+
+      {/* Scrollable body — line items and cost opt-out only */}
+      <div className="flex-1 overflow-y-auto px-4 py-3 flex flex-col gap-4">
 
         {/* Multi-vendor advisory banner */}
         {multiVendor && (

@@ -240,7 +240,7 @@ export async function getPurchasingViewData(): Promise<PurchasingRow[]> {
         },
       },
       project: {
-        select: { projectNumber: true, projectId: true },
+        select: { projectNumber: true, projectId: true, color: true },
       },
       batch: {
         select: {
@@ -369,6 +369,7 @@ export async function getPurchasingViewData(): Promise<PurchasingRow[]> {
       partNumber: first.part.partNumber,
       partName: first.part.partName,
       projectNumbers: [...new Set(members.map((m) => m.project.projectNumber))],
+      projectColors: Object.fromEntries(members.map((m) => [m.project.projectNumber, m.project.color ?? null])),
       materialSpecName: first.part.materialSpec?.materialName ?? null,
       stockSize: first.part.stockSize ?? null,
       blankLength: first.part.blankLength ?? null,
@@ -418,6 +419,7 @@ export async function getPurchasingViewData(): Promise<PurchasingRow[]> {
       partNumber: wo.part.partNumber,
       partName: wo.part.partName,
       projectNumbers: [wo.project.projectNumber],
+      projectColors: { [wo.project.projectNumber]: wo.project.color ?? null },
       materialSpecName: wo.part.materialSpec?.materialName ?? null,
       stockSize: wo.part.stockSize ?? null,
       blankLength: wo.part.blankLength ?? null,

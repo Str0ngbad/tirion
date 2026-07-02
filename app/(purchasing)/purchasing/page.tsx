@@ -17,6 +17,8 @@ import {
   type DetailPanelEntity,
 } from "@/components/detail-panel/detail-panel";
 import { RoutingPills } from "@/components/batching/routing-pills";
+import { PROJECT_COLOR_MAP, type ProjectColor } from "@/components/batching/project-chip";
+import { purchaseStepDisplayLabel } from "@/lib/purchasing/display";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -191,30 +193,37 @@ function groupRows(rows: PurchasingRowWire[]): VendorGroup[] {
 
 // ─── Project badge helpers ────────────────────────────────────────────────────
 
-const PROJECT_BADGE_COLORS = [
-  "bg-blue-500", "bg-purple-500", "bg-orange-500", "bg-green-500",
-  "bg-pink-500", "bg-teal-500", "bg-amber-500", "bg-sky-500",
-];
-
-function projectBadgeClass(projectNumber: string): string {
-  let hash = 0;
-  for (let i = 0; i < projectNumber.length; i++) {
-    hash = (hash * 31 + projectNumber.charCodeAt(i)) & 0xffff;
-  }
-  return PROJECT_BADGE_COLORS[hash % PROJECT_BADGE_COLORS.length]!;
-}
-
-function ProjectBadge({ projectNumbers }: { projectNumbers: string[] }) {
+// Color resolved from PROJECT_COLOR_MAP (same source as ProjectIdPill) so all
+// surfaces are consistent. Never derive color from the project number.
+function ProjectBadge({ projectNumbers, projectColors }: {
+  projectNumbers: string[];
+  projectColors: Record<string, string | null>;
+}) {
   if (projectNumbers.length === 0) return <span className="text-muted-foreground/40 text-xs">—</span>;
   if (projectNumbers.length === 1) {
     const pn = projectNumbers[0]!;
+    const color = projectColors[pn] ?? null;
+    const meta = color && color in PROJECT_COLOR_MAP ? PROJECT_COLOR_MAP[color as ProjectColor] : null;
+    const style = meta
+      ? { backgroundColor: meta.hex, color: meta.text === "white" ? "#fff" : "#000" }
+      : { backgroundColor: "#6b7280", color: "#fff" };
     return (
-      <span className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium leading-none tabular-nums whitespace-nowrap ${projectBadgeClass(pn)} text-white`}>
+      <span
+        className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium leading-none tabular-nums whitespace-nowrap shrink-0"
+        style={style}
+      >
         {pn}
       </span>
     );
   }
   return <span className="text-[11px] text-muted-foreground">{projectNumbers.length}p</span>;
+}
+
+// ─── Tooltip-only-when-truncated helper ───────────────────────────────────────
+
+function setTitleIfTruncated(e: React.MouseEvent<HTMLElement>) {
+  const el = e.currentTarget;
+  el.title = el.scrollWidth > el.offsetWidth ? (el.textContent ?? "") : "";
 }
 
 // ─── Sub-status helpers ───────────────────────────────────────────────────────
@@ -306,7 +315,7 @@ function PurchaseStateIcon({ state }: { state: string }) {
     );
   }
   return (
-    <span title={state} className="flex items-center justify-center">
+    <span title={purchaseStepDisplayLabel(state)} className="flex items-center justify-center">
       <svg width="18" height="18" viewBox="0 0 18 18" fill="none"
         stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"
         className="text-muted-foreground/70">
@@ -562,23 +571,23 @@ function PurchasingCard({ row, selected, isOpen, subStatuses, onSelectToggle, on
 
       {/* Part */}
       <div className="flex-1 min-w-0 flex flex-col justify-center py-2.5 pl-1 pr-3">
-        <span className="text-xs font-semibold leading-tight truncate" title={row.partName}>{row.partName}</span>
-        <span className="text-[11px] font-mono text-muted-foreground leading-tight truncate mt-0.5" title={row.partNumber}>{row.partNumber}</span>
+        <span className="text-xs font-semibold leading-tight truncate" onMouseEnter={setTitleIfTruncated}>{row.partName}</span>
+        <span className="text-[11px] font-mono text-muted-foreground leading-tight truncate mt-0.5" onMouseEnter={setTitleIfTruncated}>{row.partNumber}</span>
       </div>
 
       {/* Material — 160px */}
       <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-3" style={{ width: 160 }}>
-        <span className="text-xs leading-tight truncate whitespace-nowrap" title={materialLine}>{materialLine}</span>
-        <span className="text-[11px] text-muted-foreground leading-tight truncate mt-0.5" title={row.materialSpecName ?? ""}>{row.materialSpecName ?? "—"}</span>
+        <span className="text-xs leading-tight truncate whitespace-nowrap" onMouseEnter={setTitleIfTruncated}>{materialLine}</span>
+        <span className="text-[11px] text-muted-foreground leading-tight truncate mt-0.5" onMouseEnter={setTitleIfTruncated}>{row.materialSpecName ?? "—"}</span>
       </div>
 
       {/* Vendor — 140px */}
       <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-3" style={{ width: 140 }}>
         <div className="flex items-center gap-1 min-w-0">
-          <span className="text-xs leading-tight truncate" title={row.effectiveVendorName ?? "—"}>{row.effectiveVendorName ?? "—"}</span>
+          <span className="text-xs leading-tight truncate" onMouseEnter={setTitleIfTruncated}>{row.effectiveVendorName ?? "—"}</span>
           {row.vendorOverrideId !== null && <span className="text-[10px] text-amber-500/80 shrink-0 leading-tight">(ov)</span>}
         </div>
-        <span className="text-[11px] font-mono text-muted-foreground leading-tight truncate mt-0.5" title={row.vendorPartNumber ?? "—"}>
+        <span className="text-[11px] font-mono text-muted-foreground leading-tight truncate mt-0.5" onMouseEnter={setTitleIfTruncated}>
           {row.vendorPartNumber ?? "—"}
         </span>
       </div>
@@ -586,15 +595,30 @@ function PurchasingCard({ row, selected, isOpen, subStatuses, onSelectToggle, on
       {/* Procurement — 110px */}
       <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-3" style={{ width: 110 }}>
         <div className="leading-tight"><ProcurementChip code={row.procurementCategory} /></div>
-        <span className={`text-[11px] tabular-nums leading-tight mt-0.5 ${stale ? "text-amber-500" : "text-muted-foreground"}`}>
-          {formatCost(row.materialCost)}
-        </span>
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className={`text-[11px] tabular-nums leading-tight mt-0.5 cursor-default ${stale ? "text-amber-500" : "text-muted-foreground"}`}>
+                {formatCost(row.materialCost)}
+              </span>
+            </TooltipTrigger>
+            {row.costUpdatedAt && (
+              <TooltipContent side="top">
+                Last updated {new Date(row.costUpdatedAt).toLocaleDateString("en-CA")}
+              </TooltipContent>
+            )}
+          </Tooltip>
+        </TooltipProvider>
       </div>
 
       {/* Project / Qty / Due / Priority — 120px */}
       <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-2" style={{ width: 120 }}>
         <div className="flex items-center gap-1 leading-tight min-w-0">
-          <ProjectBadge projectNumbers={row.projectNumbers} />
+          {row.rowType === "Batch" ? (
+            <span className="text-[10px] text-muted-foreground font-medium whitespace-nowrap shrink-0">Batch: {row.workOrderIds.length}</span>
+          ) : (
+            <ProjectBadge projectNumbers={row.projectNumbers} projectColors={row.projectColors} />
+          )}
           <span className="text-[11px] tabular-nums whitespace-nowrap truncate">
             <span className="text-muted-foreground text-[10px]">Qty:</span>{" "}
             {parseFloat(row.demandQty)}→{parseFloat(row.plannedQty)}
@@ -869,7 +893,7 @@ function GridView({ rows, groups, selectedRowIds, openRowId, visibleCols, sortCo
         const stale = isCostStale(row.costUpdatedAt);
         return <span className={`text-xs tabular-nums ${stale ? "text-amber-500" : ""}`}>{formatCost(row.materialCost)}</span>;
       }
-      case "projectId":     return <ProjectBadge projectNumbers={row.projectNumbers} />;
+      case "projectId":     return <ProjectBadge projectNumbers={row.projectNumbers} projectColors={row.projectColors} />;
       case "priority":      return <span className="text-xs tabular-nums">{row.priority ?? "—"}</span>;
       case "dueDate":       return <span className="text-xs text-muted-foreground">{formatDate(row.dueDate)}</span>;
       case "purchaseState": return <PurchaseStateIcon state={row.purchaseStepState} />;
@@ -1384,8 +1408,8 @@ export default function PurchasingPage() {
           )}
         </div>
 
-        {/* Right: SO panel or detail panel (mutually exclusive) */}
-        <div className="w-[360px] shrink-0 border-l border-border flex flex-col overflow-hidden">
+        {/* Right: SO panel or detail panel (mutually exclusive) — 35% matches mockup */}
+        <div className="shrink-0 border-l border-border flex flex-col overflow-hidden" style={{ width: "35%" }}>
           {soOpen ? (
             <SupplyOrderPanel
               selectedRows={selectedRows}

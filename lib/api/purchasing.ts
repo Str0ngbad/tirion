@@ -12,6 +12,7 @@ export type PurchasingRowWire = {
   partNumber: string;
   partName: string;
   projectNumbers: string[];
+  projectColors: Record<string, string | null>; // projectNumber → project.color
   materialSpecName: string | null;
   stockSize: string | null;
   blankLength: string | null; // Decimal serialized as string
