@@ -239,10 +239,10 @@ export function SupplyOrderPanel({
                   <th className="px-2 py-1.5 text-right font-medium text-muted-foreground whitespace-nowrap w-14">
                     Qty
                   </th>
-                  <th className="px-2 py-1.5 text-right font-medium text-muted-foreground whitespace-nowrap w-[76px]">
+                  <th className="px-2 py-1.5 text-right font-medium text-muted-foreground whitespace-nowrap w-[108px]">
                     Unit Cost
                   </th>
-                  <th className="px-2 py-1.5 text-right font-medium text-muted-foreground whitespace-nowrap w-[72px]">
+                  <th className="px-2 py-1.5 text-right font-medium text-muted-foreground whitespace-nowrap w-[90px]">
                     Subtotal
                   </th>
                 </tr>

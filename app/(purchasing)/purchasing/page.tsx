@@ -75,10 +75,10 @@ const COLUMNS: ColMeta[] = [
   { id: "partName",       label: "Part Name",     width: "min-w-[180px] w-[180px]",  sortable: true  },
   { id: "materialSpec",   label: "Material",      width: "min-w-[120px] w-[120px]",  sortable: true  },
   { id: "stockSize",      label: "Stock Size",    width: "min-w-[110px]",            sortable: true  },
-  { id: "blankLength",    label: "Length",        width: "min-w-[64px] w-[64px]",    sortable: false, hiddenByDefault: true },
+  { id: "blankLength",    label: "Length",        width: "min-w-[64px] w-[64px]",    sortable: false },
   { id: "procType",       label: "Proc Type",     width: "min-w-[110px] w-[110px]",  sortable: true  },
   { id: "vendor",         label: "Vendor",        width: "min-w-[140px] w-[140px]",  sortable: true  },
-  { id: "vendorPartNum",  label: "Vendor Part #", width: "min-w-[130px] w-[130px]",  sortable: false, hiddenByDefault: true },
+  { id: "vendorPartNum",  label: "Vendor Part #", width: "min-w-[130px] w-[130px] max-w-[200px]",  sortable: false },
   { id: "demandQty",      label: "Demand",        width: "min-w-[60px] w-[60px]",    sortable: true, numeric: true },
   { id: "plannedQty",     label: "Planned",       width: "min-w-[60px] w-[60px]",    sortable: true, numeric: true },
   { id: "cumulativeQty",  label: "Cumulative",    width: "min-w-[72px] w-[72px]",    sortable: true, numeric: true, hiddenByDefault: true },
@@ -570,19 +570,19 @@ function PurchasingCard({ row, selected, isOpen, subStatuses, onSelectToggle, on
       </div>
 
       {/* Part */}
-      <div className="flex-1 min-w-0 flex flex-col justify-center py-2.5 pl-1 pr-3">
+      <div className="flex-1 min-w-0 flex flex-col justify-center py-2.5 pl-1 pr-1">
         <span className="text-xs font-semibold leading-tight truncate" onMouseEnter={setTitleIfTruncated}>{row.partName}</span>
         <span className="text-[11px] font-mono text-muted-foreground leading-tight truncate mt-0.5" onMouseEnter={setTitleIfTruncated}>{row.partNumber}</span>
       </div>
 
-      {/* Material — 160px */}
-      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-3" style={{ width: 160 }}>
+      {/* Material — 136px */}
+      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-2" style={{ width: 136 }}>
         <span className="text-xs leading-tight truncate whitespace-nowrap" onMouseEnter={setTitleIfTruncated}>{materialLine}</span>
         <span className="text-[11px] text-muted-foreground leading-tight truncate mt-0.5" onMouseEnter={setTitleIfTruncated}>{row.materialSpecName ?? "—"}</span>
       </div>
 
       {/* Vendor — 140px */}
-      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-3" style={{ width: 140 }}>
+      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-2" style={{ width: 140 }}>
         <div className="flex items-center gap-1 min-w-0">
           <span className="text-xs leading-tight truncate" onMouseEnter={setTitleIfTruncated}>{row.effectiveVendorName ?? "—"}</span>
           {row.vendorOverrideId !== null && <span className="text-[10px] text-amber-500/80 shrink-0 leading-tight">(ov)</span>}
@@ -593,7 +593,7 @@ function PurchasingCard({ row, selected, isOpen, subStatuses, onSelectToggle, on
       </div>
 
       {/* Procurement — 110px */}
-      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-3" style={{ width: 110 }}>
+      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-2" style={{ width: 110 }}>
         <div className="leading-tight"><ProcurementChip code={row.procurementCategory} /></div>
         <TooltipProvider>
           <Tooltip>
@@ -611,8 +611,8 @@ function PurchasingCard({ row, selected, isOpen, subStatuses, onSelectToggle, on
         </TooltipProvider>
       </div>
 
-      {/* Project / Qty / Due / Priority — 120px */}
-      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-2" style={{ width: 120 }}>
+      {/* Project / Qty / Due / Priority — 128px */}
+      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-2" style={{ width: 128 }}>
         <div className="flex items-center gap-1 leading-tight min-w-0">
           {row.rowType === "Batch" ? (
             <span className="text-[10px] text-muted-foreground font-medium whitespace-nowrap shrink-0">Batch: {row.workOrderIds.length}</span>
@@ -637,7 +637,7 @@ function PurchasingCard({ row, selected, isOpen, subStatuses, onSelectToggle, on
       </div>
 
       {/* Status — 90px */}
-      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-3" style={{ width: 90 }}>
+      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-2" style={{ width: 90 }}>
         <div className="flex items-center gap-1.5 leading-tight">
           <InlineStatePopover row={row} onMarkOnHand={onMarkOnHand} />
           <InlineSubStatusPopover row={row} subStatuses={subStatuses} onSubStatusChange={onSubStatusChange} />
@@ -654,35 +654,54 @@ function PurchasingCard({ row, selected, isOpen, subStatuses, onSelectToggle, on
 
 // ─── Card group headers ───────────────────────────────────────────────────────
 
-function CardVendorGroupHeader({ vendorName, rowCount, expanded, onToggle }: {
+function CardVendorGroupHeader({ vendorName, rowCount, expanded, onToggle, triState, onCheckChange }: {
   vendorName: string; rowCount: number; expanded: boolean; onToggle: () => void;
+  triState: boolean | "indeterminate";
+  onCheckChange: (checked: boolean) => void;
 }) {
   return (
-    <button type="button" onClick={onToggle}
-      className="w-full flex items-center justify-between py-1.5 px-1 text-xs font-semibold text-foreground hover:text-foreground/80 transition-colors border-b border-border/60 mb-2 mt-1">
-      <div className="flex items-center gap-2">
-        <span>{vendorName}</span>
-        <span className="text-muted-foreground font-normal">({rowCount})</span>
+    <div className="w-full flex items-center py-1.5 px-1 border-b border-border/60 mb-2 mt-1">
+      <div onClick={(e) => e.stopPropagation()} className="mr-2 shrink-0">
+        <Checkbox
+          checked={triState}
+          onCheckedChange={(checked) => onCheckChange(checked === true)}
+          className="h-3.5 w-3.5"
+        />
       </div>
-      {expanded ? <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" /> : <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />}
-    </button>
+      <button type="button" onClick={onToggle}
+        className="flex items-center justify-between flex-1 text-xs font-semibold text-foreground hover:text-foreground/80 transition-colors">
+        <div className="flex items-center gap-2">
+          <span>{vendorName}</span>
+          <span className="text-muted-foreground font-normal">({rowCount})</span>
+        </div>
+        {expanded ? <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" /> : <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />}
+      </button>
+    </div>
   );
 }
 
-function CardMaterialSubGroupHeader({ materialSpecName, rowCount }: {
+function CardMaterialSubGroupHeader({ materialSpecName, rowCount, triState, onCheckChange }: {
   materialSpecName: string; rowCount: number;
+  triState: boolean | "indeterminate";
+  onCheckChange: (checked: boolean) => void;
 }) {
   return (
-    <div className="px-1 py-0.5 mb-1.5">
+    <div className="flex items-center gap-2 px-1 py-0.5 mb-1.5">
+      <Checkbox
+        checked={triState}
+        onCheckedChange={(checked) => onCheckChange(checked === true)}
+        className="h-3.5 w-3.5 shrink-0"
+        onClick={(e) => e.stopPropagation()}
+      />
       <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">{materialSpecName}</span>
-      <span className="text-[11px] text-muted-foreground/50 ml-1.5">({rowCount})</span>
+      <span className="text-[11px] text-muted-foreground/50">({rowCount})</span>
     </div>
   );
 }
 
 // ─── Card view ────────────────────────────────────────────────────────────────
 
-function CardView({ groups, selectedRowIds, openRowId, subStatuses, onSelectToggle, onRowClick, onMarkOnHand, onSubStatusChange }: {
+function CardView({ groups, selectedRowIds, openRowId, subStatuses, onSelectToggle, onRowClick, onMarkOnHand, onSubStatusChange, onGroupSelect }: {
   groups: VendorGroup[];
   selectedRowIds: Set<string>;
   openRowId: string | null;
@@ -691,6 +710,7 @@ function CardView({ groups, selectedRowIds, openRowId, subStatuses, onSelectTogg
   onRowClick: (rowId: string) => void;
   onMarkOnHand: (row: PurchasingRowWire) => void;
   onSubStatusChange: (row: PurchasingRowWire, subStatusId: number | null) => void;
+  onGroupSelect: (rowIds: string[], select: boolean) => void;
 }) {
   const [expandedVendors, setExpandedVendors] = useState<Set<string>>(() => {
     const s = new Set<string>();
@@ -720,6 +740,9 @@ function CardView({ groups, selectedRowIds, openRowId, subStatuses, onSelectTogg
       {groups.map((vg) => {
         const expanded = expandedVendors.has(vg.vendorName);
         const totalRows = vg.subGroups.reduce((s, sg) => s + sg.rows.length, 0);
+        const allVgRowIds = vg.subGroups.flatMap((sg) => sg.rows.map((r) => r.rowId));
+        const vgSelectedCount = allVgRowIds.filter((id) => selectedRowIds.has(id)).length;
+        const vgTriState: boolean | "indeterminate" = vgSelectedCount === 0 ? false : vgSelectedCount === allVgRowIds.length ? true : "indeterminate";
         return (
           <div key={vg.vendorName}>
             <CardVendorGroupHeader
@@ -727,12 +750,20 @@ function CardView({ groups, selectedRowIds, openRowId, subStatuses, onSelectTogg
               rowCount={totalRows}
               expanded={expanded}
               onToggle={() => toggleVendor(vg.vendorName)}
+              triState={vgTriState}
+              onCheckChange={(checked) => onGroupSelect(allVgRowIds, checked)}
             />
-            {expanded && vg.subGroups.map((sg) => (
+            {expanded && vg.subGroups.map((sg) => {
+              const sgRowIds = sg.rows.map((r) => r.rowId);
+              const sgSelectedCount = sgRowIds.filter((id) => selectedRowIds.has(id)).length;
+              const sgTriState: boolean | "indeterminate" = sgSelectedCount === 0 ? false : sgSelectedCount === sgRowIds.length ? true : "indeterminate";
+              return (
               <div key={sg.materialSpecName} className="mb-3">
                 <CardMaterialSubGroupHeader
                   materialSpecName={sg.materialSpecName}
                   rowCount={sg.rows.length}
+                  triState={sgTriState}
+                  onCheckChange={(checked) => onGroupSelect(sgRowIds, checked)}
                 />
                 <div className="flex flex-col gap-1.5">
                   {sg.rows.map((row) => (
@@ -750,7 +781,8 @@ function CardView({ groups, selectedRowIds, openRowId, subStatuses, onSelectTogg
                   ))}
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         );
       })}
@@ -884,16 +916,33 @@ function GridView({ rows, groups, selectedRowIds, openRowId, visibleCols, sortCo
         </span>
       );
       case "vendorPartNum": return row.vendorPartNumber
-        ? <span className="text-xs font-mono text-muted-foreground">{row.vendorPartNumber}</span>
+        ? <span className="text-xs font-mono text-muted-foreground truncate block max-w-[180px]" onMouseEnter={setTitleIfTruncated}>{row.vendorPartNumber}</span>
         : <span className="text-muted-foreground/30 text-xs">—</span>;
       case "demandQty":     return <span className="text-xs tabular-nums">{parseFloat(row.demandQty)}</span>;
       case "plannedQty":    return <span className="text-xs tabular-nums">{parseFloat(row.plannedQty)}</span>;
       case "cumulativeQty": return <span className="text-xs tabular-nums">{parseFloat(row.cumulativeQty)}</span>;
       case "cost": {
         const stale = isCostStale(row.costUpdatedAt);
-        return <span className={`text-xs tabular-nums ${stale ? "text-amber-500" : ""}`}>{formatCost(row.materialCost)}</span>;
+        return (
+          <TooltipProvider>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className={`text-xs tabular-nums cursor-default ${stale ? "text-amber-500" : ""}`}>{formatCost(row.materialCost)}</span>
+              </TooltipTrigger>
+              {row.costUpdatedAt && (
+                <TooltipContent side="top">
+                  Last updated {new Date(row.costUpdatedAt).toLocaleDateString("en-CA")}
+                </TooltipContent>
+              )}
+            </Tooltip>
+          </TooltipProvider>
+        );
       }
-      case "projectId":     return <ProjectBadge projectNumbers={row.projectNumbers} projectColors={row.projectColors} />;
+      case "projectId":
+        if (row.rowType === "Batch") {
+          return <span className="text-[10px] text-muted-foreground font-medium whitespace-nowrap">Batch: {row.workOrderIds.length}</span>;
+        }
+        return <ProjectBadge projectNumbers={row.projectNumbers} projectColors={row.projectColors} />;
       case "priority":      return <span className="text-xs tabular-nums">{row.priority ?? "—"}</span>;
       case "dueDate":       return <span className="text-xs text-muted-foreground">{formatDate(row.dueDate)}</span>;
       case "purchaseState": return <PurchaseStateIcon state={row.purchaseStepState} />;
@@ -926,6 +975,7 @@ function GridView({ rows, groups, selectedRowIds, openRowId, visibleCols, sortCo
         {visibleColsList.map((c) => (
           <td key={c.id} className={td}>{cellContent(row, c.id)}</td>
         ))}
+        <td className="border-b border-border/40" />
       </tr>
     );
   }
@@ -950,6 +1000,7 @@ function GridView({ rows, groups, selectedRowIds, openRowId, visibleCols, sortCo
                 </span>
               </th>
             ))}
+            <th className="sticky top-0 z-10 bg-card border-b border-border" />
           </tr>
         </thead>
         <tbody>
@@ -960,7 +1011,7 @@ function GridView({ rows, groups, selectedRowIds, openRowId, visibleCols, sortCo
                   <GridVendorGroupHeader
                     vendorName={vg.vendorName}
                     rowCount={vg.subGroups.reduce((s, m) => s + m.rows.length, 0)}
-                    colSpan={visibleColsList.length + 1}
+                    colSpan={visibleColsList.length + 2}
                     expanded={expandedVendors.has(vg.vendorName)}
                     onToggle={() => toggleVendor(vg.vendorName)}
                   />
@@ -969,7 +1020,7 @@ function GridView({ rows, groups, selectedRowIds, openRowId, visibleCols, sortCo
                       <GridMaterialSubGroupHeader
                         materialSpecName={mg.materialSpecName}
                         rowCount={mg.rows.length}
-                        colSpan={visibleColsList.length + 1}
+                        colSpan={visibleColsList.length + 2}
                       />
                       {mg.rows.map((row) => renderGridRow(row))}
                     </React.Fragment>
@@ -1126,6 +1177,15 @@ export default function PurchasingPage() {
     setSelectedRowIds((prev) => {
       const next = new Set(prev);
       next.has(rowId) ? next.delete(rowId) : next.add(rowId);
+      return next;
+    });
+  }
+
+  function handleGroupSelect(rowIds: string[], select: boolean) {
+    setSelectedRowIds((prev) => {
+      const next = new Set(prev);
+      if (select) rowIds.forEach((id) => next.add(id));
+      else rowIds.forEach((id) => next.delete(id));
       return next;
     });
   }
@@ -1387,6 +1447,7 @@ export default function PurchasingPage() {
               onRowClick={handleRowClick}
               onMarkOnHand={handleMarkOnHand}
               onSubStatusChange={handleSubStatusChange}
+              onGroupSelect={handleGroupSelect}
             />
           ) : (
             <GridView
