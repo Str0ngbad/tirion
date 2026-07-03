@@ -33,6 +33,9 @@ vi.mock("@/lib/db/client", () => ({
     supplyOrderLineAllocation: {
       findFirst: vi.fn(),
     },
+    workOrderNote: {
+      findMany: vi.fn(),
+    },
   },
 }));
 
@@ -50,6 +53,7 @@ const mockPrisma = prisma as unknown as {
   blocker: { findFirst: ReturnType<typeof vi.fn> };
   definitionChangeFlag: { findMany: ReturnType<typeof vi.fn> };
   supplyOrderLineAllocation: { findFirst: ReturnType<typeof vi.fn> };
+  workOrderNote: { findMany: ReturnType<typeof vi.fn> };
 };
 
 // ─── Fixtures ─────────────────────────────────────────────────────────────────
@@ -61,7 +65,6 @@ function makeWOFixture(overrides: Record<string, unknown> = {}) {
     topLevelIndex: 3,
     priority: 5,
     dueDate: null,
-    notes: null,
     vendorOverrideId: null,
     batchId: null,
     partId: 42,
@@ -81,11 +84,13 @@ function makeWOFixture(overrides: Record<string, unknown> = {}) {
       binMax: 20,
       blankLength: new Prisma.Decimal(12),
       vendorPartNumber: "SR-001",
+      stockSize: "1\" OD x 12\"",
       partCost: new Prisma.Decimal(5.5),
       partCostUpdatedAt: new Date("2025-01-01"),
       defaultVendorId: 7,
       defaultVendor: { vendorId: 7, vendorName: "Acme Metals" },
       materialSpec: { materialName: "4140 Steel" },
+      procurementCategory: { categoryName: "Pre-Cut" },
     },
     vendorOverride: null,
     batch: null,
@@ -97,6 +102,7 @@ function makeWOFixture(overrides: Record<string, unknown> = {}) {
         state: "Complete",
         subStatusId: null,
         subStatusNote: null,
+        startedAt: new Date("2025-03-01"),
         completedQty: new Prisma.Decimal(50),
         processType: { processCode: "MACHINING", processName: "Machining" },
         subStatus: null,
@@ -107,6 +113,7 @@ function makeWOFixture(overrides: Record<string, unknown> = {}) {
         state: "Ready",
         subStatusId: null,
         subStatusNote: null,
+        startedAt: null,
         completedQty: null,
         processType: { processCode: "PURCHASE", processName: "Purchasing" },
         subStatus: null,
@@ -140,6 +147,7 @@ function setupCommonMocks() {
   mockPrisma.part.findUniqueOrThrow.mockResolvedValue(makePartFixture());
   mockPrisma.bOM.findMany.mockResolvedValue([]);
   mockPrisma.workOrder.findMany.mockResolvedValue([]);
+  mockPrisma.workOrderNote.findMany.mockResolvedValue([]);
 }
 
 beforeEach(() => {
@@ -315,7 +323,7 @@ describe("getWorkOrderDetail", () => {
     expect(bc).not.toBeNull();
     expect(bc!.batchId).toBe(5);
     expect(bc!.batchStatus).toBe("Active");
-    expect(bc!.memberCount).toBe(2);
+    expect(bc!.memberCount).toBe(2); // 2 non-cancelled members
     // MAX priority across non-cancelled members: max(3, 7) = 7
     expect(bc!.batchPriority).toBe(7);
     // MIN due date across non-cancelled members: Aug < Sep
@@ -365,7 +373,7 @@ describe("getWorkOrderDetail", () => {
     const result = await getWorkOrderDetail(1001);
 
     const bc = result.wo.batchContext;
-    expect(bc!.memberCount).toBe(2); // total count includes cancelled
+    expect(bc!.memberCount).toBe(1); // non-cancelled count (1 Open, 1 Cancelled → 1)
     expect(bc!.batchPriority).toBe(2); // cancelled member's priority 99 excluded
     expect(bc!.batchDueDate).toEqual(new Date("2026-10-01")); // cancelled date excluded
   });
@@ -416,10 +424,13 @@ describe("getBatchDetail", () => {
         binMax: null,
         blankLength: null,
         vendorPartNumber: null,
+        stockSize: null,
         partCost: null,
         partCostUpdatedAt: null,
         defaultVendorId: null,
         defaultVendor: null,
+        materialSpec: null,
+        procurementCategory: null,
       },
       memberWOs: [
         {
@@ -429,7 +440,7 @@ describe("getBatchDetail", () => {
           dueDate: null,
           vendorOverrideId: null,
           vendorOverride: null,
-          project: { projectNumber: "10030" },
+          project: { projectNumber: "10030", color: "blue" },
           part: { partNumber: "P-200" },
           steps: [
             {
@@ -437,6 +448,7 @@ describe("getBatchDetail", () => {
               stepIndex: 1,
               state: "Ready",
               subStatusId: null,
+              startedAt: null,
               completedQty: null,
               processType: { processCode: "PURCHASE", processName: "Purchasing" },
               subStatus: null,
@@ -451,7 +463,7 @@ describe("getBatchDetail", () => {
           dueDate: null,
           vendorOverrideId: null,
           vendorOverride: null,
-          project: { projectNumber: "10121" },
+          project: { projectNumber: "10121", color: null },
           part: { partNumber: "P-200" },
           steps: [
             {
@@ -459,6 +471,7 @@ describe("getBatchDetail", () => {
               stepIndex: 1,
               state: "Ready",
               subStatusId: null,
+              startedAt: null,
               completedQty: null,
               processType: { processCode: "PURCHASE", processName: "Purchasing" },
               subStatus: null,

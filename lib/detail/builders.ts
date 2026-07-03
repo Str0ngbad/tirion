@@ -4,6 +4,7 @@ import type {
   DetailAuditEntry,
   DetailBlocker,
   DetailDefinitionFlag,
+  WONoteEntry,
 } from "./types";
 
 const EIGHTEEN_MONTHS_MS = 18 * 30 * 24 * 60 * 60 * 1000;
@@ -120,6 +121,25 @@ export async function buildWOAuditLog(
     changedByDisplayName: e.changedBy.displayName,
     timestamp: e.timestamp,
     note: e.note,
+  }));
+}
+
+export async function buildWONotes(workOrderId: number): Promise<WONoteEntry[]> {
+  const notes = await prisma.workOrderNote.findMany({
+    where: { workOrderId },
+    orderBy: { createdAt: "desc" },
+    include: {
+      createdBy: { select: { displayName: true } },
+      updatedBy: { select: { displayName: true } },
+    },
+  });
+  return notes.map((n) => ({
+    woNoteId: n.woNoteId,
+    note: n.note,
+    createdByDisplayName: n.createdBy.displayName,
+    createdAt: n.createdAt,
+    updatedByDisplayName: n.updatedBy?.displayName ?? null,
+    updatedAt: n.updatedAt,
   }));
 }
 

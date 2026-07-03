@@ -98,7 +98,7 @@ async function seedAuditActions() {
     { actionName: "StepSkipped", category: "Step", description: "Step transitioned to Skipped" },
     { actionName: "InferredStepSkip", category: "Step", description: "Step marked Skipped by inference (out-of-sequence completion)" },
 
-    // WO (17)
+    // WO (20)
     { actionName: "WOStateChanged", category: "WO", description: "WOStatus transition (Unreleased → Open, Open → Complete, etc.)" },
     { actionName: "WOCompleted", category: "WO", description: "WO status transition to Complete via standard execution" },
     { actionName: "WOStockFulfillmentReleased", category: "WO", description: "Stock Fulfillment Release event — sets stockFulfillmentReviewedAt. WOStatus unchanged for Pass-Through WOs" },
@@ -215,6 +215,11 @@ async function seedAuditActions() {
     { actionName: "ProcessTypeSubStatusReactivated", category: "Configuration", description: "ProcessTypeSubStatus isActive restored to true" },
     { actionName: "ProcessTypeSubStatusesReordered", category: "Configuration", description: "ProcessTypeSubStatus displayOrder values updated via drag-to-reorder" },
     { actionName: "ProcurementCategoriesReordered", category: "Configuration", description: "ProcurementCategory displayOrder values updated via drag-to-reorder" },
+
+    // Notes (3)
+    { actionName: "WorkOrderNoteAdded", category: "WO", description: "Note added to a Work Order" },
+    { actionName: "WorkOrderNoteEdited", category: "WO", description: "Work Order note text edited in place" },
+    { actionName: "WorkOrderStepNoteAdded", category: "WO", description: "Append-only note added to a Work Order Step (process note)" },
   ];
 
   for (const aa of auditActions) {

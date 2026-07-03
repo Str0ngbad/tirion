@@ -1910,3 +1910,37 @@ This is a correct implementation of the spec's intent — not a deviation from i
   instead) if fine-grained purchasing access control is desired before Rev 2.
 
 ---
+
+## 2026-07-03 — WorkOrderStep.notes orphaned column
+
+**Phase:** Phase 6 — Detail Panel backend gaps
+**Spec section:** spec/detail_panel_spec.md — Process Notes section
+**Discovered by:** Claude Code, during Phase 6 audit pass
+**Status:** Resolved-Accepted (pending cleanup)
+**Commit:** (Phase 6 commit hash — to be backfilled)
+
+### What the spec says
+
+The Detail Panel spec describes process-level notes as append-only entries
+attached to a specific Work Order Step — not a plain text field on the step record.
+
+### What was discovered
+
+`WorkOrderStep` has a `notes String?` column that predates the locked Detail Panel
+spec. This field is not referenced by any service, route, or component — it is an
+orphan. Phase 6 added `WorkOrderStepNote` (append-only, fully attributed) to
+fulfill the spec. The `WorkOrderStep.notes` column was not dropped because:
+1. It requires an explicit migration.
+2. Production safety requires confirming no data exists before dropping.
+
+### Resolution
+
+Accepted as a known orphan. Should be dropped in a future cleanup migration
+after confirming no production data exists in the field. The new
+`WorkOrderStepNote` table is the canonical implementation.
+
+### Files affected
+
+- `prisma/schema.prisma` — `WorkOrderStep.notes String?` (orphaned, not dropped)
+
+---

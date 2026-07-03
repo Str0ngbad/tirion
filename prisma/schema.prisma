@@ -222,7 +222,6 @@ model WorkOrder {
   vendorOverrideId            Int?      // buyer-set per-WO vendor override; null = use Part.defaultVendor
   stockFulfillmentReviewedAt  DateTime? // stamped when WO has a Stock Fulfillment decision recorded
   bomPath                     String[]  // leaf-first ancestry chain: "{partNumber} {partName}" per ancestor. Index 0 = immediate parent, last = top-level ref. Empty for top-level WOs.
-  notes                       String?
   createdAt                   DateTime  @default(now())
 
   // Relations
@@ -235,6 +234,7 @@ model WorkOrder {
   vendorOverride  Vendor?           @relation("WOVendorOverride", fields: [vendorOverrideId], references: [vendorId])
   steps           WorkOrderStep[]
   supplyOrderAllocations SupplyOrderLineAllocation[]
+  woNotes         WorkOrderNote[]
 }
 
 enum WOStatus {
@@ -264,6 +264,7 @@ model WorkOrderStep {
   processType   ProcessType           @relation(fields: [processTypeId], references: [processTypeId])
   subStatus     ProcessTypeSubStatus? @relation(fields: [subStatusId], references: [processTypeSubStatusId])
   assignedUser  User?                 @relation(fields: [assignedUserId], references: [userId])
+  stepNotes     WorkOrderStepNote[]
 }
 
 enum StepState {
@@ -457,6 +458,9 @@ model User {
   flagsCreated         DefinitionChangeFlag[] @relation("FlagCreator")
   flagsResolved        DefinitionChangeFlag[] @relation("FlagResolver")
   auditLogs            AuditLog[]
+  woNotesCreated       WorkOrderNote[]        @relation("WONoteCreatedBy")
+  woNotesUpdated       WorkOrderNote[]        @relation("WONoteUpdatedBy")
+  stepNotesCreated     WorkOrderStepNote[]    @relation("WorkOrderStepNoteCreatedBy")
 }
 
 enum UserRole {
@@ -515,4 +519,33 @@ model AuditLog {
   action                AuditAction            @relation(fields: [auditActionId], references: [auditActionId])
   changedBy             User                   @relation(fields: [changedByUserId], references: [userId])
   definitionChangeFlags DefinitionChangeFlag[]
+
+  @@index([entityType, entityId, timestamp(sort: Desc)])
+}
+
+model WorkOrderNote {
+  woNoteId        Int       @id @default(autoincrement())
+  workOrderId     Int
+  workOrder       WorkOrder @relation(fields: [workOrderId], references: [workOrderId])
+  note            String
+  createdByUserId Int
+  createdBy       User      @relation("WONoteCreatedBy", fields: [createdByUserId], references: [userId])
+  createdAt       DateTime  @default(now())
+  updatedByUserId Int?
+  updatedBy       User?     @relation("WONoteUpdatedBy", fields: [updatedByUserId], references: [userId])
+  updatedAt       DateTime  @updatedAt
+
+  @@index([workOrderId])
+}
+
+model WorkOrderStepNote {
+  stepNoteId      Int           @id @default(autoincrement())
+  workOrderStepId Int
+  workOrderStep   WorkOrderStep @relation(fields: [workOrderStepId], references: [workOrderStepId])
+  note            String
+  createdByUserId Int
+  createdBy       User          @relation("WorkOrderStepNoteCreatedBy", fields: [createdByUserId], references: [userId])
+  createdAt       DateTime      @default(now())
+
+  @@index([workOrderStepId])
 }

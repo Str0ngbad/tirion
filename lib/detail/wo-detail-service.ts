@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db/client";
 import {
   buildPartLayer,
   buildWOAuditLog,
+  buildWONotes,
   buildBlocker,
   buildDefinitionFlags,
   buildIndicators,
@@ -33,6 +34,7 @@ export async function getWorkOrderDetail(
         include: {
           defaultVendor: { select: { vendorId: true, vendorName: true } },
           materialSpec: { select: { materialName: true } },
+          procurementCategory: { select: { categoryName: true } },
         },
       },
       vendorOverride: { select: { vendorId: true, vendorName: true } },
@@ -103,6 +105,7 @@ export async function getWorkOrderDetail(
     state: s.state,
     subStatusName: s.subStatus?.subStatusName ?? null,
     completedQty: s.completedQty,
+    startedAt: s.startedAt,
   }));
 
   const activeStepIdx = routingSteps.findIndex((s) =>
@@ -133,14 +136,17 @@ export async function getWorkOrderDetail(
     }
   }
 
-  const [blocker, definitionFlags, indicators, partLayer, auditLog] =
+  const [blocker, definitionFlags, indicators, partLayer, auditLog, woNotes] =
     await Promise.all([
       buildBlocker("WorkOrder", workOrderId),
       buildDefinitionFlags("WorkOrder", workOrderId),
       buildIndicators("WorkOrder", workOrderId, true, [workOrderId]),
       buildPartLayer(wo.partId, [workOrderId]),
       buildWOAuditLog(workOrderId),
+      buildWONotes(workOrderId),
     ]);
+
+  const lastActivityAt = auditLog[0]?.timestamp ?? null;
 
   // Batch context: when batched, aggregate member priority/dueDate and list top 3
   let batchContext: BatchContextData | null = null;
@@ -163,7 +169,7 @@ export async function getWorkOrderDetail(
     batchContext = {
       batchId: wo.batch.batchId,
       batchStatus: wo.batch.status,
-      memberCount: wo.batch.memberWOs.length,
+      memberCount: nonCancelled.length,
       batchPriority,
       batchDueDate,
       members: wo.batch.memberWOs.slice(0, 3).map((m) => ({
@@ -194,6 +200,9 @@ export async function getWorkOrderDetail(
         defaultVendorId: wo.part.defaultVendorId,
         defaultVendorName: wo.part.defaultVendor?.vendorName ?? null,
         vendorPartNumber: wo.part.vendorPartNumber,
+        materialSpecName: wo.part.materialSpec?.materialName ?? null,
+        stockSize: wo.part.stockSize,
+        procurementCategoryName: wo.part.procurementCategory?.categoryName ?? null,
         blankLength: wo.part.blankLength,
         materialCost: wo.part.partCost,
         costUpdatedAt: wo.part.partCostUpdatedAt,
@@ -234,7 +243,9 @@ export async function getWorkOrderDetail(
       },
       blocker,
       definitionFlags,
-      notes: wo.notes,
+      notes: null, // field removed from schema; replaced by woNotes below
+      woNotes,
+      lastActivityAt,
       indicators,
     },
     process: purchaseProcess ? { PURCHASE: purchaseProcess } : {},

@@ -32,6 +32,9 @@ export type PurchaseProcessCtx = {
   defaultVendorId: number | null;
   defaultVendorName: string | null;
   vendorPartNumber: string | null;
+  materialSpecName: string | null;
+  stockSize: string | null;
+  procurementCategoryName: string | null;
   blankLength: Decimal | null;
   materialCost: Decimal | null;
   costUpdatedAt: Date | null;
@@ -87,6 +90,9 @@ export function buildPurchaseProcess(ctx: PurchaseProcessCtx): PurchaseProcessDa
     defaultVendorId: ctx.defaultVendorId,
     defaultVendorName: ctx.defaultVendorName,
     vendorPartNumber: ctx.vendorPartNumber,
+    materialSpecName: ctx.materialSpecName,
+    stockSize: ctx.stockSize,
+    procurementCategoryName: ctx.procurementCategoryName,
     supplyOrderRefs,
     exceptions,
     blankLength: ctx.blankLength,

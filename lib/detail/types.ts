@@ -11,6 +11,7 @@ export type DetailRoutingStep = {
   state: string;
   subStatusName: string | null;
   completedQty: Decimal | null;
+  startedAt: Date | null;
 };
 
 export type DetailBlocker = {
@@ -65,6 +66,9 @@ export type PurchaseProcessData = {
   defaultVendorId: number | null;
   defaultVendorName: string | null;
   vendorPartNumber: string | null;
+  materialSpecName: string | null;
+  stockSize: string | null;
+  procurementCategoryName: string | null;
   supplyOrderRefs: DetailSupplyOrderRef[];
   exceptions: DetailException[];
   blankLength: Decimal | null;
@@ -78,6 +82,22 @@ export type PurchaseProcessData = {
 export type ProcessLayerData = {
   PURCHASE?: PurchaseProcessData;
   // Future: RECEIVE, MACHINING, ASSEMBLY, DISTRIBUTION
+};
+
+export type WONoteEntry = {
+  woNoteId: number;
+  note: string;
+  createdByDisplayName: string;
+  createdAt: Date;
+  updatedByDisplayName: string | null;
+  updatedAt: Date;
+};
+
+export type StepNoteEntry = {
+  stepNoteId: number;
+  note: string;
+  createdByDisplayName: string;
+  createdAt: Date;
 };
 
 export type PartLayerData = {
@@ -124,6 +144,7 @@ export type WOLayerData = {
   topLevelRef: string;
   priority: number | null;
   dueDate: Date | null;
+  lastActivityAt: Date | null;
   demandQty: Decimal;
   quantity: Decimal;
   partId: number;
@@ -134,15 +155,15 @@ export type WOLayerData = {
   routingSteps: DetailRoutingStep[];
   activeStepIndex: number | null;
   dependency: {
-    // For Assembly WOs: child readiness
     childReadiness: { completeCount: number; totalCount: number } | null;
     children: Array<{ workOrderId: number; partNumber: string; status: string; activeStepName: string | null }>;
-    // For component WOs: parent reference
     parentWO: { workOrderId: number; partNumber: string; partName: string } | null;
   };
   blocker: DetailBlocker | null;
   definitionFlags: DetailDefinitionFlag[];
+  // notes field removed (replaced by woNotes); kept as null compat for Step 3 component migration
   notes: string | null;
+  woNotes: WONoteEntry[];
   indicators: Array<{ type: "red" | "yellow" | "white"; label: string }>;
 };
 
@@ -156,6 +177,7 @@ export type BatchWOLayerData = {
   plannedQuantity: Decimal | null;
   priority: number | null;
   dueDate: Date | null;
+  lastActivityAt: Date | null;
   memberWOs: Array<{
     workOrderId: number;
     quantity: Decimal;
@@ -163,6 +185,7 @@ export type BatchWOLayerData = {
     topLevelRef: string;
     dueDate: Date | null;
   }>;
+  memberProjectRefs: Array<{ projectNumber: string; projectColor: string | null }>;
   routingSteps: DetailRoutingStep[];
   activeStepIndex: number | null;
   blocker: DetailBlocker | null;
