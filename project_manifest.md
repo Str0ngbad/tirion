@@ -19,9 +19,11 @@
 - app/(projects)/projects/_components/project-list-table.tsx — exports: ProjectListTable
 - app/(projects)/projects/new/page.tsx — default export
 - app/(projects)/projects/page.tsx — default export
+- app/(purchasing)/purchasing/page.tsx — default export
 - app/(stock-fulfillment)/stock-fulfillment/page.tsx — default export
 - app/_lib/use-truncated-title.ts — exports: useTruncatedTitle
 - app/api/v1/assemblies/[id]/bom-tree/route.ts — route handlers: GET
+- app/api/v1/batches/[id]/detail/route.ts — route handlers: GET
 - app/api/v1/batching/batches/[batchId]/planned-qty/route.ts — route handlers: PATCH
 - app/api/v1/batching/confirm-draft/route.ts — route handlers: POST
 - app/api/v1/batching/route.ts — route handlers: GET
@@ -70,6 +72,11 @@
 - app/api/v1/projects/[projectId]/validate/route.ts — route handlers: POST
 - app/api/v1/projects/[projectId]/wo-counts/route.ts — route handlers: GET
 - app/api/v1/projects/route.ts — route handlers: GET,POST
+- app/api/v1/purchasing/route.ts — route handlers: GET
+- app/api/v1/purchasing/supply-orders/route.ts — route handlers: POST
+- app/api/v1/purchasing/wos/[id]/on-hand/route.ts — route handlers: POST
+- app/api/v1/purchasing/wos/[id]/sub-status/route.ts — route handlers: PATCH
+- app/api/v1/purchasing/wos/[id]/vendor/route.ts — route handlers: PATCH
 - app/api/v1/routing-templates/[id]/deactivate/route.ts — route handlers: POST
 - app/api/v1/routing-templates/[id]/reactivate/route.ts — route handlers: POST
 - app/api/v1/routing-templates/[id]/route.ts — route handlers: GET,PATCH
@@ -92,6 +99,10 @@
 - app/api/v1/vendors/route.ts — route handlers: GET,POST
 - app/api/v1/views/[id]/route.ts — route handlers: DELETE,GET,PATCH
 - app/api/v1/views/route.ts — route handlers: GET,POST
+- app/api/v1/work-orders/[id]/detail/route.ts — route handlers: GET
+- app/api/v1/work-orders/[id]/notes/[noteId]/route.ts — route handlers: PATCH
+- app/api/v1/work-orders/[id]/notes/route.ts — route handlers: GET,POST
+- app/api/v1/work-orders/[id]/steps/[stepId]/notes/route.ts — route handlers: GET,POST
 - app/bom-editor/[assemblyId]/page.tsx — default export
 - app/bom-editor/_components/add-child-input-row.tsx — exports: AddChildInputRow
 - app/bom-editor/_components/assembly-identity-band.tsx — exports: AssemblyIdentityBand
@@ -214,7 +225,7 @@
 - app/mockups/project-creation/_data.ts — exports: INITIAL_PROJECTS,MOCK_PROJECT_ROUTING_TEMPLATES,PROJECT_COLORS,PROJECT_COLOR_MAP,createNewProject,getSessionProjects,resolvePartTemplate,setSessionProjects,topLevelWoSummary,woCountSummary
 - app/mockups/project-creation/_lib/validation.ts — exports: allPass,failCount,validatePart,validateProject,validateTree
 - app/mockups/project-creation/page.tsx — default export
-- app/mockups/purchasing/_data.ts — exports: PURCHASING_ROWS,formatCost,formatDate,formatDateTime,groupByVendor,isCostStale
+- app/mockups/purchasing/_data.ts — exports: PURCHASING_ROWS,VENDORS,formatCost,formatDate,formatDateTime,groupByVendor,isCostStale
 - app/mockups/purchasing/page.tsx — default export
 - app/mockups/routing-templates/[id]/page.tsx — default export
 - app/mockups/routing-templates/_components/add-step-dialog.tsx — default export
@@ -286,6 +297,7 @@
 - lib/api/bom.ts — exports: useAddBomChild,useBomTree,useBulkRemoveBomChildren,useRemoveBomChild,useUpdateBomQuantity
 - lib/api/client-error.ts
 - lib/api/client.ts — exports: CURRENT_USER_ID,apiFetch
+- lib/api/detail-panel.ts — exports: useBatchDetail,useWorkOrderDetail
 - lib/api/errors.ts — exports: handleApiError
 - lib/api/material-specs.ts — exports: useCreateMaterialSpec,useDeactivateMaterialSpec,useMaterialSpec,useMaterialSpecAuditLog,useMaterialSpecs,useReactivateMaterialSpec,useUpdateMaterialSpec
 - lib/api/parts.ts — exports: useAllActiveParts,useAssemblies,useBomChildren,useBomParents,useCreatePart,useDistinctValues,usePart,usePartAuditLog,usePartOpenWos,usePartsGrid,useProcessTypes,useSetPartActive,useUpdateInventoryLocation,useUpdatePart,useUpdateStockCount
@@ -293,6 +305,7 @@
 - lib/api/process-types.ts — exports: useProcessTypeAuditLog,useProcessTypeDetail,useProcessTypes,useUpdateProcessType
 - lib/api/procurement-categories.ts — exports: useCreateProcurementCategory,useDeactivateProcurementCategory,useProcurementCategories,useProcurementCategory,useProcurementCategoryAuditLog,useReactivateProcurementCategory,useReorderProcurementCategories,useUpdateProcurementCategory
 - lib/api/projects.ts — exports: useAddTopLevelItem,useArchiveProject,useBomTree,useCompileProject,useCreateProject,useDeleteProject,useProject,useProjects,useRemoveTopLevelItem,useUpdateProject,useUpdateTopLevelItem,useValidateProject
+- lib/api/purchasing.ts — exports: useCreateSupplyOrder,useMarkOnHand,usePurchasingViewData,useSetVendorOverride,useUpdateSubStatus
 - lib/api/query-client.ts — exports: makeQueryClient
 - lib/api/routing-templates.ts — exports: useCreateRoutingTemplate,useDeactivateRoutingTemplate,useProcessTypes,useReactivateRoutingTemplate,useRoutingTemplate,useRoutingTemplates,useUpdateRoutingTemplate
 - lib/api/stock-fulfillment.ts — exports: PROJECTS_QUERY_KEY,SF_QUERY_KEY,useFulfillFromStock,usePassThrough,useReconcileStock,useReleaseAll,useReleaseProject,useSfViewData
@@ -314,6 +327,11 @@
 - lib/bom/validate.ts — exports: BOM_DEPTH_HARD_LIMIT,validateDepthLimit,validateNoCycle
 - lib/db/client.ts — exports: prisma
 - lib/db/p2002.ts — exports: isP2002OnComposite,isP2002OnField
+- lib/detail/batch-detail-service.ts — exports: getBatchDetail
+- lib/detail/builders.ts — exports: buildBatchAuditLog,buildBlocker,buildDefinitionFlags,buildIndicators,buildPartLayer,buildWOAuditLog,buildWONotes,costStale
+- lib/detail/process-builders/purchase.ts — exports: buildPurchaseProcess
+- lib/detail/types.ts
+- lib/detail/wo-detail-service.ts — exports: getWorkOrderDetail
 - lib/errors/auth.ts
 - lib/errors/base.ts
 - lib/errors/batching-errors.ts
@@ -325,11 +343,13 @@
 - lib/errors/process-type.ts
 - lib/errors/procurement-category.ts
 - lib/errors/project.ts
+- lib/errors/purchasing-errors.ts
 - lib/errors/routing-template.ts
 - lib/errors/stock-fulfillment-errors.ts
 - lib/errors/user.ts
 - lib/errors/vendor.ts
 - lib/errors/view.ts
+- lib/errors/wo-notes.ts
 - lib/grids/filter-builder.ts — exports: buildPartWhereClause
 - lib/grids/schemas.ts — exports: GridQueryBodySchema
 - lib/grids/sort-builder.ts — exports: buildPartSortOrder
@@ -352,6 +372,10 @@
 - lib/procurement-categories/types.ts
 - lib/projects/schemas.ts — exports: AddTopLevelItemSchema,CreateProjectSchema,ListProjectsQuerySchema,UpdateProjectSchema,UpdateTopLevelItemSchema
 - lib/projects/service.ts — exports: addTopLevelItem,archiveProject,compileProject,createProject,deleteProject,getProjectById,getProjects,removeTopLevelItem,updateProject,updateTopLevelItem,validateProject
+- lib/purchasing/display.ts — exports: purchaseStepDisplayLabel
+- lib/purchasing/schemas.ts — exports: CreateSupplyOrderSchema,MarkOnHandSchema,SetVendorOverrideSchema,UpdateSubStatusSchema
+- lib/purchasing/service.ts — exports: createSupplyOrder,getPurchasingViewData,markOnHand,setVendorOverride,updateSubStatus
+- lib/purchasing/types.ts
 - lib/routing-templates/schemas.ts — exports: CreateRoutingTemplateSchema,ListRoutingTemplatesQuerySchema,RoutingTemplateStepInputSchema,UpdateRoutingTemplateSchema
 - lib/routing-templates/service.ts — exports: createRoutingTemplate,deactivateRoutingTemplate,getRoutingTemplate,listRoutingTemplates,reactivateRoutingTemplate,updateRoutingTemplate
 - lib/routing-templates/types.ts
@@ -369,6 +393,8 @@
 - lib/views/schemas.ts — exports: CreateViewSchema,FilterSchema,SortSpecSchema,UpdateViewSchema
 - lib/views/service.ts — exports: createView,deleteView,getView,listViews,updateView
 - lib/views/types.ts
+- lib/work-orders/notes-service.ts — exports: createStepNote,createWONote,listStepNotes,listWONotes,updateWONote
+- lib/work-orders/step-completion.ts — exports: completeStepAndAdvance,deriveReadyAfterCompletion
 
 ## components/
 
@@ -379,11 +405,28 @@
 - components/configuration/configuration-page-chrome.tsx — exports: ConfigurationPageChrome
 - components/configuration/deactivation-dialog.tsx — exports: DeactivationDialog
 - components/configuration/reference-list.tsx — exports: ReferenceList
+- components/detail-panel/detail-panel.tsx — exports: DetailPanel
+- components/detail-panel/sections/collapsible-section.tsx — exports: CollapsibleSection
+- components/detail-panel/sections/panel-actions.tsx — exports: PanelActions
+- components/detail-panel/sections/panel-active-wos.tsx — exports: PanelActiveWOs
+- components/detail-panel/sections/panel-audit-log.tsx — exports: PanelAuditLog
+- components/detail-panel/sections/panel-batch-context.tsx — exports: PanelBatchContext
+- components/detail-panel/sections/panel-blocker.tsx — exports: PanelBlocker
+- components/detail-panel/sections/panel-definition-flags.tsx — exports: PanelDefinitionFlags
+- components/detail-panel/sections/panel-dependency.tsx — exports: PanelDependency
+- components/detail-panel/sections/panel-header.tsx — exports: PanelHeader
+- components/detail-panel/sections/panel-inventory.tsx — exports: PanelInventory
+- components/detail-panel/sections/panel-notes.tsx — exports: PanelNotes
+- components/detail-panel/sections/panel-parents-children.tsx — exports: PanelParentsChildren
+- components/detail-panel/sections/panel-process-section.tsx — exports: PanelProcessSection
+- components/detail-panel/sections/panel-routing-detail.tsx — exports: PanelRoutingDetail
+- components/detail-panel/sections/panel-status.tsx — exports: PanelStatus
 - components/material-specs/material-spec-cascade-modal.tsx — exports: MaterialSpecCascadeModal
 - components/navigation/global-nav.tsx — exports: GlobalNav
 - components/navigation/navigation-config.ts — exports: NAV_ITEMS
 - components/process-type-chip.tsx — default export
 - components/project/project-id-pill.tsx — exports: ProjectIdPill
+- components/purchasing/supply-order-panel.tsx — exports: SupplyOrderPanel
 - components/query-provider.tsx — exports: QueryProvider
 - components/stock-fulfillment/reconcile-stock-modal.tsx — default export
 - components/theme-provider.tsx — exports: ThemeProvider
@@ -417,12 +460,17 @@
 ## tests/
 
 - tests/batching-service.test.ts
+- tests/detail-service.test.ts
+- tests/notes-service.test.ts
+- tests/purchasing-on-hand.test.ts
+- tests/purchasing-service.test.ts
 - tests/sanity.test.ts
 - tests/stock-fulfillment-service.test.ts
+- tests/work-order-step-completion.test.ts
 
 ## prisma/
 
-- prisma/schema.prisma — Prisma schema: 24 model(s), 12 enum(s)
+- prisma/schema.prisma — Prisma schema: 26 model(s), 12 enum(s)
 - prisma/migrations/20260510022221_init/migration.sql — migration SQL
 - prisma/migrations/20260521175345_add_vendor_lead_time_and_unique_name/migration.sql — migration SQL
 - prisma/migrations/20260521180000_material_spec_reconciliation/migration.sql — migration SQL
@@ -441,6 +489,8 @@
 - prisma/migrations/20260611181252_add_project_next_top_level_index/migration.sql — migration SQL
 - prisma/migrations/20260612192043_cascade_delete_project_top_level_items/migration.sql — migration SQL
 - prisma/migrations/20260613210227_add_wo_bom_path/migration.sql — migration SQL
+- prisma/migrations/20260630201035_add_wo_vendor_override/migration.sql — migration SQL
+- prisma/migrations/20260703170815_phase6_notes_audit_index/migration.sql — migration SQL
 - prisma/migrations/migration_lock.toml
 - prisma/seed.ts
 

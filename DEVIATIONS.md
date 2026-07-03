@@ -1944,3 +1944,25 @@ after confirming no production data exists in the field. The new
 - `prisma/schema.prisma` — `WorkOrderStep.notes String?` (orphaned, not dropped)
 
 ---
+
+## 2026-07-03 — WorkOrderStep.notes orphaned column left in schema; new WorkOrderStepNote is canonical
+
+**Phase:** _To be filled in._
+**Spec section:** spec/detail_panel_spec.md
+**Discovered by:** _To be filled in._
+**Status:** Captured (rationale TBD)
+**Commit:** 1f25aca4a52680d80acca5c616f70de4fe4f8a16
+
+### What was discovered
+
+_To be filled in._
+
+### Resolution
+
+_To be filled in._
+
+### Files affected
+
+_To be filled in._
+
+---
