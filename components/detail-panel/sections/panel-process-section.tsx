@@ -209,7 +209,7 @@ function VendorSubGroup({
   const hasOverride = vendorOverrideId !== null;
 
   const vendorList = (
-    <Command>
+    <Command filter={(value, search) => (value.toLowerCase().includes(search.toLowerCase()) ? 1 : 0)}>
       <CommandInput placeholder="Search vendors…" className="h-8 text-xs" />
       <CommandList>
         <CommandEmpty className="py-2 text-center text-xs text-muted-foreground">
