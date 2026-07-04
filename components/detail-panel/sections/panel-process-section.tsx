@@ -15,7 +15,6 @@ import {
   useStepNotes,
   useAddStepNote,
   useVendorList,
-  type VendorOption,
 } from "@/lib/api/detail-panel";
 
 // ─── Shared primitives ─────────────────────────────────────────────────────────
@@ -188,16 +187,18 @@ function SubStatusControl({
   );
 }
 
-// ─── Vendor override control ───────────────────────────────────────────────────
+// ─── Vendor sub-group (default + conditional override row) ────────────────────
 
-function VendorOverrideControl({
-  currentOverrideId,
-  currentOverrideName,
+function VendorSubGroup({
+  defaultVendorName,
+  vendorOverrideId,
+  overrideName,
   workOrderId,
   batchId,
 }: {
-  currentOverrideId: number | null;
-  currentOverrideName: string | null;
+  defaultVendorName: string | null;
+  vendorOverrideId: number | null;
+  overrideName: string | null;
   workOrderId: number;
   batchId?: number | null;
 }) {
@@ -205,70 +206,97 @@ function VendorOverrideControl({
   const { data: vendors } = useVendorList();
   const [open, setOpen] = useState(false);
   const isLoading = setOverride.isPending;
+  const hasOverride = vendorOverrideId !== null;
 
-  function handleSelect(vendor: VendorOption | null) {
-    setOpen(false);
-    setOverride.mutate({ workOrderId, vendorId: vendor?.vendorId ?? null, batchId });
-  }
+  const vendorList = (
+    <Command>
+      <CommandInput placeholder="Search vendors…" className="h-8 text-xs" />
+      <CommandList>
+        <CommandEmpty className="py-2 text-center text-xs text-muted-foreground">
+          No vendors found.
+        </CommandEmpty>
+        <CommandGroup>
+          {(vendors ?? []).map((v) => (
+            <CommandItem
+              key={v.vendorId}
+              value={v.vendorName}
+              onSelect={() => {
+                setOpen(false);
+                setOverride.mutate({ workOrderId, vendorId: v.vendorId, batchId });
+              }}
+              className="text-xs cursor-pointer"
+            >
+              <Check
+                className={`mr-2 h-3 w-3 shrink-0 ${vendorOverrideId === v.vendorId ? "opacity-100" : "opacity-0"}`}
+              />
+              {v.vendorName}
+            </CommandItem>
+          ))}
+        </CommandGroup>
+      </CommandList>
+    </Command>
+  );
 
   return (
-    <div className="flex items-center gap-1.5 flex-wrap">
-      {/* Active override shown in amber */}
-      {currentOverrideId && (
-        <>
-          <span className="text-amber-600 dark:text-amber-400 font-medium text-xs">
-            {currentOverrideName}
-          </span>
-          <button
-            type="button"
-            disabled={isLoading}
-            onClick={() => handleSelect(null)}
-            className="text-[10px] text-muted-foreground hover:text-foreground underline underline-offset-2 disabled:opacity-50"
-          >
-            {isLoading ? "Clearing…" : "Clear"}
-          </button>
-        </>
-      )}
+    <>
+      {/* Default Vendor — always shown. [Override] button only when no override is active. */}
+      <FieldRow label="Default Vendor">
+        <span className="inline-flex items-center gap-2">
+          <span>{defaultVendorName ?? <Dash />}</span>
+          {!hasOverride && (
+            <Popover open={open} onOpenChange={setOpen}>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  disabled={isLoading}
+                  className="inline-flex items-center gap-1 text-[10px] text-blue-500 hover:underline underline-offset-2 disabled:opacity-50"
+                >
+                  {isLoading ? "Saving…" : "Override"}
+                  <ChevronsUpDown className="h-2.5 w-2.5 opacity-50" />
+                </button>
+              </PopoverTrigger>
+              <PopoverContent className="w-[220px] p-0" align="start" side="bottom">
+                {vendorList}
+              </PopoverContent>
+            </Popover>
+          )}
+        </span>
+      </FieldRow>
 
-      {/* Combobox trigger */}
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            disabled={isLoading}
-            className="inline-flex items-center gap-1 text-[10px] text-blue-500 hover:underline underline-offset-2 disabled:opacity-50"
-          >
-            {currentOverrideId ? "Change…" : (isLoading ? "Saving…" : "Set override…")}
-            <ChevronsUpDown className="h-2.5 w-2.5 opacity-50" />
-          </button>
-        </PopoverTrigger>
-        <PopoverContent className="w-[220px] p-0" align="start" side="bottom">
-          <Command>
-            <CommandInput placeholder="Search vendors…" className="h-8 text-xs" />
-            <CommandList>
-              <CommandEmpty className="py-2 text-center text-xs text-muted-foreground">
-                No vendors found.
-              </CommandEmpty>
-              <CommandGroup>
-                {(vendors ?? []).map((v) => (
-                  <CommandItem
-                    key={v.vendorId}
-                    value={v.vendorName}
-                    onSelect={() => handleSelect(v)}
-                    className="text-xs cursor-pointer"
-                  >
-                    <Check
-                      className={`mr-2 h-3 w-3 shrink-0 ${currentOverrideId === v.vendorId ? "opacity-100" : "opacity-0"}`}
-                    />
-                    {v.vendorName}
-                  </CommandItem>
-                ))}
-              </CommandGroup>
-            </CommandList>
-          </Command>
-        </PopoverContent>
-      </Popover>
-    </div>
+      {/* Override row — only when an override is active. */}
+      {hasOverride && (
+        <FieldRow label="Override">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="text-amber-600 dark:text-amber-400 font-medium text-xs">
+              {overrideName}
+            </span>
+            <Popover open={open} onOpenChange={setOpen}>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  disabled={isLoading}
+                  className="inline-flex items-center gap-1 text-[10px] text-blue-500 hover:underline underline-offset-2 disabled:opacity-50"
+                >
+                  {isLoading ? "Saving…" : "change"}
+                  <ChevronsUpDown className="h-2.5 w-2.5 opacity-50" />
+                </button>
+              </PopoverTrigger>
+              <PopoverContent className="w-[220px] p-0" align="start" side="bottom">
+                {vendorList}
+              </PopoverContent>
+            </Popover>
+            <button
+              type="button"
+              disabled={isLoading}
+              onClick={() => setOverride.mutate({ workOrderId, vendorId: null, batchId })}
+              className="text-[10px] text-muted-foreground hover:text-foreground underline underline-offset-2 disabled:opacity-50"
+            >
+              {isLoading ? "…" : "clear"}
+            </button>
+          </span>
+        </FieldRow>
+      )}
+    </>
   );
 }
 
@@ -441,24 +469,13 @@ function PurchasingContent({
 
       {/* 3. Vendor sub-group ──────────────────────────────────────── */}
       <SubGroupLabel label="Vendor" />
-      <FieldRow label="Default Vendor">
-        {data.defaultVendorName ?? <Dash />}
-      </FieldRow>
-      {data.vendorOverrideId && (
-        <FieldRow label="Override (active)">
-          <span className="text-amber-600 dark:text-amber-400 font-medium">
-            {data.effectiveVendorName}
-          </span>
-        </FieldRow>
-      )}
-      <FieldRow label={data.vendorOverrideId ? "Change override" : "Override"}>
-        <VendorOverrideControl
-          currentOverrideId={data.vendorOverrideId}
-          currentOverrideName={data.effectiveVendorName}
-          workOrderId={workOrderId}
-          batchId={batchId}
-        />
-      </FieldRow>
+      <VendorSubGroup
+        defaultVendorName={data.defaultVendorName}
+        vendorOverrideId={data.vendorOverrideId}
+        overrideName={data.effectiveVendorName}
+        workOrderId={workOrderId}
+        batchId={batchId}
+      />
 
       {/* 4. Procurement sub-group ─────────────────────────────────── */}
       <SubGroupLabel label="Procurement" />
