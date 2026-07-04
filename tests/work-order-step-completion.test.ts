@@ -7,6 +7,7 @@ import { describe, it, expect, vi } from "vitest";
 import {
   deriveReadyAfterCompletion,
   completeStepAndAdvance,
+  transitionWorkOrdersToOpen,
   NotImplementedError,
   type StepSnapshot,
 } from "@/lib/work-orders/step-completion";
@@ -61,16 +62,19 @@ describe("deriveReadyAfterCompletion", () => {
     expect(deriveReadyAfterCompletion(steps)).toHaveLength(0);
   });
 
-  it("returns empty when the first step is still Waiting (no lower-index steps)", () => {
-    // Step 1 is Waiting — has no lower-index steps, so the condition
-    // "all lower-index steps are terminal" vacuously fails (lowerSteps.length === 0).
+  it("promotes the lowest step to Ready when it has no prerequisites (vacuous truth — the step-0 bug lock)", () => {
+    // Step 1 is the lowest index — no lower-index steps → trivially Ready.
+    // Vacuous truth: "all prerequisites are terminal" holds when there are no
+    // prerequisites. The lowerSteps.length === 0 branch covers this.
+    // Step 2 has step 1 (Waiting) as a prerequisite → stays Waiting.
     const steps: StepSnapshot[] = [
       step(1, 1, "Waiting"),
       step(2, 2, "Waiting"),
     ];
-    // Step 1 has no lower steps → lowerSteps.length === 0 → condition false
-    // Step 2 has lower step 1 which is Waiting → condition false
-    expect(deriveReadyAfterCompletion(steps)).toHaveLength(0);
+    const result = deriveReadyAfterCompletion(steps);
+    expect(result).toHaveLength(1);
+    expect(result[0]?.stepId).toBe(1);
+    expect(result[0]?.newState).toBe("Ready");
   });
 
   it("handles non-contiguous step indexes correctly", () => {
@@ -265,6 +269,93 @@ describe("completeStepAndAdvance — WO completion", () => {
     expect(txMock.auditLog.create).toHaveBeenCalledTimes(1);
   });
 });
+
+// ─── transitionWorkOrdersToOpen ──────────────────────────────────────────────
+
+function makeTxForOpen(stepsPerWO: Record<number, ReturnType<typeof makeStep>[]>) {
+  const tx = {
+    workOrder: {
+      updateMany: vi.fn().mockResolvedValue({}),
+    },
+    workOrderStep: {
+      findMany: vi.fn().mockImplementation(({ where }: { where: { workOrderId: number } }) =>
+        Promise.resolve(stepsPerWO[where.workOrderId] ?? [])
+      ),
+      updateMany: vi.fn().mockResolvedValue({}),
+    },
+  };
+  return tx as unknown as import("@prisma/client").Prisma.TransactionClient;
+}
+
+describe("transitionWorkOrdersToOpen", () => {
+  it("sets status Open on the given WOs", async () => {
+    const tx = makeTxForOpen({
+      1: [makeStep(10, 1, "Waiting"), makeStep(20, 2, "Waiting")],
+    });
+    const txMock = tx as any;
+
+    await transitionWorkOrdersToOpen(tx, [1]);
+
+    expect(txMock.workOrder.updateMany).toHaveBeenCalledWith({
+      where: { workOrderId: { in: [1] } },
+      data: { status: "Open" },
+    });
+  });
+
+  it("promotes the lowest step to Ready when the WO becomes Open", async () => {
+    // All steps Waiting (as they are after compile). Lowest step has no
+    // prerequisites → deriveReadyAfterCompletion now promotes it.
+    const tx = makeTxForOpen({
+      1: [makeStep(10, 1, "Waiting"), makeStep(20, 2, "Waiting")],
+    });
+    const txMock = tx as any;
+
+    await transitionWorkOrdersToOpen(tx, [1]);
+
+    expect(txMock.workOrderStep.updateMany).toHaveBeenCalledWith({
+      where: { workOrderStepId: { in: [10] } },
+      data: { state: "Ready" },
+    });
+  });
+
+  it("promotes only the lowest step, not all Waiting steps", async () => {
+    const tx = makeTxForOpen({
+      1: [makeStep(10, 1, "Waiting"), makeStep(20, 2, "Waiting"), makeStep(30, 3, "Waiting")],
+    });
+    const txMock = tx as any;
+
+    await transitionWorkOrdersToOpen(tx, [1]);
+
+    // updateMany for steps called once — only step 10 (index 1) qualifies
+    expect(txMock.workOrderStep.updateMany).toHaveBeenCalledTimes(1);
+    expect(txMock.workOrderStep.updateMany).toHaveBeenCalledWith({
+      where: { workOrderStepId: { in: [10] } },
+      data: { state: "Ready" },
+    });
+  });
+
+  it("handles multiple WOs in one call — each gets its lowest step promoted", async () => {
+    const tx = makeTxForOpen({
+      1: [makeStep(10, 1, "Waiting"), makeStep(20, 2, "Waiting")],
+      2: [makeStep(30, 1, "Waiting"), makeStep(40, 2, "Waiting")],
+    });
+    const txMock = tx as any;
+
+    await transitionWorkOrdersToOpen(tx, [1, 2]);
+
+    expect(txMock.workOrderStep.updateMany).toHaveBeenCalledTimes(2);
+    expect(txMock.workOrderStep.updateMany).toHaveBeenCalledWith({
+      where: { workOrderStepId: { in: [10] } },
+      data: { state: "Ready" },
+    });
+    expect(txMock.workOrderStep.updateMany).toHaveBeenCalledWith({
+      where: { workOrderStepId: { in: [30] } },
+      data: { state: "Ready" },
+    });
+  });
+});
+
+// ─── completeStepAndAdvance — Assembly first-step guard ───────────────────────
 
 describe("completeStepAndAdvance — Assembly first-step guard", () => {
   it("throws NotImplementedError when completing the first step of an Assembly WO", async () => {

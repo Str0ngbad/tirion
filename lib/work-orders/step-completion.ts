@@ -17,11 +17,47 @@ export function deriveReadyAfterCompletion(
   for (const step of steps) {
     if (step.state !== "Waiting") continue;
     const lowerSteps = steps.filter((s) => s.stepIndex < step.stepIndex);
-    if (lowerSteps.length > 0 && lowerSteps.every((s) => TERMINAL.has(s.state))) {
+    // A step with no lower-index prerequisites is trivially Ready
+    // (vacuous truth: "all prerequisites complete" is satisfied when there are
+    // no prerequisites). Do NOT reintroduce a length>0 guard here — it was the
+    // cause of the step-0-stuck-at-Waiting bug.
+    if (lowerSteps.length === 0 || lowerSteps.every((s) => TERMINAL.has(s.state))) {
       result.push({ stepId: step.workOrderStepId, newState: "Ready" });
     }
   }
   return result;
+}
+
+// transitionWorkOrdersToOpen sets status="Open" on the given WOs and
+// immediately promotes the lowest step of each to Ready via deriveReadyAfterCompletion.
+// This is the single point where "becoming Open" and "first step becomes actionable"
+// are coupled — callers must NOT write status:"Open" themselves.
+// batchId is intentionally NOT set here; each call site assigns its own batch linkage.
+// Ready promotions follow the same no-audit-entry convention as completeStepAndAdvance
+// (system-derived transitions are not individually audited).
+export async function transitionWorkOrdersToOpen(
+  tx: Prisma.TransactionClient,
+  workOrderIds: number[]
+): Promise<void> {
+  await tx.workOrder.updateMany({
+    where: { workOrderId: { in: workOrderIds } },
+    data: { status: "Open" },
+  });
+
+  for (const workOrderId of workOrderIds) {
+    const steps = await tx.workOrderStep.findMany({
+      where: { workOrderId },
+      select: { workOrderStepId: true, stepIndex: true, state: true },
+      orderBy: { stepIndex: "asc" },
+    });
+    const toReady = deriveReadyAfterCompletion(steps);
+    if (toReady.length > 0) {
+      await tx.workOrderStep.updateMany({
+        where: { workOrderStepId: { in: toReady.map((r) => r.stepId) } },
+        data: { state: "Ready" },
+      });
+    }
+  }
 }
 
 export class NotImplementedError extends Error {
