@@ -463,6 +463,21 @@ Never write to AuditLog separately — it must be transactional.
 The action type comes from the AuditAction lookup table (see schema). To
 add a new action type, INSERT a row in AuditAction first.
 
+### Batch audit scoping rule
+
+When an action is performed on a batch (e.g., set vendor override, set
+sub-status), write **ONE** `ProductionBatch`-scoped AuditLog entry — not
+one entry per member WO. The audit scope is the entity the action was
+*performed on*, not where the storage effect lands.
+
+Cascade writes to member WOs or their steps are a storage mechanic. They
+are not audit-worthy and must not generate per-member AuditLog entries.
+
+Standalone WO actions remain scoped to the WO or its step (no change).
+
+This rule is established by `setVendorOverride` and `updateSubStatus` in
+`lib/purchasing/service.ts`. Follow it for any future batch-aware operation.
+
 ### Transactions
 
 Use Prisma's `$transaction` for any multi-write operation. The compilation

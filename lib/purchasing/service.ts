@@ -203,19 +203,18 @@ export async function setVendorOverride(
         where: { workOrderId: { in: memberWOs.map((m) => m.workOrderId) } },
         data: { vendorOverrideId: vendorId },
       });
-      // Per-member audit entries match the batch-operation pattern in batching/service.ts.
-      for (const m of memberWOs) {
-        await tx.auditLog.create({
-          data: {
-            entityType: "WorkOrder",
-            entityId: m.workOrderId,
-            auditActionId,
-            changedByUserId: actingUserId,
-            previousValue: { vendorOverrideId: m.vendorOverrideId },
-            newValue: { vendorOverrideId: vendorId },
-          },
-        });
-      }
+      // Audit scope = entity the action was performed on (the Batch), not where
+      // the effect is stored (each member WO). See spec/detail_panel_spec.md §Audit Log.
+      await tx.auditLog.create({
+        data: {
+          entityType: "ProductionBatch",
+          entityId: wo.batchId!,
+          auditActionId,
+          changedByUserId: actingUserId,
+          previousValue: { vendorOverrideId: memberWOs[0]?.vendorOverrideId ?? null },
+          newValue: { vendorOverrideId: vendorId, memberCount: memberWOs.length },
+        },
+      });
     });
 
     return { workOrderId, vendorOverrideId: vendorId };
@@ -816,6 +815,38 @@ export async function updateSubStatus(
     where: { actionName: "SubStatusChanged" },
   });
 
+  if (wo.batchId !== null) {
+    // Batch path: cascade to ALL non-cancelled members' purchase steps and write
+    // ONE ProductionBatch-scoped audit entry. Per-member step writes are a storage
+    // mechanic, not audit-worthy. See spec/detail_panel_spec.md §Audit Log.
+    const memberSteps = await prisma.workOrderStep.findMany({
+      where: {
+        workOrder: { batchId: wo.batchId, status: { not: "Cancelled" } },
+        processType: { processCode: PURCHASE_CODE },
+      },
+      select: { workOrderStepId: true },
+    });
+
+    await prisma.$transaction(async (tx) => {
+      await tx.workOrderStep.updateMany({
+        where: { workOrderStepId: { in: memberSteps.map((s) => s.workOrderStepId) } },
+        data: { subStatusId },
+      });
+      await tx.auditLog.create({
+        data: {
+          entityType: "ProductionBatch",
+          entityId: wo.batchId!,
+          auditActionId: subStatusChangedAction.auditActionId,
+          changedByUserId: actingUserId,
+          previousValue: { subStatusId: purchaseStep.subStatusId },
+          newValue: { subStatusId, memberCount: memberSteps.length },
+        },
+      });
+    });
+    return;
+  }
+
+  // Standalone path: update only this WO's purchase step.
   await prisma.$transaction(async (tx) => {
     await tx.workOrderStep.update({
       where: { workOrderStepId: purchaseStep.workOrderStepId },

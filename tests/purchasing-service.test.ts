@@ -9,7 +9,7 @@ import { Prisma } from "@prisma/client";
 vi.mock("@/lib/db/client", () => ({
   prisma: {
     workOrder: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
-    workOrderStep: { update: vi.fn(), updateMany: vi.fn() },
+    workOrderStep: { update: vi.fn(), updateMany: vi.fn(), findMany: vi.fn() },
     supplyOrder: { create: vi.fn() },
     supplyOrderLine: { create: vi.fn() },
     supplyOrderLineAllocation: { create: vi.fn() },
@@ -438,12 +438,14 @@ describe("createSupplyOrder", () => {
 // ─── updateSubStatus ──────────────────────────────────────────────────────────
 
 describe("updateSubStatus", () => {
-  function setupValidWO() {
+  function setupValidWO(extra: Record<string, unknown> = {}) {
     mockPrisma.workOrder.findUnique.mockResolvedValue({
       workOrderId: 1,
+      batchId: null,
       status: "Open",
       steps: [makePurchaseStep("Ready", null)],
       project: { status: "Active" },
+      ...extra,
     });
   }
 
@@ -517,6 +519,7 @@ describe("updateSubStatus", () => {
   it("rejects when WO is not a Purchasing candidate", async () => {
     mockPrisma.workOrder.findUnique.mockResolvedValue({
       workOrderId: 1,
+      batchId: null,
       status: "Complete", // not Open
       steps: [],
       project: { status: "Active" },
@@ -524,6 +527,82 @@ describe("updateSubStatus", () => {
 
     await expect(updateSubStatus(1, 3, 99)).rejects.toBeInstanceOf(
       WONotPurchasingCandidateError
+    );
+  });
+
+  it("cascades substatus to all non-cancelled batch members' purchase steps when batched", async () => {
+    setupValidWO({ batchId: 42 });
+    mockPrisma.processType.findUniqueOrThrow.mockResolvedValue({ processTypeId: 1 });
+    mockPrisma.processTypeSubStatus.findUnique.mockResolvedValue({
+      processTypeSubStatusId: 3,
+      processTypeId: 1,
+      subStatusName: "RFQ Pending",
+    });
+    mockPrisma.auditAction.findUniqueOrThrow.mockResolvedValue({ auditActionId: 55 });
+    // Two non-cancelled members have purchase steps.
+    mockPrisma.workOrderStep.findMany.mockResolvedValue([
+      { workOrderStepId: 10 },
+      { workOrderStepId: 20 },
+    ]);
+
+    const txUpdateMany = vi.fn().mockResolvedValue({ count: 2 });
+    const txAuditCreate = vi.fn().mockResolvedValue({});
+    mockPrisma.$transaction.mockImplementation((fn: (tx: unknown) => Promise<unknown>) =>
+      fn({ workOrderStep: { updateMany: txUpdateMany }, auditLog: { create: txAuditCreate } })
+    );
+
+    await updateSubStatus(1, 3, 99);
+
+    expect(txUpdateMany).toHaveBeenCalledWith({
+      where: { workOrderStepId: { in: [10, 20] } },
+      data: { subStatusId: 3 },
+    });
+
+    // ONE batch-scoped entry — not one per step.
+    expect(txAuditCreate).toHaveBeenCalledTimes(1);
+    expect(txAuditCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          entityType: "ProductionBatch",
+          entityId: 42,
+          auditActionId: 55,
+        }),
+      })
+    );
+  });
+
+  it("updates only the standalone WO step when not batched", async () => {
+    setupValidWO(); // batchId: null
+    mockPrisma.processType.findUniqueOrThrow.mockResolvedValue({ processTypeId: 1 });
+    mockPrisma.processTypeSubStatus.findUnique.mockResolvedValue({
+      processTypeSubStatusId: 3,
+      processTypeId: 1,
+      subStatusName: "RFQ Pending",
+    });
+    mockPrisma.auditAction.findUniqueOrThrow.mockResolvedValue({ auditActionId: 55 });
+
+    let txStepUpdate: ReturnType<typeof vi.fn> | undefined;
+    let txAuditCreate: ReturnType<typeof vi.fn> | undefined;
+    mockPrisma.$transaction.mockImplementation((fn: (tx: unknown) => Promise<unknown>) => {
+      const tx = {
+        workOrderStep: { update: vi.fn().mockResolvedValue({}) },
+        auditLog: { create: vi.fn().mockResolvedValue({}) },
+      };
+      txStepUpdate = tx.workOrderStep.update;
+      txAuditCreate = tx.auditLog.create;
+      return fn(tx);
+    });
+
+    await updateSubStatus(1, 3, 99);
+
+    expect(txStepUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { workOrderStepId: 10 }, data: { subStatusId: 3 } })
+    );
+    expect(txAuditCreate).toHaveBeenCalledTimes(1);
+    expect(txAuditCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ entityType: "WorkOrderStep", entityId: 10 }),
+      })
     );
   });
 });
@@ -663,16 +742,15 @@ describe("setVendorOverride", () => {
       data: { vendorOverrideId: 20 },
     });
 
-    // One audit entry per member.
-    expect(txAuditCreate).toHaveBeenCalledTimes(2);
+    // ONE batch-scoped audit entry — scope is the entity the action was performed on.
+    expect(txAuditCreate).toHaveBeenCalledTimes(1);
     expect(txAuditCreate).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ entityType: "WorkOrder", entityId: 1, auditActionId: 201 }),
-      })
-    );
-    expect(txAuditCreate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ entityType: "WorkOrder", entityId: 2, auditActionId: 201 }),
+        data: expect.objectContaining({
+          entityType: "ProductionBatch",
+          entityId: 42,
+          auditActionId: 201,
+        }),
       })
     );
   });

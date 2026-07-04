@@ -423,6 +423,10 @@ Build per `spec/batching_lens_spec.md`.
 - Planned Qty integrated into Batching Lens as Qty Planning view mode rather than
   a separate Planned Qty surface — scope consolidation during implementation.
 - WO Split workflow deferred; not required to complete the batching flow.
+- Remove-member and split operations will require audit breadcrumbs: when a WO
+  leaves a batch (removed or split out), a `WORemovedFromBatch` AuditLog entry
+  must be written scoped to the ProductionBatch (not the WO), so the batch
+  audit trail reflects membership changes. This is not yet implemented.
 - Open Production Row validation deferred — see note below.
 
 **Deferred — Open Production Row validation (to Phase 9):**

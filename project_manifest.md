@@ -296,8 +296,8 @@
 - lib/api/batching.ts — exports: useBatchingViewData,useConfirmDraft,useUpdatePlannedQty
 - lib/api/bom.ts — exports: useAddBomChild,useBomTree,useBulkRemoveBomChildren,useRemoveBomChild,useUpdateBomQuantity
 - lib/api/client-error.ts
-- lib/api/client.ts — exports: CURRENT_USER_ID,apiFetch
-- lib/api/detail-panel.ts — exports: useBatchDetail,useWorkOrderDetail
+- lib/api/client.ts — exports: CURRENT_USER_ID,CURRENT_USER_ROLE,apiFetch
+- lib/api/detail-panel.ts — exports: useAddStepNote,useAddWONote,useBatchDetail,useEditWONote,useStepNotes,useVendorList,useWorkOrderDetail
 - lib/api/errors.ts — exports: handleApiError
 - lib/api/material-specs.ts — exports: useCreateMaterialSpec,useDeactivateMaterialSpec,useMaterialSpec,useMaterialSpecAuditLog,useMaterialSpecs,useReactivateMaterialSpec,useUpdateMaterialSpec
 - lib/api/parts.ts — exports: useAllActiveParts,useAssemblies,useBomChildren,useBomParents,useCreatePart,useDistinctValues,usePart,usePartAuditLog,usePartOpenWos,usePartsGrid,useProcessTypes,useSetPartActive,useUpdateInventoryLocation,useUpdatePart,useUpdateStockCount
@@ -394,7 +394,7 @@
 - lib/views/service.ts — exports: createView,deleteView,getView,listViews,updateView
 - lib/views/types.ts
 - lib/work-orders/notes-service.ts — exports: createStepNote,createWONote,listStepNotes,listWONotes,updateWONote
-- lib/work-orders/step-completion.ts — exports: completeStepAndAdvance,deriveReadyAfterCompletion
+- lib/work-orders/step-completion.ts — exports: completeStepAndAdvance,deriveReadyAfterCompletion,transitionWorkOrdersToOpen
 
 ## components/
 

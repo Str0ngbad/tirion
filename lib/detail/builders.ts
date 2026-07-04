@@ -14,11 +14,32 @@ export function costStale(updatedAt: Date | null): boolean {
   return Date.now() - updatedAt.getTime() > EIGHTEEN_MONTHS_MS;
 }
 
+export async function buildPartAuditLog(
+  partId: number
+): Promise<DetailAuditEntry[]> {
+  const entries = await prisma.auditLog.findMany({
+    where: { entityType: "Part", entityId: partId },
+    orderBy: { timestamp: "desc" },
+    take: 5,
+    include: {
+      action: { select: { actionName: true } },
+      changedBy: { select: { displayName: true } },
+    },
+  });
+  return entries.map((e) => ({
+    auditLogId: e.auditLogId,
+    actionName: e.action.actionName,
+    changedByDisplayName: e.changedBy.displayName,
+    timestamp: e.timestamp,
+    note: e.note,
+  }));
+}
+
 export async function buildPartLayer(
   partId: number,
   excludeWoIds: number[]
 ): Promise<PartLayerData> {
-  const [part, parents, children, activeWOs] = await Promise.all([
+  const [part, parents, children, activeWOs, auditLog] = await Promise.all([
     prisma.part.findUniqueOrThrow({
       where: { partId },
       select: {
@@ -69,6 +90,7 @@ export async function buildPartLayer(
         },
       },
     }),
+    buildPartAuditLog(partId),
   ]);
 
   return {
@@ -97,9 +119,7 @@ export async function buildPartLayer(
       partName: b.childPart.partName,
       quantity: b.quantity,
     })),
-    // AuditLog is not Part-scoped in the current schema (no entityType="Part").
-    // Phase 9 will formalize Part-level audit history. Return empty for now.
-    auditLog: [],
+    auditLog,
   };
 }
 
@@ -147,7 +167,7 @@ export async function buildBatchAuditLog(
   batchId: number
 ): Promise<DetailAuditEntry[]> {
   const entries = await prisma.auditLog.findMany({
-    where: { entityType: "Batch", entityId: batchId },
+    where: { entityType: "ProductionBatch", entityId: batchId },
     orderBy: { timestamp: "desc" },
     take: 5,
     include: {

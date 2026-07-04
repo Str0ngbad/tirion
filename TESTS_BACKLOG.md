@@ -40,6 +40,34 @@ to write it later.
 
 ---
 
+## Phase 6 — Part-level AuditLog gap (Parts Master CRUD writes no entries)
+
+**Type:** Integration
+**Area:** Parts Master / AuditLog
+**Why deferred:** Parts Master CRUD (create, activate/deactivate, field edits)
+writes no AuditLog entries. `buildPartAuditLog` is wired up and will return
+real entries once writes are added, but there is nothing to query today.
+
+### What to test
+
+- Creating a Part writes an AuditLog entry with `entityType: "Part"`, correct
+  `entityId`, and action `PartCreated` (or equivalent).
+- Editing Part fields (partName, binMin/Max, inventoryLocation) writes a
+  `PartUpdated` entry with previousValue/newValue populated.
+- Activating/deactivating a Part writes a `PartActivated` / `PartDeactivated`
+  entry.
+- `buildPartAuditLog(partId)` returns those entries in descending timestamp
+  order.
+
+### Notes
+
+`buildPartAuditLog` in `lib/detail/builders.ts` queries `entityType: "Part"`.
+The AuditAction rows for Part operations do not yet exist in seed data.
+Adding Part audit writes requires: (1) new AuditAction seed rows, (2) wrapping
+Parts Master mutations in `mutateWithAudit` or equivalent.
+
+---
+
 ## Hook Issues / Tooling Debt
 
 ### Self-review hook log.md write is sandbox-blocked
