@@ -2,57 +2,83 @@
 
 import { CollapsibleSection } from "./collapsible-section";
 import type { DetailRoutingStep } from "@/lib/detail/types";
-
-const STATE_DOT: Record<string, string> = {
-  Waiting: "bg-muted-foreground/40",
-  Ready: "bg-blue-400",
-  Started: "bg-blue-600",
-  Complete: "bg-emerald-500",
-  Skipped: "bg-muted-foreground/20",
-  Blocked: "bg-red-500",
-};
-
-const STATE_ROW: Record<string, string> = {
-  Waiting: "opacity-50",
-  Ready: "font-medium",
-  Started: "font-medium text-blue-700 dark:text-blue-300",
-  Complete: "opacity-60",
-  Skipped: "opacity-40 line-through",
-  Blocked: "text-red-600 dark:text-red-400",
-};
+import { PROCESS_TYPE_META, type ProcessTypeKey } from "@/lib/process-types";
 
 type Props = {
   routingSteps: DetailRoutingStep[];
   activeStepIndex: number | null;
 };
 
-export function PanelRoutingDetail({ routingSteps, activeStepIndex }: Props) {
+// A step is "de-emphasized" (complete/done, not active or future)
+function isDeemphasized(state: string) {
+  return state === "Complete" || state === "Skipped";
+}
+
+// The active chip is the first non-de-emphasized step
+function findActiveChipIndex(steps: DetailRoutingStep[]): number | null {
+  const idx = steps.findIndex((s) => !isDeemphasized(s.state));
+  return idx === -1 ? null : idx;
+}
+
+function RoutingChip({
+  step,
+  isActive,
+  isDeemph,
+}: {
+  step: DetailRoutingStep;
+  isActive: boolean;
+  isDeemph: boolean;
+}) {
+  const meta = PROCESS_TYPE_META[step.processName as ProcessTypeKey];
+  const cssVar = meta ? `var(${meta.cssVar})` : "#6b7280";
+
+  const textCls = isDeemph
+    ? step.state === "Skipped"
+      ? "line-through opacity-50"
+      : "opacity-50"
+    : "";
+
   return (
-    <CollapsibleSection title="Routing" defaultExpanded={true}>
-      <div className="flex flex-col gap-1.5">
-        {routingSteps.map((step) => {
-          const isActive = step.stepIndex === activeStepIndex;
+    <span
+      className={[
+        "relative inline-flex shrink-0 items-center overflow-hidden rounded-sm border text-xs font-medium",
+        isActive
+          ? "border-foreground/40 bg-card text-foreground"
+          : "border-border/50 bg-card text-foreground",
+      ].join(" ")}
+      title={`${step.processName} — ${step.state}${step.subStatusName ? ` · ${step.subStatusName}` : ""}`}
+    >
+      {/* Color stripe */}
+      <span className="absolute inset-0" style={{ backgroundColor: cssVar }} />
+      {/* Card overlay */}
+      <span className="absolute inset-0 left-[5px] rounded-l-sm bg-card" />
+      {/* Text */}
+      <span className={`relative pl-2.5 pr-1.5 py-0.5 ${textCls}`}>
+        {step.processName}
+      </span>
+    </span>
+  );
+}
+
+export function PanelRoutingDetail({ routingSteps }: Props) {
+  const activeChipIndex = findActiveChipIndex(routingSteps);
+
+  return (
+    <CollapsibleSection id="section-routing" title="Routing" defaultExpanded={true}>
+      {/* Status band + chips — one column per step */}
+      <div className="flex flex-wrap gap-1">
+        {routingSteps.map((step, i) => {
+          const isActive = i === activeChipIndex;
+          const isDeemph = isDeemphasized(step.state);
           return (
-            <div
-              key={step.workOrderStepId}
-              className={`flex items-center gap-2.5 text-xs ${STATE_ROW[step.state] ?? ""} ${
-                isActive
-                  ? "ring-1 ring-blue-300 dark:ring-blue-700 rounded px-1.5 py-0.5 -mx-1.5"
-                  : ""
-              }`}
-            >
-              <span
-                className={`h-2 w-2 rounded-full shrink-0 ${STATE_DOT[step.state] ?? "bg-muted-foreground/40"}`}
-              />
-              <span className="flex-1">{step.processName}</span>
-              <span className="text-muted-foreground text-[10px] shrink-0">
-                {step.state}
-              </span>
-              {step.subStatusName && (
-                <span className="text-[10px] text-muted-foreground/70 shrink-0">
-                  · {step.subStatusName}
-                </span>
-              )}
+            <div key={step.workOrderStepId} className="flex flex-col items-center gap-0.5">
+              {/* Caret slot — always reserves space; label removed (Status section above covers it) */}
+              <div className="h-5 flex items-end justify-center w-full">
+                {isActive && (
+                  <span className="text-[8px] text-foreground/50 leading-none">▼</span>
+                )}
+              </div>
+              <RoutingChip step={step} isActive={isActive} isDeemph={isDeemph} />
             </div>
           );
         })}

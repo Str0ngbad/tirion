@@ -41,7 +41,7 @@ export function PanelBatchContext({
   const hasMore = totalCount > displayMembers.length;
 
   return (
-    <CollapsibleSection title="Batch Context" defaultExpanded={true}>
+    <CollapsibleSection id="section-batch" title="Batch Context" defaultExpanded={true}>
       <div className="flex flex-col gap-2 text-xs">
         <div className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-1.5">
           <span className="text-muted-foreground">Batch ID</span>

@@ -17,7 +17,7 @@ export function PanelInventory({
   binMax,
 }: Props) {
   return (
-    <CollapsibleSection title="Inventory" defaultExpanded={false}>
+    <CollapsibleSection id="section-inventory" title="Inventory" defaultExpanded={false}>
       <div className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-1.5 text-xs">
         <span className="text-muted-foreground">Stock Count</span>
         <span className="tabular-nums">

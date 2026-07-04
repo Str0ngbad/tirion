@@ -816,12 +816,21 @@ function ColumnPicker({ visibleCols, onToggle }: { visibleCols: Set<ColId>; onTo
 
 // ─── Grid group headers ───────────────────────────────────────────────────────
 
-function GridVendorGroupHeader({ vendorName, rowCount, colSpan, expanded, onToggle }: {
+function GridVendorGroupHeader({ vendorName, rowCount, colSpan, expanded, onToggle, triState, onCheckChange }: {
   vendorName: string; rowCount: number; colSpan: number; expanded: boolean; onToggle: () => void;
+  triState: boolean | "indeterminate";
+  onCheckChange: (checked: boolean) => void;
 }) {
   return (
     <tr className="bg-muted/60">
-      <td colSpan={colSpan} className="px-3 py-1.5 border-b border-border">
+      <td className="px-2 py-1.5 border-b border-border" onClick={(e) => e.stopPropagation()}>
+        <Checkbox
+          checked={triState}
+          onCheckedChange={(checked) => onCheckChange(checked === true)}
+          className="h-3.5 w-3.5"
+        />
+      </td>
+      <td colSpan={colSpan - 1} className="px-2 py-1.5 border-b border-border">
         <button type="button" onClick={onToggle}
           className="flex items-center gap-2 text-xs font-semibold text-foreground hover:text-foreground/80 transition-colors">
           {expanded
@@ -835,12 +844,21 @@ function GridVendorGroupHeader({ vendorName, rowCount, colSpan, expanded, onTogg
   );
 }
 
-function GridMaterialSubGroupHeader({ materialSpecName, rowCount, colSpan }: {
+function GridMaterialSubGroupHeader({ materialSpecName, rowCount, colSpan, triState, onCheckChange }: {
   materialSpecName: string; rowCount: number; colSpan: number;
+  triState: boolean | "indeterminate";
+  onCheckChange: (checked: boolean) => void;
 }) {
   return (
     <tr className="bg-muted/20">
-      <td colSpan={colSpan} className="px-6 py-1 border-b border-border/40">
+      <td className="px-2 py-1 border-b border-border/40" onClick={(e) => e.stopPropagation()}>
+        <Checkbox
+          checked={triState}
+          onCheckedChange={(checked) => onCheckChange(checked === true)}
+          className="h-3.5 w-3.5"
+        />
+      </td>
+      <td colSpan={colSpan - 1} className="px-2 py-1 border-b border-border/40">
         <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">{materialSpecName}</span>
         <span className="text-[11px] text-muted-foreground/60 ml-1.5">({rowCount})</span>
       </td>
@@ -850,7 +868,7 @@ function GridMaterialSubGroupHeader({ materialSpecName, rowCount, colSpan }: {
 
 // ─── Grid view ────────────────────────────────────────────────────────────────
 
-function GridView({ rows, groups, selectedRowIds, openRowId, visibleCols, sortCol, sortAsc, subStatuses, onSelectToggle, onRowClick, onSort, onMarkOnHand, onSubStatusChange, onToggleCol }: {
+function GridView({ rows, groups, selectedRowIds, openRowId, visibleCols, sortCol, sortAsc, subStatuses, onSelectToggle, onRowClick, onSort, onMarkOnHand, onSubStatusChange, onToggleCol, onGroupSelect }: {
   rows: PurchasingRowWire[];
   groups: VendorGroup[];
   selectedRowIds: Set<string>;
@@ -865,6 +883,7 @@ function GridView({ rows, groups, selectedRowIds, openRowId, visibleCols, sortCo
   onMarkOnHand: (row: PurchasingRowWire) => void;
   onSubStatusChange: (row: PurchasingRowWire, subStatusId: number | null) => void;
   onToggleCol: (col: ColId) => void;
+  onGroupSelect: (rowIds: string[], select: boolean) => void;
 }) {
   const [expandedVendors, setExpandedVendors] = useState<Set<string>>(() => {
     const s = new Set<string>();
@@ -1006,7 +1025,11 @@ function GridView({ rows, groups, selectedRowIds, openRowId, visibleCols, sortCo
         <tbody>
           {sortCol !== null
             ? sortedRows.map((row) => renderGridRow(row))
-            : groups.map((vg) => (
+            : groups.map((vg) => {
+                const allVgRowIds = vg.subGroups.flatMap((sg) => sg.rows.map((r) => r.rowId));
+                const vgSelCount = allVgRowIds.filter((id) => selectedRowIds.has(id)).length;
+                const vgTriState: boolean | "indeterminate" = vgSelCount === 0 ? false : vgSelCount === allVgRowIds.length ? true : "indeterminate";
+                return (
                 <React.Fragment key={vg.vendorName}>
                   <GridVendorGroupHeader
                     vendorName={vg.vendorName}
@@ -1014,19 +1037,29 @@ function GridView({ rows, groups, selectedRowIds, openRowId, visibleCols, sortCo
                     colSpan={visibleColsList.length + 2}
                     expanded={expandedVendors.has(vg.vendorName)}
                     onToggle={() => toggleVendor(vg.vendorName)}
+                    triState={vgTriState}
+                    onCheckChange={(checked) => onGroupSelect(allVgRowIds, checked)}
                   />
-                  {expandedVendors.has(vg.vendorName) && vg.subGroups.map((mg) => (
+                  {expandedVendors.has(vg.vendorName) && vg.subGroups.map((mg) => {
+                    const sgRowIds = mg.rows.map((r) => r.rowId);
+                    const sgSelCount = sgRowIds.filter((id) => selectedRowIds.has(id)).length;
+                    const sgTriState: boolean | "indeterminate" = sgSelCount === 0 ? false : sgSelCount === sgRowIds.length ? true : "indeterminate";
+                    return (
                     <React.Fragment key={mg.materialSpecName}>
                       <GridMaterialSubGroupHeader
                         materialSpecName={mg.materialSpecName}
                         rowCount={mg.rows.length}
                         colSpan={visibleColsList.length + 2}
+                        triState={sgTriState}
+                        onCheckChange={(checked) => onGroupSelect(sgRowIds, checked)}
                       />
                       {mg.rows.map((row) => renderGridRow(row))}
                     </React.Fragment>
-                  ))}
+                    );
+                  })}
                 </React.Fragment>
-              ))
+                );
+              })
           }
         </tbody>
       </table>
@@ -1465,6 +1498,7 @@ export default function PurchasingPage() {
               onMarkOnHand={handleMarkOnHand}
               onSubStatusChange={handleSubStatusChange}
               onToggleCol={handleToggleCol}
+              onGroupSelect={handleGroupSelect}
             />
           )}
         </div>

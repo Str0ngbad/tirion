@@ -34,7 +34,6 @@ type Props = {
   onClose: () => void;
 };
 
-// Map surface → processCode for the Process-Specific Section
 const SURFACE_PROCESS: Partial<Record<DetailPanelSurface, string>> = {
   purchasing: "PURCHASE",
   receiving: "RECEIVE",
@@ -43,14 +42,18 @@ const SURFACE_PROCESS: Partial<Record<DetailPanelSurface, string>> = {
   distribution: "DISTRIBUTION",
 };
 
-// Determine which layers are shown for a surface
 function layersFor(surface: DetailPanelSurface) {
   if (surface === "partsMaster")
     return { wo: false, process: false, part: true };
   return { wo: true, process: true, part: true };
 }
 
-// ─── Loading/Error states ─────────────────────────────────────────────────
+// ─── Section ID registry ─────────────────────────────────────────────────────
+// Each section that renders registers itself here for JUMP TO nav
+
+type SectionEntry = { id: string; label: string };
+
+// ─── Loading/Error states ─────────────────────────────────────────────────────
 
 function PanelSkeleton() {
   return (
@@ -72,7 +75,7 @@ function PanelError() {
   );
 }
 
-// ─── WO-entity panel ──────────────────────────────────────────────────────
+// ─── WO-entity panel ──────────────────────────────────────────────────────────
 
 function WOPanel({
   id,
@@ -90,61 +93,102 @@ function WOPanel({
   if (isLoading) return <PanelSkeleton />;
   if (isError || !data) return <PanelError />;
 
+  const wo = data.wo;
+
+  // Build the dynamic JUMP TO section list (only sections that will actually render)
+  const sectionIds: SectionEntry[] = [];
+  if (layers.wo) {
+    sectionIds.push({ id: "section-routing", label: "Routing" });
+  }
+  if (layers.process && activeProcessCode === "PURCHASE" && data.process.PURCHASE) {
+    sectionIds.push({ id: "section-purchasing", label: "Purchasing" });
+  }
+  if (wo.batchId) {
+    sectionIds.push({ id: "section-batch", label: "Batch" });
+  }
+  if (layers.part) {
+    sectionIds.push({ id: "section-inventory", label: "Inventory" });
+    if (wo.partId) {
+      sectionIds.push({ id: "section-bom", label: "BOM" });
+    }
+  }
+  sectionIds.push({ id: "section-notes", label: "Notes" });
+  sectionIds.push({ id: "section-audit", label: "Audit" });
+
   return (
     <div className="flex flex-col h-full overflow-hidden bg-background">
       {layers.wo && (
         <PanelHeader
-          partName={data.wo.partName}
-          partNumber={data.wo.partNumber}
-          entityLabel={`WO-${data.wo.topLevelRef}`}
-          entityType="WO"
-          projectNumber={data.wo.projectNumber}
-          projectColor={data.wo.projectColor}
-          status={data.wo.status}
-          indicators={data.wo.indicators}
+          partName={wo.partName}
+          partNumber={wo.partNumber}
+          workOrderId={wo.workOrderId}
+          topLevelRef={wo.topLevelRef}
+          projectRef={
+            wo.projectNumber
+              ? { projectNumber: wo.projectNumber, projectColor: wo.projectColor }
+              : undefined
+          }
+          status={wo.status}
+          indicators={wo.indicators}
+          sectionIds={sectionIds}
           onClose={onClose}
         />
       )}
+
       <div className="flex-1 overflow-y-auto">
         {layers.wo && (
           <>
             <PanelStatus
-              routingSteps={data.wo.routingSteps}
-              activeStepIndex={data.wo.activeStepIndex}
-              priority={data.wo.priority}
-              dueDate={data.wo.dueDate}
+              routingSteps={wo.routingSteps}
+              activeStepIndex={wo.activeStepIndex}
+              priority={wo.priority}
+              dueDate={wo.dueDate}
+              lastActivityAt={wo.lastActivityAt}
             />
             <PanelRoutingDetail
-              routingSteps={data.wo.routingSteps}
-              activeStepIndex={data.wo.activeStepIndex}
+              routingSteps={wo.routingSteps}
+              activeStepIndex={wo.activeStepIndex}
             />
           </>
         )}
+
         {layers.process && (
           <PanelProcessSection
             process={data.process}
             activeProcessCode={activeProcessCode}
+            workOrderId={wo.workOrderId}
+            batchId={wo.batchId}
           />
         )}
+
         {layers.wo && (
           <>
-            <PanelDependency dependency={data.wo.dependency} />
-            {data.wo.batchId && (
+            {/* Section 5: Dependency — deferred, no render */}
+            <PanelDependency dependency={wo.dependency} />
+
+            {/* Section 6: Batch Context — real when batched */}
+            {wo.batchId && (
               <PanelBatchContext
-                batchId={data.wo.batchId}
-                batchStatus={data.wo.batchContext?.batchStatus}
-                memberCount={data.wo.batchContext?.memberCount}
-                memberWOs={data.wo.batchContext?.members}
-                priority={data.wo.batchContext?.batchPriority}
-                dueDate={data.wo.batchContext?.batchDueDate}
+                batchId={wo.batchId}
+                batchStatus={wo.batchContext?.batchStatus}
+                memberCount={wo.batchContext?.memberCount}
+                memberWOs={wo.batchContext?.members}
+                priority={wo.batchContext?.batchPriority}
+                dueDate={wo.batchContext?.batchDueDate}
               />
             )}
-            <PanelDefinitionFlags flags={data.wo.definitionFlags} />
-            <PanelBlocker blocker={data.wo.blocker} />
+
+            {/* Section 7: Definition Flags — deferred */}
+            <PanelDefinitionFlags flags={wo.definitionFlags} />
+
+            {/* Section 8: Blocker — deferred */}
+            <PanelBlocker blocker={wo.blocker} />
           </>
         )}
+
         {layers.part && (
           <>
+            {/* Section 9: Inventory */}
             <PanelInventory
               stockCount={data.part.stockCount}
               inventoryLocation={data.part.inventoryLocation}
@@ -152,21 +196,32 @@ function WOPanel({
               binMax={data.part.binMax}
               readOnly={surface !== "partsMaster"}
             />
+            {/* Section 10: Active WOs */}
             <PanelActiveWOs activeWOs={data.part.activeWOs} />
+            {/* Section 11: BOM */}
             <PanelParentsChildren
               parents={data.part.parents}
               children={data.part.children}
             />
           </>
         )}
-        {layers.wo && <PanelNotes notes={data.wo.notes} />}
+
+        {/* Section 12: Notes */}
+        {layers.wo && (
+          <PanelNotes
+            workOrderId={wo.workOrderId}
+            notes={wo.woNotes}
+          />
+        )}
+
+        {/* Section 13: Audit Log */}
         <PanelAuditLog entries={data.part.auditLog} />
       </div>
     </div>
   );
 }
 
-// ─── Batch-entity panel ───────────────────────────────────────────────────
+// ─── Batch-entity panel ───────────────────────────────────────────────────────
 
 function BatchPanel({
   id,
@@ -184,38 +239,64 @@ function BatchPanel({
   if (isLoading) return <PanelSkeleton />;
   if (isError || !data) return <PanelError />;
 
+  const batch = data.batch;
+
+  const sectionIds: SectionEntry[] = [];
+  sectionIds.push({ id: "section-routing", label: "Routing" });
+  if (layers.process && activeProcessCode === "PURCHASE" && data.process.PURCHASE) {
+    sectionIds.push({ id: "section-purchasing", label: "Purchasing" });
+  }
+  sectionIds.push({ id: "section-batch", label: "Batch" });
+  if (layers.part) {
+    sectionIds.push({ id: "section-inventory", label: "Inventory" });
+    sectionIds.push({ id: "section-bom", label: "BOM" });
+  }
+  sectionIds.push({ id: "section-audit", label: "Audit" });
+
+  // For batch, pick the first member WO as the representative for mutations
+  // (batch-level purchasing actions use the first WO's ID via the purchasing API)
+  const representativeWOId = batch.memberWOs[0]?.workOrderId ?? 0;
+
   return (
     <div className="flex flex-col h-full overflow-hidden bg-background">
       <PanelHeader
-        partName={data.batch.partName}
-        partNumber={data.batch.partNumber}
-        entityLabel={`B-${data.batch.batchId}`}
-        entityType="Batch"
-        status={data.batch.status}
-        indicators={data.batch.indicators}
+        partName={batch.partName}
+        partNumber={batch.partNumber}
+        batchId={batch.batchId}
+        memberProjectRefs={batch.memberProjectRefs}
+        status={batch.status}
+        indicators={batch.indicators}
+        sectionIds={sectionIds}
         onClose={onClose}
       />
+
       <div className="flex-1 overflow-y-auto">
         <PanelRoutingDetail
-          routingSteps={data.batch.routingSteps}
-          activeStepIndex={data.batch.activeStepIndex}
+          routingSteps={batch.routingSteps}
+          activeStepIndex={batch.activeStepIndex}
         />
+
         {layers.process && (
           <PanelProcessSection
             process={data.process}
             activeProcessCode={activeProcessCode}
+            workOrderId={representativeWOId}
+            batchId={batch.batchId}
           />
         )}
+
         <PanelBatchContext
-          batchId={data.batch.batchId}
-          memberWOs={data.batch.memberWOs}
-          totalQuantity={data.batch.totalQuantity}
-          plannedQuantity={data.batch.plannedQuantity}
-          priority={data.batch.priority}
-          dueDate={data.batch.dueDate}
+          batchId={batch.batchId}
+          memberWOs={batch.memberWOs}
+          totalQuantity={batch.totalQuantity}
+          plannedQuantity={batch.plannedQuantity}
+          priority={batch.priority}
+          dueDate={batch.dueDate}
         />
-        <PanelDefinitionFlags flags={data.batch.definitionFlags} />
-        <PanelBlocker blocker={data.batch.blocker} />
+
+        <PanelDefinitionFlags flags={batch.definitionFlags} />
+        <PanelBlocker blocker={batch.blocker} />
+
         {layers.part && (
           <>
             <PanelInventory
@@ -232,14 +313,14 @@ function BatchPanel({
             />
           </>
         )}
-        <PanelNotes notes={data.batch.notes} />
+
         <PanelAuditLog entries={data.part.auditLog} />
       </div>
     </div>
   );
 }
 
-// ─── Main export ──────────────────────────────────────────────────────────
+// ─── Main export ──────────────────────────────────────────────────────────────
 
 export function DetailPanel({ entity, surface, onClose }: Props) {
   if (entity.type === "workOrder") {

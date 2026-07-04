@@ -18,6 +18,7 @@ export function PanelParentsChildren({ parents, children }: Props) {
   if (parents.length === 0 && children.length === 0) return null;
   return (
     <CollapsibleSection
+      id="section-bom"
       title="Parent Assemblies / Child Parts"
       defaultExpanded={false}
     >

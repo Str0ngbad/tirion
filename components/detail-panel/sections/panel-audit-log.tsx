@@ -7,7 +7,7 @@ type Props = { entries: DetailAuditEntry[] };
 
 export function PanelAuditLog({ entries }: Props) {
   return (
-    <CollapsibleSection title="Audit Log" defaultExpanded={false}>
+    <CollapsibleSection id="section-audit" title="Audit Log" defaultExpanded={false}>
       {entries.length === 0 ? (
         <p className="text-xs text-muted-foreground/40 italic">
           No audit entries.

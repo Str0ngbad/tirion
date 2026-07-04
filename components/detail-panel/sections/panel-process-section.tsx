@@ -1,15 +1,28 @@
 "use client";
 
-import { useState } from "react";
-import { ExternalLink } from "lucide-react";
+import { useState, useRef } from "react";
+import { ExternalLink, ChevronDown, ChevronRight, ChevronsUpDown, Check } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { CollapsibleSection } from "./collapsible-section";
-import type { ProcessLayerData, PurchaseProcessData } from "@/lib/detail/types";
+import type { ProcessLayerData, PurchaseProcessData, StepNoteEntry } from "@/lib/detail/types";
+import {
+  useMarkOnHand,
+  useUpdateSubStatus,
+  useSetVendorOverride,
+} from "@/lib/api/purchasing";
+import {
+  useStepNotes,
+  useAddStepNote,
+  useVendorList,
+  type VendorOption,
+} from "@/lib/api/detail-panel";
 
-// ─── Sub-group label ────────────────────────────────────────────────────────
+// ─── Shared primitives ─────────────────────────────────────────────────────────
 
 function SubGroupLabel({ label }: { label: string }) {
   return (
-    <div className="flex items-center gap-3 mb-2 mt-1">
+    <div className="flex items-center gap-3 mb-2 mt-3 first:mt-0">
       <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70 whitespace-nowrap">
         {label}
       </span>
@@ -18,229 +31,510 @@ function SubGroupLabel({ label }: { label: string }) {
   );
 }
 
-// ─── Field row ─────────────────────────────────────────────────────────────
-
-function FieldRow({
-  label,
-  children,
-}: {
-  label: string;
-  children: React.ReactNode;
-}) {
+function FieldRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-1 items-start text-xs">
+    <div className="grid grid-cols-[110px_1fr] gap-x-3 items-start text-xs mb-1.5 last:mb-0">
       <span className="text-muted-foreground pt-0.5">{label}</span>
       <span>{children}</span>
     </div>
   );
 }
 
-// ─── Cost display with staleness ──────────────────────────────────────────
-
-function CostDisplay({
-  cost,
-  stale,
-  updatedAt,
-}: {
-  cost: unknown;
-  stale: boolean;
-  updatedAt: Date | null;
-}) {
-  if (cost === null || cost === undefined) {
-    return <span className="text-muted-foreground/40">—</span>;
-  }
-  const fmt =
-    typeof cost === "object" && cost !== null && "toString" in cost
-      ? `$${Number(cost).toFixed(2)}`
-      : `$${cost}`;
-  return (
-    <span
-      title={
-        updatedAt
-          ? `Updated: ${new Date(updatedAt).toLocaleDateString()}`
-          : undefined
-      }
-      className={stale ? "text-amber-500" : ""}
-    >
-      {fmt}
-      {stale && <span className="text-[10px] ml-1">(stale)</span>}
-    </span>
-  );
+function Dash() {
+  return <span className="text-muted-foreground/40">—</span>;
 }
 
-// ─── Purchasing content ────────────────────────────────────────────────────
+// ─── Editable purchase state ───────────────────────────────────────────────────
 
-function PurchasingContent({ data }: { data: PurchaseProcessData }) {
-  const [vendorOverrideOpen, setVendorOverrideOpen] = useState(false);
+const PURCHASE_STATE_OPTIONS = [
+  { value: "Incomplete", label: "Incomplete" },
+  { value: "OnHand", label: "On Hand" },
+  { value: "Blocked", label: "Blocked" },
+] as const;
 
-  const stateLabel: Record<string, string> = {
-    Ready: "Incomplete",
-    Started: "Incomplete",
-    Waiting: "Waiting",
-    Blocked: "Blocked",
-    Complete: "Complete",
-    Skipped: "Skipped",
-  };
+type PurchaseStateValue = (typeof PURCHASE_STATE_OPTIONS)[number]["value"];
 
-  const stateCls: Record<string, string> = {
-    Ready: "text-blue-600 dark:text-blue-300",
-    Started: "text-blue-700 dark:text-blue-300 font-medium",
-    Waiting: "text-muted-foreground",
-    Blocked: "text-red-600 dark:text-red-400 font-medium",
-    Complete: "text-emerald-600 dark:text-emerald-400",
-    Skipped: "text-muted-foreground line-through",
-  };
+function PurchaseStateControl({
+  stepState,
+  workOrderId,
+  batchId,
+}: {
+  stepState: string;
+  workOrderId: number;
+  batchId?: number | null;
+}) {
+  const markOnHand = useMarkOnHand();
+  const [open, setOpen] = useState(false);
 
-  const formatDate = (d: Date | null) =>
-    d ? new Date(d).toLocaleDateString() : "—";
+  // Map DB states to display values
+  const currentDisplay: PurchaseStateValue =
+    stepState === "Skipped" ? "OnHand" :
+    stepState === "Blocked" ? "Blocked" :
+    "Incomplete";
+
+  function handleSelect(val: PurchaseStateValue) {
+    setOpen(false);
+    if (val === "OnHand" && currentDisplay !== "OnHand") {
+      markOnHand.mutate({ workOrderId, batchId });
+    } else if (val === "Blocked") {
+      // TODO: blockers not built yet
+    }
+  }
+
+  const displayLabel = PURCHASE_STATE_OPTIONS.find((o) => o.value === currentDisplay)?.label ?? currentDisplay;
+  const isLoading = markOnHand.isPending;
+  const canEdit = stepState !== "Complete" && stepState !== "Skipped";
+
+  if (!canEdit) {
+    return <span>{displayLabel}</span>;
+  }
 
   return (
-    <div className="flex flex-col gap-3">
-      {/* ── State & Sub-Status group ──────────────────────────────────── */}
-      <SubGroupLabel label="Purchase Step" />
-      <div className="flex flex-col gap-1.5">
-        <FieldRow label="State">
-          <span className={stateCls[data.purchaseStepState] ?? ""}>
-            {stateLabel[data.purchaseStepState] ?? data.purchaseStepState}
-          </span>
-        </FieldRow>
-        <FieldRow label="Sub-Status">
-          <span>
-            {data.subStatusName ?? (
-              <span className="text-muted-foreground/40">—</span>
-            )}
-          </span>
-        </FieldRow>
-        <FieldRow label="ETA">
-          <span>{formatDate(data.eta)}</span>
-        </FieldRow>
-      </div>
-
-      {/* ── Vendor group ──────────────────────────────────────────────── */}
-      <SubGroupLabel label="Vendor" />
-      <div className="flex flex-col gap-1.5">
-        <FieldRow label="Default Vendor">
-          <span>
-            {data.defaultVendorName ?? (
-              <span className="text-muted-foreground/40">—</span>
-            )}
-          </span>
-        </FieldRow>
-        {data.vendorOverrideId ? (
-          <FieldRow label="Override">
-            <span className="text-amber-600 dark:text-amber-400 font-medium">
-              {data.effectiveVendorName}
-              <span className="text-[10px] text-muted-foreground ml-1">
-                (override active)
-              </span>
-            </span>
-          </FieldRow>
-        ) : null}
-        {!data.vendorOverrideId && !vendorOverrideOpen && (
-          <div className="pl-[118px]">
+    <div className="relative inline-block">
+      <button
+        type="button"
+        disabled={isLoading}
+        onClick={() => setOpen((p) => !p)}
+        className="inline-flex items-center gap-1 text-xs border border-border/60 rounded px-1.5 py-0.5 hover:bg-muted/40 transition-colors disabled:opacity-50"
+      >
+        {isLoading ? "Saving…" : displayLabel}
+        <ChevronDown className="h-3 w-3 text-muted-foreground" />
+      </button>
+      {open && (
+        <div className="absolute left-0 top-full mt-0.5 z-50 bg-popover border border-border rounded shadow-md py-0.5 min-w-[130px]">
+          {PURCHASE_STATE_OPTIONS.map((opt) => (
             <button
+              key={opt.value}
               type="button"
-              className="text-[10px] text-blue-500 hover:underline underline-offset-2"
-              onClick={() => setVendorOverrideOpen(true)}
+              onClick={() => handleSelect(opt.value)}
+              className={`w-full text-left px-3 py-1.5 text-xs hover:bg-muted/60 transition-colors ${
+                opt.value === currentDisplay ? "font-medium text-foreground" : "text-foreground/80"
+              }`}
             >
-              Set override…
+              {opt.label}
+              {opt.value === "Blocked" && (
+                <span className="ml-1 text-[10px] text-muted-foreground">(stub)</span>
+              )}
             </button>
-          </div>
-        )}
-        {!data.vendorOverrideId && vendorOverrideOpen && (
-          <div className="flex gap-1.5 items-center pl-[118px]">
-            <span className="text-xs text-muted-foreground italic">
-              Override via API — stub
-            </span>
-            <button
-              type="button"
-              className="text-[10px] text-muted-foreground hover:text-foreground"
-              onClick={() => setVendorOverrideOpen(false)}
-            >
-              Cancel
-            </button>
-          </div>
-        )}
-        {data.vendorPartNumber && (
-          <FieldRow label="Vendor Part #">
-            <span className="font-mono">{data.vendorPartNumber}</span>
-          </FieldRow>
-        )}
-        <FieldRow label="Last Cost">
-          <CostDisplay
-            cost={data.materialCost}
-            stale={data.costStale}
-            updatedAt={data.costUpdatedAt}
-          />
-        </FieldRow>
-      </div>
-
-      {/* ── Supply Order group ─────────────────────────────────────────── */}
-      <SubGroupLabel label="Supply Orders" />
-      <div className="flex flex-col gap-1.5">
-        {data.supplyOrderRefs.length === 0 ? (
-          <span className="text-xs text-muted-foreground/40">
-            None — create via toolbar
-          </span>
-        ) : (
-          data.supplyOrderRefs.map((so) => (
-            <div key={so.supplyOrderId} className="flex items-center gap-2 text-xs">
-              <span className="font-mono text-blue-500">SO-{so.supplyOrderId}</span>
-              <span className="text-muted-foreground">{so.status}</span>
-              <ExternalLink className="h-3 w-3 text-muted-foreground/50" />
-            </div>
-          ))
-        )}
-        {data.exceptions.length > 0 && (
-          <div className="mt-1 bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800 rounded p-2.5">
-            <p className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 uppercase tracking-wide mb-1">
-              Line Exception{data.exceptions.length > 1 ? "s" : ""}
-            </p>
-            {data.exceptions.map((ex, i) => (
-              <p key={i} className="text-xs text-amber-800 dark:text-amber-300">
-                {ex.exceptionNote}
-              </p>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* ── Order detail group ─────────────────────────────────────────── */}
-      <SubGroupLabel label="Order Detail" />
-      <div className="flex flex-col gap-1.5">
-        <FieldRow label="Demand Qty">
-          <span className="tabular-nums">{String(data.demandQty)}</span>
-        </FieldRow>
-        <FieldRow label="Planned Qty">
-          <span className="tabular-nums">{String(data.plannedQty)}</span>
-        </FieldRow>
-        {data.blankLength !== null && (
-          <FieldRow label="Blank Length">
-            <span className="tabular-nums font-mono">
-              {String(data.blankLength)}&quot;
-            </span>
-          </FieldRow>
-        )}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
-// ─── Process section (extensible by processCode) ───────────────────────────
+// ─── Editable sub-status ───────────────────────────────────────────────────────
+
+// Hard-coded sub-status options per spec (excluding "Order Placed" which is auto-set)
+const SUB_STATUS_OPTIONS = [
+  { id: null, name: "(none)" },
+  { id: 1, name: "Stock Checked — No Material" },
+  { id: 2, name: "RFQ Pending" },
+  { id: 3, name: "Quote Received" },
+  { id: 5, name: "Delayed" },
+] as const;
+
+function SubStatusControl({
+  subStatusId,
+  subStatusName,
+  workOrderId,
+  batchId,
+}: {
+  subStatusId: number | null;
+  subStatusName: string | null;
+  workOrderId: number;
+  batchId?: number | null;
+}) {
+  const updateSubStatus = useUpdateSubStatus();
+  const [open, setOpen] = useState(false);
+  const isLoading = updateSubStatus.isPending;
+  const canEdit = true; // Purchase step is active in Purchasing lens
+
+  if (!canEdit) {
+    return <span>{subStatusName ?? <Dash />}</span>;
+  }
+
+  return (
+    <div className="relative inline-block">
+      <button
+        type="button"
+        disabled={isLoading}
+        onClick={() => setOpen((p) => !p)}
+        className="inline-flex items-center gap-1 text-xs border border-border/60 rounded px-1.5 py-0.5 hover:bg-muted/40 transition-colors disabled:opacity-50 max-w-[180px] truncate"
+      >
+        <span className="truncate">{isLoading ? "Saving…" : (subStatusName ?? "(none)")}</span>
+        <ChevronDown className="h-3 w-3 text-muted-foreground shrink-0" />
+      </button>
+      {open && (
+        <div className="absolute left-0 top-full mt-0.5 z-50 bg-popover border border-border rounded shadow-md py-0.5 min-w-[200px]">
+          {SUB_STATUS_OPTIONS.map((opt) => (
+            <button
+              key={opt.id ?? "none"}
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                updateSubStatus.mutate({ workOrderId, subStatusId: opt.id, batchId });
+              }}
+              className={`w-full text-left px-3 py-1.5 text-xs hover:bg-muted/60 transition-colors ${
+                opt.id === subStatusId ? "font-medium text-foreground" : "text-foreground/80"
+              }`}
+            >
+              {opt.name}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Vendor override control ───────────────────────────────────────────────────
+
+function VendorOverrideControl({
+  currentOverrideId,
+  currentOverrideName,
+  workOrderId,
+  batchId,
+}: {
+  currentOverrideId: number | null;
+  currentOverrideName: string | null;
+  workOrderId: number;
+  batchId?: number | null;
+}) {
+  const setOverride = useSetVendorOverride();
+  const { data: vendors } = useVendorList();
+  const [open, setOpen] = useState(false);
+  const isLoading = setOverride.isPending;
+
+  function handleSelect(vendor: VendorOption | null) {
+    setOpen(false);
+    setOverride.mutate({ workOrderId, vendorId: vendor?.vendorId ?? null, batchId });
+  }
+
+  return (
+    <div className="flex items-center gap-1.5 flex-wrap">
+      {/* Active override shown in amber */}
+      {currentOverrideId && (
+        <>
+          <span className="text-amber-600 dark:text-amber-400 font-medium text-xs">
+            {currentOverrideName}
+          </span>
+          <button
+            type="button"
+            disabled={isLoading}
+            onClick={() => handleSelect(null)}
+            className="text-[10px] text-muted-foreground hover:text-foreground underline underline-offset-2 disabled:opacity-50"
+          >
+            {isLoading ? "Clearing…" : "Clear"}
+          </button>
+        </>
+      )}
+
+      {/* Combobox trigger */}
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            disabled={isLoading}
+            className="inline-flex items-center gap-1 text-[10px] text-blue-500 hover:underline underline-offset-2 disabled:opacity-50"
+          >
+            {currentOverrideId ? "Change…" : (isLoading ? "Saving…" : "Set override…")}
+            <ChevronsUpDown className="h-2.5 w-2.5 opacity-50" />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent className="w-[220px] p-0" align="start" side="bottom">
+          <Command>
+            <CommandInput placeholder="Search vendors…" className="h-8 text-xs" />
+            <CommandList>
+              <CommandEmpty className="py-2 text-center text-xs text-muted-foreground">
+                No vendors found.
+              </CommandEmpty>
+              <CommandGroup>
+                {(vendors ?? []).map((v) => (
+                  <CommandItem
+                    key={v.vendorId}
+                    value={v.vendorName}
+                    onSelect={() => handleSelect(v)}
+                    className="text-xs cursor-pointer"
+                  >
+                    <Check
+                      className={`mr-2 h-3 w-3 shrink-0 ${currentOverrideId === v.vendorId ? "opacity-100" : "opacity-0"}`}
+                    />
+                    {v.vendorName}
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            </CommandList>
+          </Command>
+        </PopoverContent>
+      </Popover>
+    </div>
+  );
+}
+
+// ─── Process Notes (append-only, step-scoped) ─────────────────────────────────
+
+function ProcessNotesSubGroup({
+  workOrderId,
+  purchaseStepId,
+}: {
+  workOrderId: number;
+  purchaseStepId: number;
+}) {
+  const { data: notes, isLoading } = useStepNotes(workOrderId, purchaseStepId);
+  const addNote = useAddStepNote(workOrderId, purchaseStepId);
+  const [text, setText] = useState("");
+  const [expanded, setExpanded] = useState(false);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  function handleSubmit() {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    addNote.mutate(
+      { note: trimmed },
+      { onSuccess: () => setText("") }
+    );
+  }
+
+  return (
+    <div className="border-t border-border/30 mt-2 pt-2">
+      <button
+        type="button"
+        onClick={() => setExpanded((p) => !p)}
+        className="w-full flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70 hover:text-foreground/80 transition-colors mb-1"
+      >
+        <span>Process Notes</span>
+        {expanded ? (
+          <ChevronDown className="h-3 w-3" />
+        ) : (
+          <ChevronRight className="h-3 w-3" />
+        )}
+      </button>
+
+      {expanded && (
+        <div className="flex flex-col gap-2">
+          {/* Add note */}
+          <div className="flex flex-col gap-1">
+            <textarea
+              ref={textareaRef}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="Add a process note…"
+              rows={2}
+              className="w-full text-xs border border-border/60 rounded px-2 py-1.5 bg-background resize-none focus:outline-none focus:ring-1 focus:ring-ring placeholder:text-muted-foreground/40"
+            />
+            <button
+              type="button"
+              disabled={!text.trim() || addNote.isPending}
+              onClick={handleSubmit}
+              className="self-end text-xs bg-primary text-primary-foreground rounded px-2.5 py-1 disabled:opacity-40 hover:opacity-90 transition-opacity"
+            >
+              {addNote.isPending ? "Adding…" : "Add"}
+            </button>
+          </div>
+
+          {/* Note list */}
+          {isLoading ? (
+            <p className="text-xs text-muted-foreground/40 italic">Loading…</p>
+          ) : !notes || notes.length === 0 ? (
+            <p className="text-xs text-muted-foreground/40 italic">No process notes yet.</p>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {notes.map((n: StepNoteEntry) => (
+                <div key={n.stepNoteId} className="text-xs bg-muted/20 rounded p-2">
+                  <p className="leading-relaxed whitespace-pre-wrap">{n.note}</p>
+                  <p className="text-[10px] text-muted-foreground mt-1">
+                    {n.createdByDisplayName} ·{" "}
+                    {new Date(n.createdAt).toLocaleString(undefined, {
+                      month: "short",
+                      day: "numeric",
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Purchasing section content ────────────────────────────────────────────────
+
+function formatDate(d: Date | null | undefined): string {
+  if (!d) return "—";
+  return new Date(d).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
+
+function CostDisplay({ cost, stale, updatedAt }: { cost: unknown; stale: boolean; updatedAt: Date | null }) {
+  if (cost === null || cost === undefined) return <Dash />;
+  const fmt = `$${Number(cost).toFixed(2)}`;
+  const dateStr = updatedAt ? formatDate(updatedAt) : null;
+  return (
+    <span className={stale ? "text-amber-500" : ""}>
+      {fmt}
+      {dateStr && (
+        <span className={`text-[10px] ml-1.5 ${stale ? "text-amber-400" : "text-muted-foreground"}`}>
+          as of {dateStr}{stale ? " (stale)" : ""}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function PurchasingContent({
+  data,
+  workOrderId,
+  batchId,
+}: {
+  data: PurchaseProcessData;
+  workOrderId: number;
+  batchId?: number | null;
+}) {
+  return (
+    <div className="flex flex-col">
+
+      {/* 1. Status sub-group ──────────────────────────────────────── */}
+      <SubGroupLabel label="Status" />
+      <FieldRow label="Purchase State">
+        <PurchaseStateControl
+          stepState={data.purchaseStepState}
+          workOrderId={workOrderId}
+          batchId={batchId}
+        />
+      </FieldRow>
+      <FieldRow label="Sub-Status">
+        <SubStatusControl
+          subStatusId={data.subStatusId}
+          subStatusName={data.subStatusName}
+          workOrderId={workOrderId}
+          batchId={batchId}
+        />
+      </FieldRow>
+
+      {/* 2. Material sub-group ────────────────────────────────────── */}
+      <SubGroupLabel label="Material" />
+      {data.vendorPartNumber ? (
+        <FieldRow label="Vendor Part #">
+          <span className="font-mono">{data.vendorPartNumber}</span>
+        </FieldRow>
+      ) : (
+        <>
+          <FieldRow label="Material Spec">
+            {data.materialSpecName ?? <Dash />}
+          </FieldRow>
+          <FieldRow label="Stock Size">
+            {data.stockSize ?? <Dash />}
+          </FieldRow>
+        </>
+      )}
+      <FieldRow label="Blank Length">
+        {data.blankLength != null ? (
+          <span className="font-mono tabular-nums">{String(data.blankLength)}&quot;</span>
+        ) : (
+          <Dash />
+        )}
+      </FieldRow>
+
+      {/* 3. Vendor sub-group ──────────────────────────────────────── */}
+      <SubGroupLabel label="Vendor" />
+      <FieldRow label="Default Vendor">
+        {data.defaultVendorName ?? <Dash />}
+      </FieldRow>
+      {data.vendorOverrideId && (
+        <FieldRow label="Override (active)">
+          <span className="text-amber-600 dark:text-amber-400 font-medium">
+            {data.effectiveVendorName}
+          </span>
+        </FieldRow>
+      )}
+      <FieldRow label={data.vendorOverrideId ? "Change override" : "Override"}>
+        <VendorOverrideControl
+          currentOverrideId={data.vendorOverrideId}
+          currentOverrideName={data.effectiveVendorName}
+          workOrderId={workOrderId}
+          batchId={batchId}
+        />
+      </FieldRow>
+
+      {/* 4. Procurement sub-group ─────────────────────────────────── */}
+      <SubGroupLabel label="Procurement" />
+      <FieldRow label="Proc Type">
+        {data.procurementCategoryName ?? <Dash />}
+      </FieldRow>
+      <FieldRow label="Unit Cost">
+        <CostDisplay
+          cost={data.materialCost}
+          stale={data.costStale}
+          updatedAt={data.costUpdatedAt}
+        />
+      </FieldRow>
+
+      {/* 5. Supply Order sub-group ────────────────────────────────── */}
+      <SubGroupLabel label="Supply Order" />
+      {data.supplyOrderRefs.length === 0 ? (
+        <p className="text-xs text-muted-foreground/40 italic">None</p>
+      ) : (
+        <div className="flex flex-col gap-1.5">
+          {data.supplyOrderRefs.map((so) => (
+            <div key={so.supplyOrderId} className="flex items-center gap-2 text-xs">
+              <span className="font-mono text-blue-500">SO-{so.supplyOrderId}</span>
+              <span className="text-muted-foreground">{so.status}</span>
+              {data.eta && (
+                <span className="text-muted-foreground text-[10px]">
+                  ETA {formatDate(data.eta)}
+                </span>
+              )}
+              <ExternalLink className="h-3 w-3 text-muted-foreground/50 ml-auto" />
+            </div>
+          ))}
+          {data.exceptions.length > 0 && (
+            <div className="bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800 rounded p-2 mt-1">
+              <p className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 uppercase tracking-wide mb-1">
+                Exception{data.exceptions.length > 1 ? "s" : ""}
+              </p>
+              {data.exceptions.map((ex, i) => (
+                <p key={i} className="text-xs text-amber-800 dark:text-amber-300">
+                  {ex.exceptionNote}
+                </p>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 6. Process Notes (collapsed, append-only) ────────────────── */}
+      <ProcessNotesSubGroup
+        workOrderId={workOrderId}
+        purchaseStepId={data.purchaseStepId}
+      />
+    </div>
+  );
+}
+
+// ─── Main export ───────────────────────────────────────────────────────────────
 
 type Props = {
   process: ProcessLayerData;
-  activeProcessCode: string; // e.g. "PURCHASE" for purchasing surface
+  activeProcessCode: string;
+  workOrderId: number;
+  batchId?: number | null;
 };
 
-export function PanelProcessSection({ process, activeProcessCode }: Props) {
+export function PanelProcessSection({ process, activeProcessCode, workOrderId, batchId }: Props) {
   if (activeProcessCode === "PURCHASE" && process.PURCHASE) {
     return (
-      <CollapsibleSection title="Purchasing" defaultExpanded={true}>
-        <PurchasingContent data={process.PURCHASE} />
+      <CollapsibleSection id="section-purchasing" title="Purchasing" defaultExpanded={true}>
+        <PurchasingContent
+          data={process.PURCHASE}
+          workOrderId={workOrderId}
+          batchId={batchId}
+        />
       </CollapsibleSection>
     );
   }
-  // Future: RECEIVE, MACHINING, ASSEMBLY, DISTRIBUTION branches here
   return null;
 }
