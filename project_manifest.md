@@ -328,7 +328,7 @@
 - lib/db/client.ts — exports: prisma
 - lib/db/p2002.ts — exports: isP2002OnComposite,isP2002OnField
 - lib/detail/batch-detail-service.ts — exports: getBatchDetail
-- lib/detail/builders.ts — exports: buildBatchAuditLog,buildBlocker,buildDefinitionFlags,buildIndicators,buildPartLayer,buildWOAuditLog,buildWONotes,costStale
+- lib/detail/builders.ts — exports: buildBatchAuditLog,buildBlocker,buildDefinitionFlags,buildIndicators,buildPartAuditLog,buildPartLayer,buildWOAuditLog,buildWONotes,costStale
 - lib/detail/process-builders/purchase.ts — exports: buildPurchaseProcess
 - lib/detail/types.ts
 - lib/detail/wo-detail-service.ts — exports: getWorkOrderDetail
