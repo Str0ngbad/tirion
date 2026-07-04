@@ -100,18 +100,10 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
 
   const lastActivityAt = auditLog[0]?.timestamp ?? null;
 
-  // Uniform vendor override rule (same as getPurchasingViewData)
-  const overrideIds = batch.memberWOs.map((m) => m.vendorOverrideId ?? null);
-  const firstOverrideId = overrideIds[0];
-  const allSame =
-    overrideIds.length > 0 &&
-    firstOverrideId != null &&
-    overrideIds.every((id) => id === firstOverrideId);
-  const uniformOverrideId: number | null = allSame ? firstOverrideId : null;
-  const uniformOverrideVendor = allSame
-    ? (batch.memberWOs.find((m) => m.vendorOverrideId === firstOverrideId)
-        ?.vendorOverride ?? null)
-    : null;
+  // Members share vendorOverrideId by construction (cascade write ensures all agree).
+  // Read directly from the first member — no uniform check needed.
+  const overrideId = first.vendorOverrideId ?? null;
+  const overrideVendor = first.vendorOverride ?? null;
 
   // PURCHASE process layer
   const purchaseStep = first.steps.find(
@@ -130,8 +122,8 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
           subStatus: purchaseStep.subStatus ?? null,
         },
         allAllocations: batch.memberWOs.flatMap((m) => m.supplyOrderAllocations),
-        vendorOverrideId: uniformOverrideId,
-        vendorOverrideName: uniformOverrideVendor?.vendorName ?? null,
+        vendorOverrideId: overrideId,
+        vendorOverrideName: overrideVendor?.vendorName ?? null,
         defaultVendorId: batch.part.defaultVendorId,
         defaultVendorName: batch.part.defaultVendor?.vendorName ?? null,
         vendorPartNumber: batch.part.vendorPartNumber,

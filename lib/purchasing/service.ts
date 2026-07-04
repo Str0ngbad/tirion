@@ -147,7 +147,7 @@ export async function setVendorOverride(
   vendorId: number | null,
   actingUserId: number
 ): Promise<SetVendorOverrideResult> {
-  // Validate WO exists and has a Purchase step.
+  // Validate WO exists and has a non-terminal Purchase step.
   const wo = await prisma.workOrder.findUnique({
     where: { workOrderId },
     include: {
@@ -187,7 +187,41 @@ export async function setVendorOverride(
     prisma.auditAction.findUniqueOrThrow({ where: { actionName: "VendorOverrideSet" } }),
     prisma.auditAction.findUniqueOrThrow({ where: { actionName: "VendorOverrideCleared" } }),
   ]);
+  const auditActionId = isClearing ? clearAction.auditActionId : setAction.auditActionId;
 
+  // Batch-aware cascade: if this WO belongs to a batch, update ALL non-cancelled
+  // members so they share the same override by construction (spec line 345 —
+  // batch state is authoritative). Standalone WO: update only itself.
+  if (wo.batchId !== null) {
+    const memberWOs = await prisma.workOrder.findMany({
+      where: { batchId: wo.batchId, status: { not: "Cancelled" } },
+      select: { workOrderId: true, vendorOverrideId: true },
+    });
+
+    await prisma.$transaction(async (tx) => {
+      await tx.workOrder.updateMany({
+        where: { workOrderId: { in: memberWOs.map((m) => m.workOrderId) } },
+        data: { vendorOverrideId: vendorId },
+      });
+      // Per-member audit entries match the batch-operation pattern in batching/service.ts.
+      for (const m of memberWOs) {
+        await tx.auditLog.create({
+          data: {
+            entityType: "WorkOrder",
+            entityId: m.workOrderId,
+            auditActionId,
+            changedByUserId: actingUserId,
+            previousValue: { vendorOverrideId: m.vendorOverrideId },
+            newValue: { vendorOverrideId: vendorId },
+          },
+        });
+      }
+    });
+
+    return { workOrderId, vendorOverrideId: vendorId };
+  }
+
+  // Standalone WO — update only this WO.
   const result = await prisma.$transaction(async (tx) => {
     const updated = await tx.workOrder.update({
       where: { workOrderId },
@@ -199,7 +233,7 @@ export async function setVendorOverride(
       data: {
         entityType: "WorkOrder",
         entityId: workOrderId,
-        auditActionId: isClearing ? clearAction.auditActionId : setAction.auditActionId,
+        auditActionId,
         changedByUserId: actingUserId,
         previousValue: { vendorOverrideId: wo.vendorOverrideId },
         newValue: { vendorOverrideId: vendorId },
@@ -348,17 +382,10 @@ export async function getPurchasingViewData(): Promise<PurchasingRow[]> {
     const supplyOrderRefs = buildSupplyOrderRefs(members.flatMap((m) => m.supplyOrderAllocations));
     const eta = buildEta(members.flatMap((m) => m.supplyOrderAllocations));
 
-    // Uniform override: report the override only if every member WO shares the same one.
-    const overrideIds = members.map((m) => m.vendorOverrideId ?? null);
-    const firstOverrideId = overrideIds[0];
-    const allSame =
-      overrideIds.length > 0 &&
-      firstOverrideId != null &&
-      overrideIds.every((id) => id === firstOverrideId);
-    const uniformOverrideId: number | null = allSame ? firstOverrideId : null;
-    const uniformOverrideName: string | null = allSame
-      ? (members.find((m) => m.vendorOverrideId === firstOverrideId)?.vendorOverride?.vendorName ?? null)
-      : null;
+    // Members share vendorOverrideId by construction (cascade write ensures all agree).
+    // Read directly from the first member — no uniform check needed.
+    const overrideId = first.vendorOverrideId ?? null;
+    const overrideName = first.vendorOverride?.vendorName ?? null;
 
     rows.push({
       rowId: `B-${batchId}`,
@@ -374,9 +401,9 @@ export async function getPurchasingViewData(): Promise<PurchasingRow[]> {
       stockSize: first.part.stockSize ?? null,
       blankLength: first.part.blankLength ?? null,
       procurementCategory: first.part.procurementCategory?.categoryName ?? null,
-      effectiveVendorId: uniformOverrideId ?? first.part.defaultVendor?.vendorId ?? null,
-      effectiveVendorName: uniformOverrideName ?? first.part.defaultVendor?.vendorName ?? null,
-      vendorOverrideId: uniformOverrideId,
+      effectiveVendorId: overrideId ?? first.part.defaultVendor?.vendorId ?? null,
+      effectiveVendorName: overrideName ?? first.part.defaultVendor?.vendorName ?? null,
+      vendorOverrideId: overrideId,
       defaultVendorId: first.part.defaultVendor?.vendorId ?? null,
       vendorPartNumber: first.part.vendorPartNumber ?? null,
       priority,

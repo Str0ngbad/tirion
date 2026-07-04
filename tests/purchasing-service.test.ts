@@ -8,7 +8,7 @@ import { Prisma } from "@prisma/client";
 
 vi.mock("@/lib/db/client", () => ({
   prisma: {
-    workOrder: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
+    workOrder: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     workOrderStep: { update: vi.fn(), updateMany: vi.fn() },
     supplyOrder: { create: vi.fn() },
     supplyOrderLine: { create: vi.fn() },
@@ -53,6 +53,7 @@ beforeEach(() => {
   mockCompleteStepAndAdvance.mockReset();
   mockPrisma.workOrder.findMany.mockReset();
   mockPrisma.workOrder.findUnique.mockReset();
+  mockPrisma.workOrder.updateMany.mockReset();
   mockPrisma.vendor.findUnique.mockReset();
   mockCompleteStepAndAdvance.mockResolvedValue({ woCompleted: false });
 });
@@ -532,6 +533,7 @@ describe("updateSubStatus", () => {
 function makeWOForOverride(overrides: Record<string, unknown> = {}) {
   return {
     workOrderId: 1,
+    batchId: null,
     vendorOverrideId: null,
     steps: [
       {
@@ -625,6 +627,76 @@ describe("setVendorOverride", () => {
     await expect(setVendorOverride(1, 20, 99)).rejects.toBeInstanceOf(
       WONotPurchasingCandidateError
     );
+  });
+
+  it("cascades to all non-cancelled batch members when WO is batched", async () => {
+    // Entry WO belongs to batch 42.
+    mockPrisma.workOrder.findUnique.mockResolvedValue(
+      makeWOForOverride({ workOrderId: 1, batchId: 42 })
+    );
+    mockPrisma.vendor.findUnique.mockResolvedValue({ vendorId: 20, vendorName: "NewVendor", isActive: true });
+    mockPrisma.auditAction.findUniqueOrThrow
+      .mockResolvedValueOnce({ auditActionId: 201 }) // VendorOverrideSet
+      .mockResolvedValueOnce({ auditActionId: 202 }); // VendorOverrideCleared
+
+    // Batch has three members; WO 3 is cancelled and excluded by the query filter.
+    const batchMembers = [
+      { workOrderId: 1, vendorOverrideId: null },
+      { workOrderId: 2, vendorOverrideId: null },
+    ];
+    mockPrisma.workOrder.findMany.mockResolvedValue(batchMembers);
+
+    const txUpdateMany = vi.fn().mockResolvedValue({ count: 2 });
+    const txAuditCreate = vi.fn().mockResolvedValue({});
+    mockPrisma.$transaction.mockImplementation((fn: (tx: unknown) => Promise<unknown>) =>
+      fn({ workOrder: { updateMany: txUpdateMany }, auditLog: { create: txAuditCreate } })
+    );
+
+    const result = await setVendorOverride(1, 20, 99);
+
+    // Return value reflects the entry WO + new override.
+    expect(result).toEqual({ workOrderId: 1, vendorOverrideId: 20 });
+
+    // updateMany must cover all batch members, not just WO 1.
+    expect(txUpdateMany).toHaveBeenCalledWith({
+      where: { workOrderId: { in: [1, 2] } },
+      data: { vendorOverrideId: 20 },
+    });
+
+    // One audit entry per member.
+    expect(txAuditCreate).toHaveBeenCalledTimes(2);
+    expect(txAuditCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ entityType: "WorkOrder", entityId: 1, auditActionId: 201 }),
+      })
+    );
+    expect(txAuditCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ entityType: "WorkOrder", entityId: 2, auditActionId: 201 }),
+      })
+    );
+  });
+
+  it("updates only the single WO when standalone (no batch)", async () => {
+    mockPrisma.workOrder.findUnique.mockResolvedValue(makeWOForOverride({ batchId: null }));
+    mockPrisma.vendor.findUnique.mockResolvedValue({ vendorId: 20, vendorName: "NewVendor", isActive: true });
+    mockPrisma.auditAction.findUniqueOrThrow
+      .mockResolvedValueOnce({ auditActionId: 201 })
+      .mockResolvedValueOnce({ auditActionId: 202 });
+
+    const txUpdate = vi.fn().mockResolvedValue({ workOrderId: 1, vendorOverrideId: 20 });
+    const txAuditCreate = vi.fn().mockResolvedValue({});
+    mockPrisma.$transaction.mockImplementation((fn: (tx: unknown) => Promise<unknown>) =>
+      fn({ workOrder: { update: txUpdate }, auditLog: { create: txAuditCreate } })
+    );
+
+    await setVendorOverride(1, 20, 99);
+
+    // Single WO path uses update (not updateMany) and one audit entry.
+    expect(txUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { workOrderId: 1 }, data: { vendorOverrideId: 20 } })
+    );
+    expect(txAuditCreate).toHaveBeenCalledTimes(1);
   });
 });
 
