@@ -40,31 +40,23 @@ to write it later.
 
 ---
 
-## Phase 6 — Part-level AuditLog gap (Parts Master CRUD writes no entries)
+## Phase 6 — Integration tests for Part-scoped AuditLog writes
 
 **Type:** Integration
 **Area:** Parts Master / AuditLog
-**Why deferred:** Parts Master CRUD (create, activate/deactivate, field edits)
-writes no AuditLog entries. `buildPartAuditLog` is wired up and will return
-real entries once writes are added, but there is nothing to query today.
+**Why deferred:** Part audit writes are implemented and working (confirmed by
+reconciliation against dev DB). Tests deferred per Rev 1 pragmatic approach.
 
 ### What to test
 
 - Creating a Part writes an AuditLog entry with `entityType: "Part"`, correct
-  `entityId`, and action `PartCreated` (or equivalent).
+  `entityId`, and action `PartCreated`.
 - Editing Part fields (partName, binMin/Max, inventoryLocation) writes a
-  `PartUpdated` entry with previousValue/newValue populated.
-- Activating/deactivating a Part writes a `PartActivated` / `PartDeactivated`
-  entry.
-- `buildPartAuditLog(partId)` returns those entries in descending timestamp
-  order.
-
-### Notes
-
-`buildPartAuditLog` in `lib/detail/builders.ts` queries `entityType: "Part"`.
-The AuditAction rows for Part operations do not yet exist in seed data.
-Adding Part audit writes requires: (1) new AuditAction seed rows, (2) wrapping
-Parts Master mutations in `mutateWithAudit` or equivalent.
+  `PartUpdated` / `InventoryLocationUpdated` entry.
+- Deactivating/reactivating a Part writes `PartDeactivated` / `PartReactivated`.
+- `buildPartAuditLog(partId)` returns entries in descending timestamp order.
+- Stock fulfillment writes `StockReconciliation` with `entityType: "Part"`.
+- Purchasing cost update writes `PartCostUpdated` with `entityType: "Part"`.
 
 ---
 
