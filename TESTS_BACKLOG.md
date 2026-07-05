@@ -40,6 +40,34 @@ to write it later.
 
 ---
 
+## Post-build cleanup — topLevelRef used as identity (recurring bug)
+
+**Type:** Refactor / Hardening (not a test — structural rename)
+**Area:** `lib/detail/`, purchasing row renderer, panel header
+**Why deferred:** Reactive fixes already in place; structural rename is a
+post-build hardening task, not a Rev 1 blocker.
+
+### What to test
+
+`topLevelRef` is a display projection (`{projectNumber}.{topLevelIndex}`)
+valid only for top-level WOs. For child WOs (`topLevelIndex` null) it renders
+`{project}.??`, which is virtually every non-top-level WO.
+
+It has been incorrectly used as an identifier in three render paths:
+purchasing rowId, panel header WO-ID, and batch member list — each producing
+a broken `.??` display or a non-unique key, each fixed reactively.
+
+### Structural fix
+
+Rename `topLevelRef` → `topLevelDisplayRef` (or similar) so it cannot be
+mistaken for an identifier. Ensure identity always comes from `workOrderId`
+at every call site. Audit all consumers of the field during the rename.
+
+Bundle with the post-build hardening pass alongside the `entityType` → enum
+migration and the project-color single-source cleanup.
+
+---
+
 ## Phase 6 — Integration tests for Part-scoped AuditLog writes
 
 **Type:** Integration
