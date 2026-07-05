@@ -39,7 +39,7 @@ export async function buildPartLayer(
   partId: number,
   excludeWoIds: number[]
 ): Promise<PartLayerData> {
-  const [part, parents, children, activeWOs, auditLog] = await Promise.all([
+  const [part, parents, children, activeWOs] = await Promise.all([
     prisma.part.findUniqueOrThrow({
       where: { partId },
       select: {
@@ -90,7 +90,6 @@ export async function buildPartLayer(
         },
       },
     }),
-    buildPartAuditLog(partId),
   ]);
 
   return {
@@ -119,7 +118,6 @@ export async function buildPartLayer(
       partName: b.childPart.partName,
       quantity: b.quantity,
     })),
-    auditLog,
   };
 }
 

@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db/client";
 import {
   buildPartLayer,
+  buildPartAuditLog,
   buildWOAuditLog,
   buildWONotes,
   buildBlocker,
@@ -136,17 +137,18 @@ export async function getWorkOrderDetail(
     }
   }
 
-  const [blocker, definitionFlags, indicators, partLayer, auditLog, woNotes] =
+  const [blocker, definitionFlags, indicators, partLayer, entityAuditLog, partAuditLog, woNotes] =
     await Promise.all([
       buildBlocker("WorkOrder", workOrderId),
       buildDefinitionFlags("WorkOrder", workOrderId),
       buildIndicators("WorkOrder", workOrderId, true, [workOrderId]),
       buildPartLayer(wo.partId, [workOrderId]),
       buildWOAuditLog(workOrderId),
+      buildPartAuditLog(wo.partId),
       buildWONotes(workOrderId),
     ]);
 
-  const lastActivityAt = auditLog[0]?.timestamp ?? null;
+  const lastActivityAt = entityAuditLog[0]?.timestamp ?? null;
 
   // Batch context: when batched, aggregate member priority/dueDate and list top 3
   let batchContext: BatchContextData | null = null;
@@ -249,6 +251,8 @@ export async function getWorkOrderDetail(
       indicators,
     },
     process: purchaseProcess ? { PURCHASE: purchaseProcess } : {},
-    part: { ...partLayer, auditLog },
+    part: partLayer,
+    entityAuditLog,
+    partAuditLog,
   };
 }

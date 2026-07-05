@@ -117,7 +117,6 @@ export type PartLayerData = {
   }>;
   parents: Array<{ partId: number; partNumber: string; partName: string }>;
   children: Array<{ partId: number; partNumber: string; partName: string; quantity: Decimal }>;
-  auditLog: DetailAuditEntry[]; // last 5, Part-scoped
 };
 
 export type BatchContextData = {
@@ -198,10 +197,14 @@ export type WorkOrderDetail = {
   wo: WOLayerData;
   process: ProcessLayerData;
   part: PartLayerData;
+  entityAuditLog: DetailAuditEntry[]; // WO-scoped audit entries
+  partAuditLog: DetailAuditEntry[];   // Part-scoped audit entries
 };
 
 export type BatchDetail = {
   batch: BatchWOLayerData;
   process: ProcessLayerData;
   part: PartLayerData;
+  entityAuditLog: DetailAuditEntry[]; // Batch-scoped audit entries
+  partAuditLog: DetailAuditEntry[];   // Part-scoped audit entries
 };

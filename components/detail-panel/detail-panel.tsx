@@ -48,6 +48,20 @@ function layersFor(surface: DetailPanelSurface) {
   return { wo: true, process: true, part: true };
 }
 
+// ─── Part Context tier divider ────────────────────────────────────────────────
+
+function PartContextDivider() {
+  return (
+    <div className="flex items-center gap-3 px-4 py-2 mt-1">
+      <div className="flex-1 h-px bg-border/40" />
+      <span className="text-[9px] font-semibold uppercase tracking-widest text-muted-foreground/50">
+        Part Context
+      </span>
+      <div className="flex-1 h-px bg-border/40" />
+    </div>
+  );
+}
+
 // ─── Section ID registry ─────────────────────────────────────────────────────
 // Each section that renders registers itself here for JUMP TO nav
 
@@ -186,8 +200,18 @@ function WOPanel({
           </>
         )}
 
+        {/* Section 12: Notes — WO-layer, above Part Context tier */}
+        {layers.wo && (
+          <PanelNotes
+            workOrderId={wo.workOrderId}
+            notes={wo.woNotes}
+          />
+        )}
+
+        {/* Part Context tier: read-only cross-cutting part reference */}
         {layers.part && (
           <>
+            <PartContextDivider />
             {/* Section 9: Inventory */}
             <PanelInventory
               stockCount={data.part.stockCount}
@@ -206,16 +230,12 @@ function WOPanel({
           </>
         )}
 
-        {/* Section 12: Notes */}
-        {layers.wo && (
-          <PanelNotes
-            workOrderId={wo.workOrderId}
-            notes={wo.woNotes}
-          />
-        )}
-
-        {/* Section 13: Audit Log */}
-        <PanelAuditLog entries={data.part.auditLog} />
+        {/* Section 13: Audit Log — its own section, below Part Context tier */}
+        <PanelAuditLog
+          entityAuditLog={layers.wo ? data.entityAuditLog : undefined}
+          partAuditLog={data.partAuditLog}
+          entityLabel={layers.wo ? "WO Audits" : undefined}
+        />
       </div>
     </div>
   );
@@ -297,8 +317,10 @@ function BatchPanel({
         <PanelDefinitionFlags flags={batch.definitionFlags} />
         <PanelBlocker blocker={batch.blocker} />
 
+        {/* Part Context tier: read-only cross-cutting part reference */}
         {layers.part && (
           <>
+            <PartContextDivider />
             <PanelInventory
               stockCount={data.part.stockCount}
               inventoryLocation={data.part.inventoryLocation}
@@ -314,7 +336,12 @@ function BatchPanel({
           </>
         )}
 
-        <PanelAuditLog entries={data.part.auditLog} />
+        {/* Audit Log — its own section, below Part Context tier */}
+        <PanelAuditLog
+          entityAuditLog={data.entityAuditLog}
+          partAuditLog={data.partAuditLog}
+          entityLabel="Batch Audits"
+        />
       </div>
     </div>
   );

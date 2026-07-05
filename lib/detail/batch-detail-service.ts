@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db/client";
 import {
   buildPartLayer,
+  buildPartAuditLog,
   buildBatchAuditLog,
   buildBlocker,
   buildDefinitionFlags,
@@ -89,16 +90,17 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
 
   const memberWoIds = batch.memberWOs.map((m) => m.workOrderId);
 
-  const [blocker, definitionFlags, indicators, partLayer, auditLog] =
+  const [blocker, definitionFlags, indicators, partLayer, entityAuditLog, partAuditLog] =
     await Promise.all([
       buildBlocker("Batch", batchId),
       buildDefinitionFlags("ProductionBatch", batchId),
       buildIndicators("ProductionBatch", batchId, true, memberWoIds),
       buildPartLayer(batch.partId, memberWoIds),
       buildBatchAuditLog(batchId),
+      buildPartAuditLog(batch.partId),
     ]);
 
-  const lastActivityAt = auditLog[0]?.timestamp ?? null;
+  const lastActivityAt = entityAuditLog[0]?.timestamp ?? null;
 
   // Members share vendorOverrideId by construction (cascade write ensures all agree).
   // Read directly from the first member — no uniform check needed.
@@ -179,6 +181,8 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
       indicators,
     },
     process: purchaseProcess ? { PURCHASE: purchaseProcess } : {},
-    part: { ...partLayer, auditLog },
+    part: partLayer,
+    entityAuditLog,
+    partAuditLog,
   };
 }
