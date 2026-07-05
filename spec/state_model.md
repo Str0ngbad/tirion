@@ -23,6 +23,16 @@ These rules apply to every state-bearing object in the system without exception.
    The system surfaces pre-blocker state as the default. The user may accept
    or override. The system does not automatically determine post-resolution state.
 5. Sub-status never drives state transitions. It is operator context only.
+6. Operation scope follows the operated-on entity. When an action is
+   performed on an entity, its audit entry, cascade behavior, and
+   permission check are all scoped to that entity — not to sub-entities
+   where the action's effects are physically stored. An action that stores
+   effects across member or child records (a field on member WOs, a
+   sub-status on member steps) writes those records as an implementation
+   mechanic; it produces a single audit entry scoped to the operated-on
+   entity and is permissioned at that entity's level. This applies to
+   every entity in the system — Work Orders, Production Batches, Parts,
+   Assemblies, Projects, and any entity added in future revisions.
 
 ---
 
@@ -201,6 +211,30 @@ All member WOs share the same state at all times. They move as one unit.
 - Batch priority = MAX priority among member WOs — re-derived when membership changes
 - Batch due date = MIN due date among member WOs — re-derived when membership changes
 - User permissions for batch confirmation are Rev 2 — Rev 1 uses basic user selection
+
+### Batch Operation Scope
+
+Per Universal Rule 6, an operation on a Production Batch is batch-scoped
+across all cross-cutting concerns, not only state:
+
+- **Audit:** writes one entry scoped to the batch (`entityType =
+  ProductionBatch`, `entityId = batchId`). No per-member audit entries.
+- **Cascade:** writes to all non-cancelled members atomically in one
+  transaction. Never to a single representative member.
+- **Permission:** evaluated at the batch level.
+
+Member WO audit trails record only membership transitions — created,
+joined batch, left batch. A member WO's history *during* batch membership
+lives in the batch's audit trail. The membership-transition entries are
+the breadcrumb: to recover what happened to a WO while batched, read its
+left-batch entry (which records batchId and timestamp) and follow it to
+the batch's trail.
+
+**Hard requirement on batch removal / split:** any operation that removes
+a WO from a batch must write a WO-scoped audit entry recording the batchId
+and removal timestamp. Without this breadcrumb, post-split recovery of
+batch-era history for that WO is impossible. (Batch removal / split is
+later in Rev 1; this requirement binds it when built.)
 
 ---
 
@@ -466,3 +500,5 @@ All must be applied during Stage 6 Schema Validation.
 | 23 | ETA on Supply Order is always editable — every change logged with user and timestamp |
 | 24 | Sub-status never drives state transitions |
 | 25 | Blank sub-status is always valid |
+| 26 | Operation scope follows the operated-on entity — audit, cascade, and permission are scoped to the entity acted on, not where effects are stored (Universal Rule 6) |
+| 27 | Batch removal / split must write a WO-scoped audit entry recording batchId and removal timestamp (breadcrumb for post-split history recovery) |

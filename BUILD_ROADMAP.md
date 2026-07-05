@@ -426,7 +426,10 @@ Build per `spec/batching_lens_spec.md`.
 - Remove-member and split operations will require audit breadcrumbs: when a WO
   leaves a batch (removed or split out), a `WORemovedFromBatch` AuditLog entry
   must be written scoped to the ProductionBatch (not the WO), so the batch
-  audit trail reflects membership changes. This is not yet implemented.
+  audit trail reflects membership changes. This is not yet implemented. See
+  State Model Universal Rule 6 and Object 3 "Batch Operation Scope" for the
+  authoritative statement of this requirement — the breadcrumb audit entry on
+  removal is load-bearing for post-split history recovery.
 - Open Production Row validation deferred — see note below.
 
 **Deferred — Open Production Row validation (to Phase 9):**

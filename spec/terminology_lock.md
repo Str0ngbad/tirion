@@ -55,6 +55,15 @@ template. A batch dissolves if membership drops to one WO.
 Batch due date is derived as the earliest due date among member WOs. Both
 re-derive whenever membership changes.
 
+**Hard rule:** A Production Batch is a first-class entity and the
+operated-on unit when its WOs are batched. Operations on a batch — state,
+audit, cascade, permission — are batch-scoped per State Model Universal
+Rule 6, never dissolved into per-member operations. The canonical
+code/identifier form of the entity name is `ProductionBatch`. Audit
+`entityType` values, code references, and schema identifiers use
+`ProductionBatch` — never `Batch` as a shorthand. (This governs the
+code/string form; prose may naturally say "batch" or "Production Batch.")
+
 ---
 
 ### Part
@@ -928,3 +937,4 @@ during implementation and review.
 | 37 | Stock Fulfillment Release is per-WO (Model 1), not per-Project. |
 | 38 | Batching Confirm transitions WOStatus from Unreleased to Open — the second gate. |
 | 39 | Skipped step state satisfies Ready prerequisite for downstream steps (alongside Complete). |
+| 40 | Operations on a Production Batch are batch-scoped (state, audit, cascade, permission) per State Model Universal Rule 6. Canonical code/audit identifier is `ProductionBatch`, never `Batch`. |
