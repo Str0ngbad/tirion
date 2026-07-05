@@ -875,6 +875,39 @@ Discovered: Phase 2 Commit 2 user review.
 
 ---
 
+### Convert stringly-typed entity discriminators to Prisma enums
+
+`AuditLog.entityType` and `DefinitionChangeFlag.affectedEntityType` are free-form
+String fields — the source of the recurring silent-mismatch bug class
+(`buildBatchAuditLog` queried `'Batch'` vs written `'ProductionBatch'`;
+`DefinitionChangeFlag` had the same latent risk, defused in the terminology-lock
+cleanup). `Blocker.entityType` already uses a Prisma enum (`BlockerEntityType`),
+which makes the mismatch structurally impossible.
+
+Convert the two String fields to enums when each field's write path is built, so
+drift becomes a compile error rather than a silent-empty read. This kills the bug
+class at the type level rather than fixing instances.
+
+Phase: post-build cleanup — convert when the write paths for AuditLog and
+DefinitionChangeFlag are fully implemented.
+
+---
+
+### Unify BlockerEntityType enum value `Batch` → `ProductionBatch`
+
+Cosmetic consistency with AuditLog and the terminology lock. The enum value
+`Batch` on `BlockerEntityType` is enforced at compile time (cannot cause a
+mismatch), but naming diverges from the canonical `ProductionBatch` identifier
+used across the other discriminator fields.
+
+Do this as an enum-value rename migration when the blocker write path is built
+(Phase 1C/1D era), so the rename travels with the write code rather than as a
+standalone migration.
+
+Phase: post-build cleanup — bundle with blocker write path implementation.
+
+---
+
 ## Categories Summary
 
 | Category | Count | Notes |

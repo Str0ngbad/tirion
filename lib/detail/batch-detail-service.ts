@@ -92,8 +92,8 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
   const [blocker, definitionFlags, indicators, partLayer, auditLog] =
     await Promise.all([
       buildBlocker("Batch", batchId),
-      buildDefinitionFlags("Batch", batchId),
-      buildIndicators("Batch", batchId, true, memberWoIds),
+      buildDefinitionFlags("ProductionBatch", batchId),
+      buildIndicators("ProductionBatch", batchId, true, memberWoIds),
       buildPartLayer(batch.partId, memberWoIds),
       buildBatchAuditLog(batchId),
     ]);

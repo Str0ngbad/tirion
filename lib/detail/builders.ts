@@ -216,7 +216,7 @@ export async function buildBlocker(
 }
 
 export async function buildDefinitionFlags(
-  entityType: "WorkOrder" | "Batch",
+  entityType: "WorkOrder" | "ProductionBatch",
   entityId: number
 ): Promise<DetailDefinitionFlag[]> {
   const flags = await prisma.definitionChangeFlag.findMany({
@@ -245,16 +245,19 @@ export type IndicatorResult = Array<{
 }>;
 
 export async function buildIndicators(
-  entityType: "WorkOrder" | "Batch",
+  entityType: "WorkOrder" | "ProductionBatch",
   entityId: number,
   includeWhite: boolean,
   woIds: number[] // for white indicator — check supply order allocations
 ): Promise<IndicatorResult> {
   const indicators: IndicatorResult = [];
 
+  // Blocker uses a Prisma enum (BlockerEntityType) whose Batch value hasn't
+  // been renamed yet — map until the enum migration lands (see TESTS_BACKLOG.md).
+  const blockerEntityType = entityType === "ProductionBatch" ? "Batch" : entityType;
   const [blocker, flags] = await Promise.all([
     prisma.blocker.findFirst({
-      where: { entityType, entityId, resolvedAt: null },
+      where: { entityType: blockerEntityType as "WorkOrder" | "Batch", entityId, resolvedAt: null },
     }),
     prisma.definitionChangeFlag.findMany({
       where: {

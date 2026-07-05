@@ -351,7 +351,7 @@ model DefinitionChangeFlag {
   changeType          DefinitionChangeType
   changedEntityType   String             // 'Part' | 'BOM' | 'RoutingTemplate'
   changedEntityId     Int                // ID of changed Part / BOM row / Template
-  affectedEntityType  String             // 'WorkOrder' | 'Batch'
+  affectedEntityType  String             // 'WorkOrder' | 'ProductionBatch'
   affectedEntityId    Int                // ID of affected WorkOrder or ProductionBatch
   parentFlagId        Int?               // FK to parent flag — set on member flags whose parent is a batch flag
   changeDescription   String             // Human-readable: "Default vendor changed from Acme to Globex"
