@@ -1,0 +1,59 @@
+# DECISION_LOG.md
+
+Raw capture of significant design decisions for portfolio use. Dry, receipted
+source material — not a polished artifact. Appended at each lens-close. The
+portfolio document is built from this retrospectively.
+
+---
+
+## Entry 1 — Production Batch as a first-class entity across all cross-cutting concerns
+
+**Decision:** A Production Batch is a first-class entity; operations on it are batch-scoped for audit, cascade, and permission — not treated as a derived view over its members.
+
+**Reasoning:** The rejected alternative was treating the batch as a grouping that member operations act through — dissolving the unit of action into the member WO loop (writing per-member audit entries, cascading to one representative member). Chosen because members are not independently actionable while batched, so batch-level actions must be batch-scoped; AND because member WO identity must survive a future split so post-split history recovery is possible via the audit breadcrumb chain. The per-member audit approach was not just wrong at first build — it was discovered in production code (`setVendorOverride`, `updateSubStatus`) where the member-loop pattern had been applied twice independently, signaling a systemic misunderstanding that warranted a stated principle.
+
+**Receipt:**
+- `0bfa2d1` — `feat(batching): add Phase 5 batching lens backend` — first introduction of ProductionBatch as a tracked entity with its own audit actions
+- `d87bb21` — `fix(purchasing): batch audit-model fix — scope, cascade, and Part audit wiring` — corrected setVendorOverride (per-member → single batch-scoped audit) and updateSubStatus (zero batch awareness → all-member cascade + batch-scoped audit); also fixed entityType "Batch" → "ProductionBatch" bug that had silently emptied the batch audit trail since initial write
+- `809ccef` — `docs(spec): add Universal Rule 6 — operation scope follows the operated-on entity` — locked the principle in spec alongside Object 3 "Batch Operation Scope"
+- `spec/state_model.md` §"Object 3 — Production Batch" / "Batch Operation Scope" — authoritative statement; Hard Rule 27
+
+---
+
+## Entry 2 — Operation scope follows the operated-on entity (generalized principle)
+
+**Decision:** Universal Rule 6 — an operation's audit, cascade, and permission are scoped to the entity the action is performed on, not the sub-entities where its effects are stored.
+
+**Reasoning:** The rejected alternative was scoping audit and cascade to where effects land — following the member write loop in service code rather than the conceptual actor. Generalized into a universal rule after the same member-scoping mistake appeared independently in `setVendorOverride` and `updateSubStatus`; two independent occurrences confirmed it was a systemic pattern requiring a stated architectural principle, not another point fix. The principle applies beyond batches: any operation on any composite entity that cascades writes to sub-entities follows the same scoping rule.
+
+**Receipt:**
+- `8df2537` — `fix(purchasing): batch vendor override cascade — write all members, delete uniform read rule` — earlier vendor override cascade fix (Part 1 of the pattern being surfaced)
+- `d87bb21` — `fix(purchasing): batch audit-model fix — scope, cascade, and Part audit wiring` — substatus and audit scope violations; the two concurrent violations that motivated the generalization
+- `809ccef` — `docs(spec): add Universal Rule 6 — operation scope follows the operated-on entity` — added Universal Rule 6 to `state_model.md`, cross-referenced in `terminology_lock.md` and `BUILD_ROADMAP.md`
+- `spec/state_model.md` Hard Rule 26 and Universal Rule 6 / "Batch Operation Scope"
+
+---
+
+## Entry 3 — Identity vs. display separation (workOrderId, not topLevelRef)
+
+**Decision:** Entity identity always comes from the unique key (`workOrderId` / `batchId`); `topLevelRef` is a display projection only and is never used as an identifier.
+
+**Reasoning:** The rejected alternative was using `topLevelRef` ("WO-{projectNumber}.{topLevelIndex}") as the row/entity key. `topLevelRef` identifies the top-level BOM ancestor, not the individual WO — non-unique across siblings, and null-broken for child WOs (renders "{project}.??"). When used as `rowId`, this caused selection fan-out (checking one card toggled siblings), wrong-panel-opens (opening any sibling opened the first match in `filteredRows`), and display corruption in batch member lists. The same conflation recurred in three render paths, each fixed by routing identity through `workOrderId`; structural rename of remaining sites is tracked as post-build hardening.
+
+**Receipt:**
+- `2c5649a` — `fix(purchasing): use workOrderId as rowId for standalone WO rows` — primary fix; commit message documents the full failure mode and establishes the rule: "topLevelRef remains in service for display only and must never be used for identity"
+- `96e9642` — `fix(detail): batch member IDs, vendor button icon, empty BOM gap` — second recurrence: batch member list rendered WO-{topLevelIndex} producing "{project}.??" for child WOs; fixed to WO-{workOrderId}
+- `35eaf04` — `docs(tests-backlog): track topLevelRef identity misuse as post-build hardening item` — documents remaining structural rename sites deferred to post-build; confirms recurrence pattern
+
+---
+
+## Entry 4 — Vendor override stored on members, not the batch (attribute lives where semantically meaningful)
+
+**Decision:** A batch vendor override is stored on member WOs (cascaded atomically to all non-cancelled members), not on `ProductionBatch` — even though planned qty, priority, and due date live on the batch.
+
+**Reasoning:** The rejected alternative was storing the override on `ProductionBatch` alongside the other batch-level attributes, treating the batch as the uniform source of truth. Chosen because a vendor override is member-meaningful — it must survive a batch split (the departing WO keeps the vendor it was sourced from) — whereas `plannedQuantity` is a batch aggregate that's meaningless for a lone split-off member. The governing principle: an attribute lives at the level where it's semantically meaningful, not uniformly at the batch level. The atomic cascade from batch-level action to member-level storage is correct; the attribute's home is not.
+
+**Receipt:**
+- `8df2537` — `fix(purchasing): batch vendor override cascade — write all members, delete uniform read rule` — establishes member-level storage with atomic cascade; adds `schema.prisma` comment on `WorkOrder.vendorOverrideId` explaining the level-of-meaning principle ("Contrast with plannedQuantity/priority/dueDate, which are batch aggregates with no meaningful per-member share and live on ProductionBatch accordingly")
+- `dd2e6b0` — `feat(purchasing): add wo-level vendor override — schema, service, route, tests` — initial vendor override added to `WorkOrder`, not `ProductionBatch` (the placement decision made at schema introduction)
+- `prisma/schema.prisma` — `WorkOrder.vendorOverrideId` field comment (lines ~225–228) — authoritative inline statement of the level-of-meaning principle
