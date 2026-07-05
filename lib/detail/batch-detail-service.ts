@@ -14,13 +14,6 @@ import { Prisma } from "@prisma/client";
 const PURCHASE_CODE = "PURCHASE";
 const ACTIVE_STATES = new Set(["Ready", "Started"]);
 
-function topLevelRef(
-  projectNumber: string,
-  topLevelIndex: number | null
-): string {
-  if (topLevelIndex === null) return `${projectNumber}.??`;
-  return `${projectNumber}.${String(topLevelIndex).padStart(2, "0")}`;
-}
 
 export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
   const batch = await prisma.productionBatch.findUniqueOrThrow({
@@ -169,7 +162,7 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
         workOrderId: m.workOrderId,
         quantity: m.quantity,
         projectNumber: m.project.projectNumber,
-        topLevelRef: topLevelRef(m.project.projectNumber, m.topLevelIndex),
+        projectColor: m.project.color,
         dueDate: m.dueDate,
       })),
       memberProjectRefs,

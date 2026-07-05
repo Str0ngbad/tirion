@@ -129,6 +129,7 @@ export type BatchContextData = {
     workOrderId: number;
     quantity: Decimal;
     projectNumber: string;
+    projectColor: string | null;
     dueDate: Date | null;
     parentPartName: string | null;
   }>;
@@ -181,7 +182,7 @@ export type BatchWOLayerData = {
     workOrderId: number;
     quantity: Decimal;
     projectNumber: string;
-    topLevelRef: string;
+    projectColor: string | null;
     dueDate: Date | null;
   }>;
   memberProjectRefs: Array<{ projectNumber: string; projectColor: string | null }>;

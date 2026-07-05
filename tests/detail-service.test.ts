@@ -495,9 +495,9 @@ describe("getBatchDetail", () => {
     expect(result.batch.batchId).toBe(42);
     expect(result.batch.memberWOs).toHaveLength(2);
     expect(result.batch.memberWOs[0]!.workOrderId).toBe(201);
-    expect(result.batch.memberWOs[0]!.topLevelRef).toBe("10030.02");
+    expect(result.batch.memberWOs[0]!.projectNumber).toBe("10030");
     expect(result.batch.memberWOs[1]!.workOrderId).toBe(202);
-    expect(result.batch.memberWOs[1]!.topLevelRef).toBe("10121.05");
+    expect(result.batch.memberWOs[1]!.projectNumber).toBe("10121");
   });
 
   it("sums member quantities as totalDemand when plannedQty is available", async () => {

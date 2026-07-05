@@ -1,13 +1,14 @@
 "use client";
 
 import { CollapsibleSection } from "./collapsible-section";
+import { ProjectIdPill } from "@/components/project/project-id-pill";
+import type { ProjectColor } from "@/components/project/project-id-pill";
 
 type MemberSummary = {
   workOrderId: number;
   quantity: unknown;
   projectNumber: string;
-  // WO-panel context provides parentPartName; batch-panel context provides topLevelRef
-  topLevelRef?: string;
+  projectColor: string | null;
   parentPartName?: string | null;
   dueDate: Date | null;
 };
@@ -80,14 +81,15 @@ export function PanelBatchContext({
               <div key={m.workOrderId} className="flex flex-col gap-0.5">
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-muted-foreground">
-                    {m.topLevelRef ?? `WO-${m.workOrderId}`}
+                    WO-{m.workOrderId}
                   </span>
+                  <span className="text-muted-foreground/60">·</span>
+                  <ProjectIdPill
+                    projectNumber={m.projectNumber}
+                    color={(m.projectColor as ProjectColor) ?? null}
+                  />
                   <span className="text-muted-foreground/60">·</span>
                   <span className="tabular-nums">{String(m.quantity)} pcs</span>
-                  <span className="text-muted-foreground/60">·</span>
-                  <span className="text-muted-foreground">
-                    {m.projectNumber}
-                  </span>
                   <span className="text-muted-foreground/60">·</span>
                   <span className="text-muted-foreground">
                     {formatDate(m.dueDate)}

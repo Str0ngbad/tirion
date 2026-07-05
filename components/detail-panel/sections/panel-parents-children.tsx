@@ -23,7 +23,7 @@ export function PanelParentsChildren({ parents, children }: Props) {
       defaultExpanded={false}
     >
       {parents.length > 0 && (
-        <div className="mb-3">
+        <div className={children.length > 0 ? "mb-3" : ""}>
           <p className="text-[10px] uppercase tracking-wide text-muted-foreground font-medium mb-1.5">
             Parent Assemblies
           </p>

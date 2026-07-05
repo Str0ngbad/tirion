@@ -43,7 +43,7 @@ export async function getWorkOrderDetail(
         include: {
           memberWOs: {
             include: {
-              project: { select: { projectNumber: true } },
+              project: { select: { projectNumber: true, color: true } },
               parentWO: {
                 include: {
                   part: { select: { partName: true } },
@@ -178,6 +178,7 @@ export async function getWorkOrderDetail(
         workOrderId: m.workOrderId,
         quantity: m.quantity,
         projectNumber: m.project.projectNumber,
+        projectColor: m.project.color,
         dueDate: m.dueDate,
         parentPartName: m.parentWO?.part.partName ?? null,
       })),

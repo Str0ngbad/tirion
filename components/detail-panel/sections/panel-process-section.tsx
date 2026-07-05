@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef } from "react";
-import { ExternalLink, ChevronDown, ChevronRight, ChevronsUpDown, Check } from "lucide-react";
+import { ExternalLink, ChevronDown, ChevronRight, Check } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { CollapsibleSection } from "./collapsible-section";
@@ -252,7 +252,6 @@ function VendorSubGroup({
                   className="inline-flex items-center gap-1 text-[10px] text-blue-500 hover:underline underline-offset-2 disabled:opacity-50"
                 >
                   {isLoading ? "Saving…" : "Override"}
-                  <ChevronsUpDown className="h-2.5 w-2.5 opacity-50" />
                 </button>
               </PopoverTrigger>
               <PopoverContent className="w-[220px] p-0" align="start" side="bottom">
@@ -278,7 +277,6 @@ function VendorSubGroup({
                   className="inline-flex items-center gap-1 text-[10px] text-blue-500 hover:underline underline-offset-2 disabled:opacity-50"
                 >
                   {isLoading ? "Saving…" : "change"}
-                  <ChevronsUpDown className="h-2.5 w-2.5 opacity-50" />
                 </button>
               </PopoverTrigger>
               <PopoverContent className="w-[220px] p-0" align="start" side="bottom">
