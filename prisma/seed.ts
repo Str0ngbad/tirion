@@ -93,10 +93,11 @@ async function seedSubStatuses() {
 
 async function seedAuditActions() {
   const auditActions = [
-    // Step (3)
+    // Step (4)
     { actionName: "StepStateChanged", category: "Step", description: "Generic step state transition (with before/after in payload)" },
     { actionName: "StepSkipped", category: "Step", description: "Step transitioned to Skipped" },
     { actionName: "InferredStepSkip", category: "Step", description: "Step marked Skipped by inference (out-of-sequence completion)" },
+    { actionName: "StepDistributed", category: "Step", description: "Physical handoff acknowledged for a completed handling step (Receive, Machine, Assemble)" },
 
     // WO (20)
     { actionName: "WOStateChanged", category: "WO", description: "WOStatus transition (Unreleased → Open, Open → Complete, etc.)" },

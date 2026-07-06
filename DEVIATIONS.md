@@ -2022,3 +2022,69 @@ sub-entity whose independently-meaningful state was mutated.
 - `tests/receiving-service.test.ts` — tests cover single-WO and batch-as-unit cases
 
 ---
+
+## 2026-07-06 — Receiving Distribution Popup replaced by two-state worklist model
+
+**Phase:** Phase 7 — Receiving Lens backend
+**Spec section:** `spec/receiving_lens_spec.md` §Distribution Popup (line ~282), RV-9
+**Discovered by:** Claude Code / consultant design review
+**Status:** Resolved-Accepted
+**Commit:** (to be filled by hook)
+
+### What the spec says
+
+`spec/receiving_lens_spec.md` §Distribution Popup describes a modal that fires
+after every WO satisfaction action — single-WO popup for partial-allocation
+satisfaction, combined popup for line-fulfilled satisfaction (RV-9). The popup
+shows each satisfied WO and its next routing step, mirroring the Distribution
+Lens completion modal.
+
+### What was discovered
+
+The Distribution Popup is a synchronous UI interaction baked into the
+satisfaction flow. It has two structural problems for the Rev 1 model:
+
+1. **Completion and distribution are conflated.** A receiver checks in an entire
+   shipment (completing Receive steps) and then distributes each piece. Coupling
+   distribution to the satisfaction action forces them to happen in the same
+   gesture, which doesn't match the physical workflow.
+
+2. **No persistent state.** A popup fires and disappears. There's no way for a
+   receiver to see "what did I receive but not yet distribute?" — the gap between
+   check-in and handoff is invisible to the system.
+
+The two-state worklist model addresses both: `markReceived` (step completion)
+and `markDistributed` (physical handoff acknowledgment) are separate events.
+`distributedAt` is stamped on `WorkOrderStep` when handoff occurs. A row on the
+Receiving lens's worklist has `completedAt` stamped but `distributedAt = null` =
+"received, not yet distributed" — visible as a pending handoff.
+
+### Resolution
+
+Accepted. The Distribution Popup spec is superseded for the Receiving Lens.
+The two-state model (completion + distribution as separate events) is built into
+`WorkOrderStep.distributedAt` + `distributedByUserId`. This generalises to every
+handling lens: Machining distributes at Machining, Assembly distributes at
+Assembly. Each process's handoff is its own event — `distributedAt` lives on
+`WorkOrderStep` (per-step, not per-WO) because each step distributes
+independently. Distribution does NOT trigger downstream notification, integration,
+or destination recording in Rev 1 — Rev 2 extension point.
+
+The `markDistributed` guard excludes Purchase (nothing in-hand) and Distribution
+(the step IS the handoff) process types. All other process types (Receive,
+Machine, Assemble, Weld, Blacken, Paint, 3D Print) are distributable.
+The AuditAction category is **Step** (step-scoped audit, consistent with
+`StepStateChanged`).
+
+### Files affected
+
+- `prisma/schema.prisma` — `WorkOrderStep.distributedAt`, `distributedByUserId`, `distributedBy` relation
+- `prisma/migrations/20260706190009_add_step_distribution/migration.sql` — migration
+- `prisma/seed.ts` — `StepDistributed` AuditAction added
+- `lib/work-orders/step-distribution.ts` — `markDistributed` service function
+- `lib/errors/step-distribution.ts` — domain errors
+- `lib/errors/index.ts` — exports
+- `app/api/v1/work-orders/[id]/steps/[stepId]/distribute/route.ts` — POST action endpoint
+- `tests/step-distribution.test.ts` — 8 tests
+
+---

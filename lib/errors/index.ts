@@ -106,3 +106,8 @@ export {
   WorkOrderStepNotFoundError,
   EmptyNoteError,
 } from "@/lib/errors/wo-notes";
+export {
+  StepNotDistributableError,
+  StepNotCompleteError,
+  StepAlreadyDistributedError,
+} from "@/lib/errors/step-distribution";
