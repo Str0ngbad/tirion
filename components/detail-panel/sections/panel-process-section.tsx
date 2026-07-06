@@ -5,7 +5,7 @@ import { ExternalLink, ChevronDown, ChevronRight, Check } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { CollapsibleSection } from "./collapsible-section";
-import type { ProcessLayerData, PurchaseProcessData, StepNoteEntry } from "@/lib/detail/types";
+import type { ProcessLayerData, PurchaseProcessData, ReceiveProcessData, StepNoteEntry } from "@/lib/detail/types";
 import {
   useMarkOnHand,
   useUpdateSubStatus,
@@ -530,6 +530,131 @@ function PurchasingContent({
   );
 }
 
+// ─── Receiving section content ─────────────────────────────────────────────────
+
+const RECEIPT_STATUS_META: Record<string, { cls: string; label: string }> = {
+  "Awaiting receipt":               { cls: "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300",  label: "Awaiting receipt" },
+  "Received, awaiting distribution":{ cls: "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300",     label: "Received — pending distribution" },
+  "Satisfied":                      { cls: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300", label: "Satisfied" },
+};
+
+const LINE_STATUS_META: Record<string, { cls: string }> = {
+  Awaiting:       { cls: "bg-muted text-muted-foreground" },
+  PartialReceived:{ cls: "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300" },
+  Fulfilled:      { cls: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300" },
+};
+
+function ReceivingContent({
+  data,
+}: {
+  data: ReceiveProcessData;
+  workOrderId: number;
+  batchId?: number | null;
+}) {
+  const receiptMeta = RECEIPT_STATUS_META[data.receiptStatus];
+  const lineMeta = data.lineStatus ? LINE_STATUS_META[data.lineStatus] : null;
+
+  return (
+    <div className="flex flex-col">
+
+      {/* 1. Status ───────────────────────────────────────────────────── */}
+      <SubGroupLabel label="Status" />
+      <FieldRow label="Receipt Status">
+        <span
+          className={`inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-medium leading-none whitespace-nowrap ${receiptMeta?.cls ?? "bg-muted text-muted-foreground"}`}
+        >
+          {receiptMeta?.label ?? data.receiptStatus}
+        </span>
+      </FieldRow>
+      {data.subStatusName && (
+        <FieldRow label="Sub-Status">
+          <span className="text-xs">{data.subStatusName}</span>
+        </FieldRow>
+      )}
+      {data.distributedAt && (
+        <FieldRow label="Distributed">
+          <span className="text-xs text-emerald-600 dark:text-emerald-400">
+            {new Date(data.distributedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
+          </span>
+        </FieldRow>
+      )}
+
+      {/* 2. Quantities ───────────────────────────────────────────────── */}
+      <SubGroupLabel label="Quantities" />
+      {data.lineOrderedQty !== null && (
+        <FieldRow label="Ordered Qty">
+          <span className="font-mono tabular-nums text-xs">{String(data.lineOrderedQty)}</span>
+        </FieldRow>
+      )}
+      {data.lineReceivedQty !== null && (
+        <FieldRow label="Received Qty">
+          <span className="font-mono tabular-nums text-xs">{String(data.lineReceivedQty)}</span>
+        </FieldRow>
+      )}
+      {data.allocatedQty !== null && (
+        <FieldRow label="Allocated Qty">
+          <span className="font-mono tabular-nums text-xs">{String(data.allocatedQty)}</span>
+        </FieldRow>
+      )}
+
+      {/* 3. ETAs ─────────────────────────────────────────────────────── */}
+      <SubGroupLabel label="ETAs" />
+      <FieldRow label="Line ETA">
+        {data.lineETA
+          ? <span className="text-xs">{new Date(data.lineETA).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</span>
+          : <Dash />
+        }
+      </FieldRow>
+      <FieldRow label="WO ETA">
+        {data.woETA
+          ? <span className="text-xs">{new Date(data.woETA).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</span>
+          : <Dash />
+        }
+      </FieldRow>
+
+      {/* 4. Supply Order ─────────────────────────────────────────────── */}
+      <SubGroupLabel label="Supply Order" />
+      {data.supplyOrderId ? (
+        <>
+          <FieldRow label="SO">
+            <span className="font-mono text-blue-500 text-xs">SO-{data.supplyOrderId}</span>
+          </FieldRow>
+          {data.supplyOrderRef && (
+            <FieldRow label="Reference">
+              <span className="text-xs font-mono">{data.supplyOrderRef}</span>
+            </FieldRow>
+          )}
+          {data.lineStatus && (
+            <FieldRow label="Line Status">
+              <span className={`inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-medium leading-none whitespace-nowrap ${lineMeta?.cls ?? "bg-muted text-muted-foreground"}`}>
+                {data.lineStatus}
+              </span>
+            </FieldRow>
+          )}
+          {data.hasException && data.exceptionNote && (
+            <div className="bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800 rounded p-2 mt-1 mb-1">
+              <p className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 uppercase tracking-wide mb-1">Exception</p>
+              <p className="text-xs text-amber-800 dark:text-amber-300">{data.exceptionNote}</p>
+            </div>
+          )}
+        </>
+      ) : (
+        <p className="text-xs text-muted-foreground/40 italic">No supply order</p>
+      )}
+
+      {/* 5. Routing ──────────────────────────────────────────────────── */}
+      {data.nextProcess && (
+        <>
+          <SubGroupLabel label="Routing" />
+          <FieldRow label="Next Process">
+            <span className="text-xs">{data.nextProcess}</span>
+          </FieldRow>
+        </>
+      )}
+    </div>
+  );
+}
+
 // ─── Main export ───────────────────────────────────────────────────────────────
 
 type Props = {
@@ -551,5 +676,18 @@ export function PanelProcessSection({ process, activeProcessCode, workOrderId, b
       </CollapsibleSection>
     );
   }
+
+  if (activeProcessCode === "RECEIVE" && process.RECEIVE) {
+    return (
+      <CollapsibleSection id="section-receiving" title="Receiving" defaultExpanded={true}>
+        <ReceivingContent
+          data={process.RECEIVE}
+          workOrderId={workOrderId}
+          batchId={batchId}
+        />
+      </CollapsibleSection>
+    );
+  }
+
   return null;
 }

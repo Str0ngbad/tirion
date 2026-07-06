@@ -14,11 +14,21 @@ const RECEIVE_CODE = "RECEIVE";
 const INCOMPLETE_STEP_STATES = new Set(["Waiting", "Ready", "Started", "Blocked"]);
 const TERMINAL_STEP_STATES = new Set(["Complete", "Skipped"]);
 
+function deriveReceiptStatus(
+  receiveStep: { state: string; distributedAt: Date | null } | undefined
+): import("./types").ReceiptStatus {
+  if (!receiveStep) return "Awaiting receipt";
+  if (receiveStep.state === "Complete" && receiveStep.distributedAt !== null) return "Satisfied";
+  if (receiveStep.state === "Complete") return "Received, awaiting distribution";
+  return "Awaiting receipt";
+}
+
 // ─── getReceivingViewData ─────────────────────────────────────────────────────
 
 export async function getReceivingViewData(): Promise<ReceivingRow[]> {
-  // Fetch Open WOs in Active projects where Receive step is incomplete and
-  // the WO has at least one SupplyOrderLineAllocation.
+  // Fetch Open WOs in Active projects where Receive step is incomplete OR
+  // received-but-not-distributed (two-state worklist), and the WO has at least
+  // one SupplyOrderLineAllocation.
   const wos = await prisma.workOrder.findMany({
     where: {
       status: "Open",
@@ -26,7 +36,10 @@ export async function getReceivingViewData(): Promise<ReceivingRow[]> {
       steps: {
         some: {
           processType: { processCode: RECEIVE_CODE },
-          state: { in: ["Waiting", "Ready", "Started", "Blocked"] },
+          OR: [
+            { state: { in: ["Waiting", "Ready", "Started", "Blocked"] } },
+            { state: "Complete", distributedAt: null },
+          ],
         },
       },
       supplyOrderAllocations: { some: {} },
@@ -78,9 +91,7 @@ export async function getReceivingViewData(): Promise<ReceivingRow[]> {
     const so = line.supplyOrder;
 
     const receiveStep = first.steps.find((s) => s.processType.processCode === RECEIVE_CODE);
-    const receiptStatus = receiveStep && TERMINAL_STEP_STATES.has(receiveStep.state)
-      ? "Satisfied" as const
-      : "Awaiting receipt" as const;
+    const receiptStatus = deriveReceiptStatus(receiveStep);
 
     const totalQty = members.reduce((sum, m) => sum.add(m.quantity), new Prisma.Decimal(0));
     const priority = members.reduce(
@@ -124,6 +135,11 @@ export async function getReceivingViewData(): Promise<ReceivingRow[]> {
         processTypeName: s.processType.processName,
       })),
       indicators: [],
+      receiveStepId: receiveStep?.workOrderStepId ?? 0,
+      receiveStepIds: members
+        .map((m) => m.steps.find((s) => s.processType.processCode === RECEIVE_CODE)?.workOrderStepId)
+        .filter((id): id is number => id !== undefined),
+      distributedAt: receiveStep?.distributedAt ?? null,
     });
   }
 
@@ -136,9 +152,7 @@ export async function getReceivingViewData(): Promise<ReceivingRow[]> {
     const so = line.supplyOrder;
 
     const receiveStep = wo.steps.find((s) => s.processType.processCode === RECEIVE_CODE);
-    const receiptStatus = receiveStep && TERMINAL_STEP_STATES.has(receiveStep.state)
-      ? "Satisfied" as const
-      : "Awaiting receipt" as const;
+    const receiptStatus = deriveReceiptStatus(receiveStep);
 
     rows.push({
       rowId: `WO-${wo.workOrderId}`,
@@ -170,6 +184,9 @@ export async function getReceivingViewData(): Promise<ReceivingRow[]> {
         processTypeName: s.processType.processName,
       })),
       indicators: [],
+      receiveStepId: receiveStep?.workOrderStepId ?? 0,
+      receiveStepIds: receiveStep ? [receiveStep.workOrderStepId] : [],
+      distributedAt: receiveStep?.distributedAt ?? null,
     });
   }
 

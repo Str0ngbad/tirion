@@ -9,9 +9,11 @@ import {
   buildIndicators,
 } from "./builders";
 import { buildPurchaseProcess } from "./process-builders/purchase";
+import { buildReceiveProcess } from "./process-builders/receive";
 import type { WorkOrderDetail, DetailRoutingStep, BatchContextData } from "./types";
 
 const PURCHASE_CODE = "PURCHASE";
+const RECEIVE_CODE = "RECEIVE";
 const ACTIVE_STATES = new Set(["Ready", "Started"]);
 
 function topLevelRef(
@@ -71,6 +73,7 @@ export async function getWorkOrderDetail(
                   supplyOrderId: true,
                   status: true,
                   expectedEta: true,
+                  trackingRef: true,
                 },
               },
             },
@@ -214,6 +217,44 @@ export async function getWorkOrderDetail(
       })
     : undefined;
 
+  // RECEIVE process layer
+  const receiveStep = wo.steps.find((s) => s.processType.processCode === RECEIVE_CODE);
+  const receiveProcess = receiveStep
+    ? buildReceiveProcess({
+        receiveStep: {
+          workOrderStepId: receiveStep.workOrderStepId,
+          state: receiveStep.state,
+          subStatusId: receiveStep.subStatusId,
+          subStatus: receiveStep.subStatus ?? null,
+          distributedAt: receiveStep.distributedAt,
+          distributedByUserId: receiveStep.distributedByUserId,
+        },
+        woETA: wo.eta,
+        allocations: wo.supplyOrderAllocations.map((a) => ({
+          allocatedQty: a.allocatedQty,
+          supplyOrderLine: {
+            supplyOrderLineId: a.supplyOrderLine.supplyOrderLineId,
+            orderedQty: a.supplyOrderLine.orderedQty,
+            receivedQty: a.supplyOrderLine.receivedQty,
+            eta: a.supplyOrderLine.eta,
+            hasException: a.supplyOrderLine.hasException,
+            exceptionNote: a.supplyOrderLine.exceptionNote,
+            supplyOrder: {
+              supplyOrderId: a.supplyOrderLine.supplyOrder.supplyOrderId,
+              trackingRef: a.supplyOrderLine.supplyOrder.trackingRef ?? null,
+            },
+          },
+        })),
+        nextProcess: (() => {
+          const idx = receiveStep.stepIndex;
+          return wo.steps
+            .filter((s) => s.stepIndex > idx)
+            .sort((a, b) => a.stepIndex - b.stepIndex)[0]
+            ?.processType.processName ?? null;
+        })(),
+      })
+    : undefined;
+
   return {
     wo: {
       workOrderId: wo.workOrderId,
@@ -251,7 +292,10 @@ export async function getWorkOrderDetail(
       lastActivityAt,
       indicators,
     },
-    process: purchaseProcess ? { PURCHASE: purchaseProcess } : {},
+    process: {
+      ...(purchaseProcess ? { PURCHASE: purchaseProcess } : {}),
+      ...(receiveProcess ? { RECEIVE: receiveProcess } : {}),
+    },
     part: partLayer,
     entityAuditLog,
     partAuditLog,

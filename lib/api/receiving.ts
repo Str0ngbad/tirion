@@ -1,0 +1,160 @@
+"use client";
+
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { apiFetch } from "./client";
+
+export type ReceivingRowWire = {
+  rowId: string;
+  rowType: "Batch" | "WO";
+  workOrderIds: number[];
+  batchId: number | null;
+  partId: number;
+  partNumber: string;
+  partName: string;
+  projectNumbers: string[];
+  projectColors: Record<string, string | null>;
+  supplyOrderId: number;
+  supplyOrderRef: string | null;
+  supplyOrderLineId: number;
+  orderedQty: string;   // Decimal → string
+  receivedQty: string;  // Decimal → string
+  lineStatus: "Awaiting" | "PartialReceived" | "Fulfilled";
+  lineETA: string | null;   // ISO
+  woETA: string | null;     // ISO
+  hasException: boolean;
+  exceptionNote: string | null;
+  receiptStatus: "Awaiting receipt" | "Received, awaiting distribution" | "Satisfied";
+  nextProcess: string | null;
+  priority: number | null;
+  dueDate: string | null;   // ISO
+  quantity: string;         // Decimal → string
+  routingSteps: { stepIndex: number; processTypeName: string }[];
+  indicators: { type: "red" | "yellow" | "white"; label: string }[];
+  receiveStepId: number;
+  receiveStepIds: number[];
+  distributedAt: string | null; // ISO
+};
+
+export type ReceivingSubStatus = {
+  processTypeSubStatusId: number;
+  subStatusName: string;
+};
+
+export type ReceivingViewResponse = {
+  data: ReceivingRowWire[];
+  subStatuses: ReceivingSubStatus[];
+};
+
+const RECEIVING_QUERY_KEY = "receivingViewData";
+
+export function useReceivingViewData() {
+  return useQuery<ReceivingViewResponse>({
+    queryKey: [RECEIVING_QUERY_KEY],
+    queryFn: () => apiFetch<ReceivingViewResponse>("/api/v1/receiving"),
+    staleTime: 0,
+  });
+}
+
+function invalidateReceivingAndPanel(
+  qc: ReturnType<typeof useQueryClient>,
+  workOrderId: number,
+  batchId?: number | null,
+) {
+  qc.invalidateQueries({ queryKey: [RECEIVING_QUERY_KEY] });
+  qc.invalidateQueries({ queryKey: ["workOrderDetail", workOrderId] });
+  if (batchId != null) {
+    qc.invalidateQueries({ queryKey: ["batchDetail", batchId] });
+  }
+}
+
+export function useMarkReceived() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, { workOrderId: number; batchId?: number | null }>({
+    mutationFn: ({ workOrderId }) =>
+      apiFetch(`/api/v1/receiving/wos/${workOrderId}/receive`, { method: "POST" }),
+    onSuccess: (_, { workOrderId, batchId }) => {
+      invalidateReceivingAndPanel(qc, workOrderId, batchId);
+    },
+  });
+}
+
+export function useMarkDistributed() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, { workOrderId: number; stepId: number; batchId?: number | null }>({
+    mutationFn: ({ workOrderId, stepId }) =>
+      apiFetch(`/api/v1/work-orders/${workOrderId}/steps/${stepId}/distribute`, { method: "POST" }),
+    onSuccess: (_, { workOrderId, batchId }) => {
+      invalidateReceivingAndPanel(qc, workOrderId, batchId);
+    },
+  });
+}
+
+export function useRecordPartialReceipt() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, { workOrderId: number; receivedQty: string; batchId?: number | null }>({
+    mutationFn: ({ workOrderId, receivedQty }) =>
+      apiFetch(`/api/v1/receiving/wos/${workOrderId}/partial-receipt`, {
+        method: "POST",
+        body: JSON.stringify({ receivedQty: parseFloat(receivedQty) }),
+      }),
+    onSuccess: (_, { workOrderId, batchId }) => {
+      invalidateReceivingAndPanel(qc, workOrderId, batchId);
+    },
+  });
+}
+
+export function useSetException() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, { lineId: number; note: string; workOrderId: number; batchId?: number | null }>({
+    mutationFn: ({ lineId, note }) =>
+      apiFetch(`/api/v1/receiving/lines/${lineId}/exception`, {
+        method: "PATCH",
+        body: JSON.stringify({ action: "set", exceptionNote: note }),
+      }),
+    onSuccess: (_, { workOrderId, batchId }) => {
+      invalidateReceivingAndPanel(qc, workOrderId, batchId);
+    },
+  });
+}
+
+export function useClearException() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, { lineId: number; resolutionNote: string; workOrderId: number; batchId?: number | null }>({
+    mutationFn: ({ lineId, resolutionNote }) =>
+      apiFetch(`/api/v1/receiving/lines/${lineId}/exception`, {
+        method: "PATCH",
+        body: JSON.stringify({ action: "clear", resolutionNote }),
+      }),
+    onSuccess: (_, { workOrderId, batchId }) => {
+      invalidateReceivingAndPanel(qc, workOrderId, batchId);
+    },
+  });
+}
+
+export function useUpdateLineETA() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, { lineId: number; eta: string | null; workOrderId: number; batchId?: number | null }>({
+    mutationFn: ({ lineId, eta }) =>
+      apiFetch(`/api/v1/receiving/lines/${lineId}/eta`, {
+        method: "PATCH",
+        body: JSON.stringify({ eta }),
+      }),
+    onSuccess: (_, { workOrderId, batchId }) => {
+      invalidateReceivingAndPanel(qc, workOrderId, batchId);
+    },
+  });
+}
+
+export function useUpdateWOETA() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, { workOrderId: number; eta: string | null; batchId?: number | null }>({
+    mutationFn: ({ workOrderId, eta }) =>
+      apiFetch(`/api/v1/receiving/wos/${workOrderId}/eta`, {
+        method: "PATCH",
+        body: JSON.stringify({ eta }),
+      }),
+    onSuccess: (_, { workOrderId, batchId }) => {
+      invalidateReceivingAndPanel(qc, workOrderId, batchId);
+    },
+  });
+}

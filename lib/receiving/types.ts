@@ -15,7 +15,7 @@ export type RowIndicator = {
 
 export type LineStatus = "Awaiting" | "PartialReceived" | "Fulfilled";
 
-export type ReceiptStatus = "Awaiting receipt" | "Satisfied";
+export type ReceiptStatus = "Awaiting receipt" | "Received, awaiting distribution" | "Satisfied";
 
 export type ReceivingRow = {
   rowId: string; // "WO-{workOrderId}" | "B-{batchId}" — unique identity key
@@ -53,6 +53,10 @@ export type ReceivingRow = {
   quantity: Decimal; // WO demand qty (sum for batch)
   routingSteps: RoutingStep[];
   indicators: RowIndicator[];
+  // Distribution tracking — for two-state worklist
+  receiveStepId: number;           // workOrderStepId of the Receive step (first member for batch)
+  receiveStepIds: number[];        // all member receive step IDs (for batch distribute)
+  distributedAt: Date | null;      // null = not yet distributed; stamped by markDistributed
 };
 
 export type DistributionEntry = {

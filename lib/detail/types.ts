@@ -79,9 +79,31 @@ export type PurchaseProcessData = {
   costStale: boolean; // true if costUpdatedAt is null OR > 18 months ago
 };
 
+export type ReceiveProcessData = {
+  receiveStepId: number;
+  receiveStepState: string;  // "Waiting" | "Ready" | "Started" | "Complete" | "Blocked"
+  subStatusId: number | null;
+  subStatusName: string | null;
+  distributedAt: Date | null;
+  distributedByUserId: number | null;
+  woETA: Date | null;
+  supplyOrderId: number | null;
+  supplyOrderRef: string | null;
+  lineOrderedQty: Decimal | null;
+  lineReceivedQty: Decimal | null;
+  lineStatus: "Awaiting" | "PartialReceived" | "Fulfilled" | null;
+  lineETA: Date | null;
+  allocatedQty: Decimal | null;    // this WO's allocated qty from the line
+  receiptStatus: "Awaiting receipt" | "Received, awaiting distribution" | "Satisfied";
+  nextProcess: string | null;
+  hasException: boolean;
+  exceptionNote: string | null;
+};
+
 export type ProcessLayerData = {
   PURCHASE?: PurchaseProcessData;
-  // Future: RECEIVE, MACHINING, ASSEMBLY, DISTRIBUTION
+  RECEIVE?: ReceiveProcessData;
+  // Future: MACHINING, ASSEMBLY, DISTRIBUTION
 };
 
 export type WONoteEntry = {

@@ -8,10 +8,12 @@ import {
   buildIndicators,
 } from "./builders";
 import { buildPurchaseProcess } from "./process-builders/purchase";
+import { buildReceiveProcess } from "./process-builders/receive";
 import type { BatchDetail, DetailRoutingStep } from "./types";
 import { Prisma } from "@prisma/client";
 
 const PURCHASE_CODE = "PURCHASE";
+const RECEIVE_CODE = "RECEIVE";
 const ACTIVE_STATES = new Set(["Ready", "Started"]);
 
 
@@ -49,6 +51,7 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
                       supplyOrderId: true,
                       status: true,
                       expectedEta: true,
+                      trackingRef: true,
                     },
                   },
                 },
@@ -133,6 +136,44 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
       })
     : undefined;
 
+  // RECEIVE process layer — use first member's receive step
+  const receiveStep = first.steps.find((s) => s.processType.processCode === RECEIVE_CODE);
+  const receiveProcess = receiveStep
+    ? buildReceiveProcess({
+        receiveStep: {
+          workOrderStepId: receiveStep.workOrderStepId,
+          state: receiveStep.state,
+          subStatusId: receiveStep.subStatusId,
+          subStatus: receiveStep.subStatus ?? null,
+          distributedAt: receiveStep.distributedAt,
+          distributedByUserId: receiveStep.distributedByUserId,
+        },
+        woETA: first.eta,
+        allocations: batch.memberWOs.flatMap((m) => m.supplyOrderAllocations).map((a) => ({
+          allocatedQty: a.allocatedQty,
+          supplyOrderLine: {
+            supplyOrderLineId: a.supplyOrderLine.supplyOrderLineId,
+            orderedQty: a.supplyOrderLine.orderedQty,
+            receivedQty: a.supplyOrderLine.receivedQty,
+            eta: a.supplyOrderLine.eta,
+            hasException: a.supplyOrderLine.hasException,
+            exceptionNote: a.supplyOrderLine.exceptionNote,
+            supplyOrder: {
+              supplyOrderId: a.supplyOrderLine.supplyOrder.supplyOrderId,
+              trackingRef: a.supplyOrderLine.supplyOrder.trackingRef ?? null,
+            },
+          },
+        })),
+        nextProcess: (() => {
+          const idx = receiveStep.stepIndex;
+          return first.steps
+            .filter((s) => s.stepIndex > idx)
+            .sort((a, b) => a.stepIndex - b.stepIndex)[0]
+            ?.processType.processName ?? null;
+        })(),
+      })
+    : undefined;
+
   // Distinct member project refs for batch header chips (C5)
   const seenProjects = new Set<string>();
   const memberProjectRefs: Array<{ projectNumber: string; projectColor: string | null }> = [];
@@ -173,7 +214,10 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
       notes: null, // Batch model has no notes field
       indicators,
     },
-    process: purchaseProcess ? { PURCHASE: purchaseProcess } : {},
+    process: {
+      ...(purchaseProcess ? { PURCHASE: purchaseProcess } : {}),
+      ...(receiveProcess ? { RECEIVE: receiveProcess } : {}),
+    },
     part: partLayer,
     entityAuditLog,
     partAuditLog,
