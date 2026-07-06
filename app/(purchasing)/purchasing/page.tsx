@@ -17,7 +17,9 @@ import {
   type DetailPanelEntity,
 } from "@/components/detail-panel/detail-panel";
 import { RoutingPills } from "@/components/batching/routing-pills";
-import { PROJECT_COLOR_MAP, type ProjectColor } from "@/components/batching/project-chip";
+import { ProjectBadge } from "@/components/lens/project-badge";
+import { IndicatorCell, type Indicator } from "@/components/lens/indicator-cell";
+import { formatDate, formatCardDate, setTitleIfTruncated } from "@/lib/lens/date-utils";
 import { purchaseStepDisplayLabel } from "@/lib/purchasing/display";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -44,9 +46,6 @@ import {
 import {
   ChevronDown,
   ChevronRight,
-  AlertCircle,
-  AlertTriangle,
-  Flag,
   Columns3,
   MousePointer2,
   LayoutList,
@@ -99,21 +98,6 @@ const DEFAULT_VISIBLE = new Set<ColId>(
 );
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
-
-function formatDate(iso: string | null): string {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "2-digit" });
-}
-
-function formatCardDate(iso: string | null): string {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  const yy = String(d.getFullYear()).slice(-2);
-  return `${mm}/${dd}/${yy}`;
-}
 
 function formatCost(val: string | null): string {
   if (!val) return "—";
@@ -189,41 +173,6 @@ function groupRows(rows: PurchasingRowWire[]): VendorGroup[] {
     result.push({ vendorName, subGroups });
   }
   return result;
-}
-
-// ─── Project badge helpers ────────────────────────────────────────────────────
-
-// Color resolved from PROJECT_COLOR_MAP (same source as ProjectIdPill) so all
-// surfaces are consistent. Never derive color from the project number.
-function ProjectBadge({ projectNumbers, projectColors }: {
-  projectNumbers: string[];
-  projectColors: Record<string, string | null>;
-}) {
-  if (projectNumbers.length === 0) return <span className="text-muted-foreground/40 text-xs">—</span>;
-  if (projectNumbers.length === 1) {
-    const pn = projectNumbers[0]!;
-    const color = projectColors[pn] ?? null;
-    const meta = color && color in PROJECT_COLOR_MAP ? PROJECT_COLOR_MAP[color as ProjectColor] : null;
-    const style = meta
-      ? { backgroundColor: meta.hex, color: meta.text === "white" ? "#fff" : "#000" }
-      : { backgroundColor: "#6b7280", color: "#fff" };
-    return (
-      <span
-        className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium leading-none tabular-nums whitespace-nowrap shrink-0"
-        style={style}
-      >
-        {pn}
-      </span>
-    );
-  }
-  return <span className="text-[11px] text-muted-foreground">{projectNumbers.length}p</span>;
-}
-
-// ─── Tooltip-only-when-truncated helper ───────────────────────────────────────
-
-function setTitleIfTruncated(e: React.MouseEvent<HTMLElement>) {
-  const el = e.currentTarget;
-  el.title = el.scrollWidth > el.offsetWidth ? (el.textContent ?? "") : "";
 }
 
 // ─── Sub-status helpers ───────────────────────────────────────────────────────
@@ -341,27 +290,6 @@ function ProcurementChip({ code }: { code: string | null }) {
   return (
     <span className={`inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-medium leading-none whitespace-nowrap ${cls}`}>
       {code}
-    </span>
-  );
-}
-
-// ─── Indicator cell ───────────────────────────────────────────────────────────
-
-type Indicator = { type: "red" | "yellow" | "white"; label: string };
-
-function IndicatorCell({ indicators }: { indicators: Indicator[] }) {
-  if (indicators.length === 0) return null;
-  return (
-    <span className="flex items-center gap-1">
-      {indicators.some((i) => i.type === "red") && (
-        <span title="Blocker"><AlertCircle className="h-3.5 w-3.5 text-red-500" /></span>
-      )}
-      {indicators.some((i) => i.type === "yellow") && (
-        <span title="Definition Change"><AlertTriangle className="h-3.5 w-3.5 text-amber-400" /></span>
-      )}
-      {indicators.some((i) => i.type === "white") && (
-        <span title="Supply Order Exception"><Flag className="h-3.5 w-3.5 text-foreground/40" /></span>
-      )}
     </span>
   );
 }
