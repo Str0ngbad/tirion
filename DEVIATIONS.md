@@ -1966,3 +1966,59 @@ _To be filled in._
 _To be filled in._
 
 ---
+
+## 2026-07-06 — Receiving Rev 1 single-WO-per-line; multi-WO partial allocation deferred to Rev 2
+
+**Phase:** Phase 7 — Receiving Lens
+**Spec section:** spec/receiving_lens_spec.md — "Two Workflow Patterns" (Workflow 2: Partial Allocation)
+**Discovered by:** Claude Code
+**Status:** Resolved-Accepted
+**Commit:** 4dca012
+
+### What the spec says
+
+Workflow 2 describes a partial-allocation pattern where a Supply Order Line's
+received material is allocated across multiple WOs by the receiver making
+individual WO-by-WO decisions. The `SupplyOrderLineAllocation` table (one row
+per WO) is designed to support one line → many WOs.
+
+### What was discovered
+
+The two-workflow partial-allocation model is Rev 2, gated on material handling.
+In Rev 1, no workflow produces a multi-WO line:
+- Same-part multiplicity is handled by batches (one allocation per batch treated
+  as a unit, not per member).
+- Different-part-from-shared-raw-stock is the Rev 2 material-handling case.
+
+Attempting to build the multi-WO allocation decision surface without material
+handling would require a UI for "which WOs get how much from this partial pool"
+that has no upstream data model to draw from. The `SupplyOrderLineAllocation`
+table is retained for schema forward-compatibility but holds one row per line
+in Rev 1.
+
+Also confirmed: `completeStepAndAdvance` required **no changes** to serve
+Receiving. The helper generalised cleanly past Purchasing — the abstraction held.
+
+### Resolution
+
+Accepted. Rev 1 `markReceived` satisfies the single allocated WO (or batch) from
+a line. `recordPartialReceipt` updates receivedQty informationally (no allocation
+decision required with one WO). When Rev 2 adds material handling, the allocation
+fan-out goes into `recordPartialReceipt` and a new multi-WO satisfaction workflow.
+A code comment in `lib/receiving/service.ts` marks the Rev 2 extension point.
+
+Additionally documented: the **refined audit-scope rule** for ETA cascade.
+`updateLineETA` writes ONE SupplyOrderLineETAUpdated (SupplyOrder-scoped) plus
+ONE WOEtaUpdated per affected WO. This differs from batch-vendor audit (single
+batch-scoped entry) because per-WO ETA is independently meaningful state —
+a WO can diverge from the line ETA later, so "when did this WO's ETA change"
+is a real per-WO question. Rule: audit at the operated-on entity, plus at each
+sub-entity whose independently-meaningful state was mutated.
+
+### Files affected
+
+- `lib/receiving/service.ts` — single-WO model throughout; Rev 2 extension point in `recordPartialReceipt`
+- `lib/receiving/types.ts` — `ReceivingRow` models one supply order line per row
+- `tests/receiving-service.test.ts` — tests cover single-WO and batch-as-unit cases
+
+---
