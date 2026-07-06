@@ -2029,7 +2029,7 @@ sub-entity whose independently-meaningful state was mutated.
 **Spec section:** `spec/receiving_lens_spec.md` §Distribution Popup (line ~282), RV-9
 **Discovered by:** Claude Code / consultant design review
 **Status:** Resolved-Accepted
-**Commit:** (to be filled by hook)
+**Commit:** 5431f2cbdf0865d48f8e482fa9b434057d1c6f07
 
 ### What the spec says
 
@@ -2088,3 +2088,4 @@ The AuditAction category is **Step** (step-scoped audit, consistent with
 - `tests/step-distribution.test.ts` — 8 tests
 
 ---
+

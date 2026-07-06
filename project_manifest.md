@@ -77,6 +77,12 @@
 - app/api/v1/purchasing/wos/[id]/on-hand/route.ts — route handlers: POST
 - app/api/v1/purchasing/wos/[id]/sub-status/route.ts — route handlers: PATCH
 - app/api/v1/purchasing/wos/[id]/vendor/route.ts — route handlers: PATCH
+- app/api/v1/receiving/lines/[id]/eta/route.ts — route handlers: PATCH
+- app/api/v1/receiving/lines/[id]/exception/route.ts — route handlers: PATCH
+- app/api/v1/receiving/route.ts — route handlers: GET
+- app/api/v1/receiving/wos/[id]/eta/route.ts — route handlers: PATCH
+- app/api/v1/receiving/wos/[id]/partial-receipt/route.ts — route handlers: POST
+- app/api/v1/receiving/wos/[id]/receive/route.ts — route handlers: POST
 - app/api/v1/routing-templates/[id]/deactivate/route.ts — route handlers: POST
 - app/api/v1/routing-templates/[id]/reactivate/route.ts — route handlers: POST
 - app/api/v1/routing-templates/[id]/route.ts — route handlers: GET,PATCH
@@ -102,6 +108,7 @@
 - app/api/v1/work-orders/[id]/detail/route.ts — route handlers: GET
 - app/api/v1/work-orders/[id]/notes/[noteId]/route.ts — route handlers: PATCH
 - app/api/v1/work-orders/[id]/notes/route.ts — route handlers: GET,POST
+- app/api/v1/work-orders/[id]/steps/[stepId]/distribute/route.ts — route handlers: POST
 - app/api/v1/work-orders/[id]/steps/[stepId]/notes/route.ts — route handlers: GET,POST
 - app/bom-editor/[assemblyId]/page.tsx — default export
 - app/bom-editor/_components/add-child-input-row.tsx — exports: AddChildInputRow
@@ -344,7 +351,9 @@
 - lib/errors/procurement-category.ts
 - lib/errors/project.ts
 - lib/errors/purchasing-errors.ts
+- lib/errors/receiving-errors.ts
 - lib/errors/routing-template.ts
+- lib/errors/step-distribution.ts
 - lib/errors/stock-fulfillment-errors.ts
 - lib/errors/user.ts
 - lib/errors/vendor.ts
@@ -376,6 +385,8 @@
 - lib/purchasing/schemas.ts — exports: CreateSupplyOrderSchema,MarkOnHandSchema,SetVendorOverrideSchema,UpdateSubStatusSchema
 - lib/purchasing/service.ts — exports: createSupplyOrder,getPurchasingViewData,markOnHand,setVendorOverride,updateSubStatus
 - lib/purchasing/types.ts
+- lib/receiving/service.ts — exports: clearLineException,getReceivingViewData,markReceived,recordPartialReceipt,setLineException,updateLineETA,updateWOETA
+- lib/receiving/types.ts
 - lib/routing-templates/schemas.ts — exports: CreateRoutingTemplateSchema,ListRoutingTemplatesQuerySchema,RoutingTemplateStepInputSchema,UpdateRoutingTemplateSchema
 - lib/routing-templates/service.ts — exports: createRoutingTemplate,deactivateRoutingTemplate,getRoutingTemplate,listRoutingTemplates,reactivateRoutingTemplate,updateRoutingTemplate
 - lib/routing-templates/types.ts
@@ -395,6 +406,7 @@
 - lib/views/types.ts
 - lib/work-orders/notes-service.ts — exports: createStepNote,createWONote,listStepNotes,listWONotes,updateWONote
 - lib/work-orders/step-completion.ts — exports: completeStepAndAdvance,deriveReadyAfterCompletion,transitionWorkOrdersToOpen
+- lib/work-orders/step-distribution.ts — exports: markDistributed
 
 ## components/
 
@@ -464,7 +476,9 @@
 - tests/notes-service.test.ts
 - tests/purchasing-on-hand.test.ts
 - tests/purchasing-service.test.ts
+- tests/receiving-service.test.ts
 - tests/sanity.test.ts
+- tests/step-distribution.test.ts
 - tests/stock-fulfillment-service.test.ts
 - tests/work-order-step-completion.test.ts
 
@@ -491,6 +505,7 @@
 - prisma/migrations/20260613210227_add_wo_bom_path/migration.sql — migration SQL
 - prisma/migrations/20260630201035_add_wo_vendor_override/migration.sql — migration SQL
 - prisma/migrations/20260703170815_phase6_notes_audit_index/migration.sql — migration SQL
+- prisma/migrations/20260706190009_add_step_distribution/migration.sql — migration SQL
 - prisma/migrations/migration_lock.toml
 - prisma/seed.ts
 
