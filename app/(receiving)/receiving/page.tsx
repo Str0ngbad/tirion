@@ -43,7 +43,10 @@ import {
   MousePointer2,
   CheckCircle2,
   Package,
+  LayoutList,
+  Table as TableIcon,
 } from "lucide-react";
+import { LensCardView } from "@/components/lens/lens-card-view";
 
 // ─── Column definitions ───────────────────────────────────────────────────────
 
@@ -363,8 +366,132 @@ function ColumnPicker({ visibleCols, onToggle }: {
   );
 }
 
+// ─── Card SO group header (card mode) ────────────────────────────────────────
+
+function CardSOGroupHeader({ supplyOrderId, supplyOrderRef, rowCount, expanded, onToggle, triState, onCheckChange, awaitingCount, onMarkAllReceived }: {
+  supplyOrderId: number;
+  supplyOrderRef: string | null;
+  rowCount: number;
+  expanded: boolean;
+  onToggle: () => void;
+  triState: boolean | "indeterminate";
+  onCheckChange: (checked: boolean) => void;
+  awaitingCount: number;
+  onMarkAllReceived: () => void;
+}) {
+  return (
+    <div className="w-full flex items-center py-1.5 px-1 border-b border-border/60 mb-2 mt-1">
+      <div onClick={(e) => e.stopPropagation()} className="mr-2 shrink-0">
+        <Checkbox
+          checked={triState}
+          onCheckedChange={(checked) => onCheckChange(checked === true)}
+          className="h-3.5 w-3.5"
+        />
+      </div>
+      <button type="button" onClick={onToggle}
+        className="flex items-center gap-2 flex-1 min-w-0 text-xs font-semibold text-foreground hover:text-foreground/80 transition-colors">
+        {expanded
+          ? <ChevronDown  className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+          : <ChevronRight className="h-3.5 w-3.5 text-muted-foreground shrink-0" />}
+        <span className="font-mono text-blue-500 shrink-0">SO-{supplyOrderId}</span>
+        {supplyOrderRef && (
+          <span className="text-muted-foreground font-normal truncate">{supplyOrderRef}</span>
+        )}
+        <span className="text-muted-foreground font-normal shrink-0">({rowCount})</span>
+      </button>
+      {awaitingCount > 0 && (
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-5 text-[10px] px-1.5 shrink-0 ml-2"
+          onClick={(e) => { e.stopPropagation(); onMarkAllReceived(); }}
+        >
+          Mark All Received
+        </Button>
+      )}
+    </div>
+  );
+}
+
+// ─── Receiving card (card mode) ───────────────────────────────────────────────
+
+function ReceivingCard({ row, isOpen, onRowClick, onMarkReceived, onMarkDistributed }: {
+  row: ReceivingRowWire;
+  isOpen: boolean;
+  onRowClick: (row: ReceivingRowWire) => void;
+  onMarkReceived: (row: ReceivingRowWire) => void;
+  onMarkDistributed: (row: ReceivingRowWire) => void;
+}) {
+  return (
+    <div
+      className={[
+        "group flex items-stretch rounded-md border cursor-pointer select-none transition-colors overflow-hidden",
+        isOpen
+          ? "border-l-[3px] border-l-blue-400 border-t-blue-400/40 border-r-blue-400/40 border-b-blue-400/40 bg-blue-50/20 dark:bg-blue-950/10"
+          : "border-border hover:bg-muted/40",
+      ].join(" ")}
+      onClick={(e) => { e.stopPropagation(); onRowClick(row); }}
+    >
+      {/* Part identity */}
+      <div className="flex-1 min-w-0 flex flex-col justify-center py-2.5 px-2.5">
+        <span className="text-xs font-semibold leading-tight truncate" onMouseEnter={setTitleIfTruncated}>{row.partName}</span>
+        <div className="flex items-center gap-1.5 mt-0.5">
+          <span className="text-[11px] font-mono text-muted-foreground leading-tight truncate" onMouseEnter={setTitleIfTruncated}>{row.partNumber}</span>
+          {row.rowType === "Batch"
+            ? <span className="text-[10px] text-muted-foreground font-medium shrink-0">Batch:{row.workOrderIds.length}</span>
+            : <ProjectBadge projectNumbers={row.projectNumbers} projectColors={row.projectColors} />}
+        </div>
+      </div>
+
+      {/* Ordered / Received qty — 88px */}
+      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-2" style={{ width: 88 }}>
+        <div className="flex items-center gap-1 leading-tight">
+          <span className="text-[10px] text-muted-foreground w-6 shrink-0">Ord</span>
+          <span className="text-xs tabular-nums">{parseFloat(row.orderedQty)}</span>
+        </div>
+        <div className="flex items-center gap-1 leading-tight mt-0.5">
+          <span className="text-[10px] text-muted-foreground w-6 shrink-0">Rcv</span>
+          <span className="text-xs tabular-nums">{parseFloat(row.receivedQty)}</span>
+        </div>
+      </div>
+
+      {/* Line status + ETA + exception — 140px */}
+      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-2" style={{ width: 140 }}>
+        <div className="leading-tight"><LineStatusBadge status={row.lineStatus} /></div>
+        <div className="flex items-center gap-2 mt-1 leading-tight">
+          {row.lineETA && (
+            <span className="text-[10px] text-muted-foreground truncate">ETA {formatDate(row.lineETA)}</span>
+          )}
+          {row.hasException && (
+            <span className="text-[10px] text-amber-500 font-medium shrink-0">⚠ Exc</span>
+          )}
+        </div>
+        {row.nextProcess && (
+          <span className="text-[10px] text-muted-foreground/70 leading-tight truncate mt-0.5" onMouseEnter={setTitleIfTruncated}>
+            → {row.nextProcess}
+          </span>
+        )}
+      </div>
+
+      {/* Receipt state (two-state indicator + action) — 168px */}
+      <div
+        className="shrink-0 flex items-center py-2.5 border-l border-border/40 px-2"
+        style={{ width: 168 }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <ReceiptStateCell
+          row={row}
+          onMarkReceived={onMarkReceived}
+          onMarkDistributed={onMarkDistributed}
+        />
+      </div>
+    </div>
+  );
+}
+
 // ─── Main page ────────────────────────────────────────────────────────────────
 
+type ViewMode = "Card" | "Grid";
 type StatusFilter = "all" | "awaiting" | "pending-distribution";
 type ExceptionFilter = "all" | "exception";
 
@@ -378,6 +505,7 @@ export default function ReceivingPage() {
   const updateLineETA = useUpdateLineETA();
   const updateWOETA = useUpdateWOETA();
 
+  const [viewMode, setViewMode] = useState<ViewMode>("Card");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [exceptionFilter, setExceptionFilter] = useState<ExceptionFilter>("all");
@@ -595,6 +723,41 @@ export default function ReceivingPage() {
     [soGroups, selectedRowIds, handleGroupSelect, handleMarkAllReceived]
   );
 
+  // ─── Card-mode groups (1-level SO grouping; LensCardView owns collapse) ────
+
+  const cardLensGroups = useMemo<LensGroup<ReceivingRowWire>[]>(
+    () =>
+      soGroups.map((g) => {
+        const allRowIds = g.rows.map((r) => r.rowId);
+        const selectedCount = allRowIds.filter((id) => selectedRowIds.has(id)).length;
+        const triState: boolean | "indeterminate" =
+          selectedCount === 0 ? false
+          : selectedCount === allRowIds.length ? true
+          : "indeterminate";
+        const awaitingCount = g.rows.filter((r) => r.receiptStatus === "Awaiting receipt").length;
+
+        return {
+          key: g.supplyOrderId,
+          rows: g.rows,
+          // No `expanded` prop — LensCardView owns collapse via internal expandedGroups state
+          renderHeader: (_rows, expanded, onToggle) => (
+            <CardSOGroupHeader
+              supplyOrderId={g.supplyOrderId}
+              supplyOrderRef={g.supplyOrderRef}
+              rowCount={g.rows.length}
+              expanded={expanded}
+              onToggle={onToggle}
+              triState={triState}
+              onCheckChange={(checked) => handleGroupSelect(allRowIds, checked)}
+              awaitingCount={awaitingCount}
+              onMarkAllReceived={() => handleMarkAllReceived(g)}
+            />
+          ),
+        };
+      }),
+    [soGroups, selectedRowIds, handleGroupSelect, handleMarkAllReceived]
+  );
+
   // ─── Cell renderer ──────────────────────────────────────────────────────────
 
   function renderReceivingCell(row: ReceivingRowWire, columnId: string): React.ReactNode {
@@ -682,6 +845,18 @@ export default function ReceivingPage() {
         <div className="flex items-center gap-2 px-4 py-2.5 border-b border-border shrink-0 flex-wrap">
           <h1 className="text-sm font-semibold mr-2">Receiving</h1>
 
+          {/* View toggle */}
+          <div className="flex items-center rounded-md border border-border overflow-hidden shrink-0">
+            <button type="button" title="Card view" onClick={() => setViewMode("Card")}
+              className={["p-1.5 transition-colors", viewMode === "Card" ? "bg-primary text-primary-foreground" : "bg-background text-muted-foreground hover:text-foreground"].join(" ")}>
+              <LayoutList className="h-3.5 w-3.5" />
+            </button>
+            <button type="button" title="Grid view" onClick={() => setViewMode("Grid")}
+              className={["p-1.5 transition-colors border-l border-border", viewMode === "Grid" ? "bg-primary text-primary-foreground" : "bg-background text-muted-foreground hover:text-foreground"].join(" ")}>
+              <TableIcon className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -730,7 +905,7 @@ export default function ReceivingPage() {
             </span>
           )}
 
-          <ColumnPicker visibleCols={visibleCols} onToggle={toggleCol} />
+          {viewMode === "Grid" && <ColumnPicker visibleCols={visibleCols} onToggle={toggleCol} />}
         </div>
 
         {/* Content area */}
@@ -757,24 +932,40 @@ export default function ReceivingPage() {
             </div>
           )}
           {!isLoading && !isError && soGroups.length > 0 && (
-            <LensGrid
-              groups={lensGroups}
-              columns={visibleColumns}
-              sorts={[]}
-              filters={[]}
-              scrollContainerRef={scrollContainerRef}
-              renderCell={renderReceivingCell}
-              getRowKey={(row) => row.rowId}
-              isRowSelected={(row) => row.rowId === openRowId}
-              onRowClick={handleRowClick}
-              getRowClassName={(row) =>
-                row.receiptStatus === "Received, awaiting distribution"
-                  ? "bg-emerald-50/10 dark:bg-emerald-950/5"
-                  : ""
-              }
-              inlineEditColumns={INLINE_EDIT_COLS}
-              disableColumnReorder
-            />
+            viewMode === "Card" ? (
+              <LensCardView
+                groups={cardLensGroups}
+                getRowKey={(row) => row.rowId}
+                renderCard={(row) => (
+                  <ReceivingCard
+                    row={row}
+                    isOpen={openRowId === row.rowId}
+                    onRowClick={handleRowClick}
+                    onMarkReceived={handleMarkReceived}
+                    onMarkDistributed={handleMarkDistributed}
+                  />
+                )}
+              />
+            ) : (
+              <LensGrid
+                groups={lensGroups}
+                columns={visibleColumns}
+                sorts={[]}
+                filters={[]}
+                scrollContainerRef={scrollContainerRef}
+                renderCell={renderReceivingCell}
+                getRowKey={(row) => row.rowId}
+                isRowSelected={(row) => row.rowId === openRowId}
+                onRowClick={handleRowClick}
+                getRowClassName={(row) =>
+                  row.receiptStatus === "Received, awaiting distribution"
+                    ? "bg-emerald-50/10 dark:bg-emerald-950/5"
+                    : ""
+                }
+                inlineEditColumns={INLINE_EDIT_COLS}
+                disableColumnReorder
+              />
+            )
           )}
         </div>
       </div>

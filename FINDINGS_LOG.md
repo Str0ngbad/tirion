@@ -98,20 +98,34 @@ testing. Entries survive across sessions and context turnover.
 
 ---
 
-## 2026-07-07 — Stage 2c-card: Purchasing card view extracted to shared LensCardView
+## 2026-07-07 — Stage 2c-card / 2d: group-expansion state audit
 
-### Grid expansion consistency cleanup — deferred
+### Group-expansion consistency cleanup + latent card bug — deferred to one pass
 
-- **[CONSISTENCY CLEANUP, deferred] Grid's vendor expansion uses expanded-set + guard;
-  card uses cleaner inverted collapsed-set model — Open**
-  The grid's `gridExpandedVendors` (from 2c-grid) uses an expanded-set model seeded
-  at mount with a guarded effect to avoid the fill-on-rerender loop. The card's
-  `collapsedCardVendors` (2c-card) uses an inverted collapsed-set — empty by default
-  means all expanded, new vendors auto-expand by absence, no seeding effect needed.
-  Same problem solved two ways; the card's is better (removes the loop cause vs.
-  guarding it). Convert the grid's `gridExpandedVendors` to a collapsed-set model
-  to match the card and drop the guarded effect. Bundle with the deferred
-  column-reorder pass (both are execution-lens grid state cleanup).
+- **[LATENT BUG + CONSISTENCY CLEANUP, deferred] Group-expansion state is modeled
+  multiple ways across the shared lens components; one carries a latent bug — Open**
+  Four expansion paths now exist across LensGrid and LensCardView:
+
+  1. **Grid caller-controlled** (Purchasing vendor: omit-from-array when collapsed):
+     OK — no internal state involved.
+  2. **Grid internal-toggle** (`gridExpandedVendors`, 2c-grid): expanded-set seeded
+     at mount + return-prev guarded effect to auto-add new vendors. Works, but
+     the guarded-effect pattern.
+  3. **Card caller-controlled** (Purchasing material subgroups, `expanded: true`):
+     OK — no internal state involved.
+  4. **Card internal-toggle** (Receiving SO groups, 2d): `expandedGroups` in
+     LensCardView, seeded ONCE at mount from initial groups. **LATENT BUG** —
+     SO groups appearing after mount (e.g. a filter clears and reveals groups
+     absent from the initial seed) start COLLAPSED. Same class as the 2c-grid
+     new-key problem; milder symptom (collapsed-not-hidden), narrower trigger.
+     Do NOT fix with a sync-useEffect (the rejected anti-pattern).
+
+  **Fix (one pass):** unify all internal-toggle expansion onto the inverted
+  collapsed-set model (empty = all expanded; new keys auto-expand by absence;
+  no mount-seed, no guarded effect, no sync-effect). Covers grid AND card
+  internal-toggle paths. Removes the grid's guarded effect, fixes the card's
+  latent bug, one consistent expansion model across both shared components.
+  Bundle with the column-reorder pass (both are execution-lens state cleanup).
 
 ---
 
