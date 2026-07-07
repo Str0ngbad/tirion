@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowUpIcon, ArrowDownIcon } from "lucide-react";
 import {
@@ -23,8 +23,33 @@ import type { SortSpec, FilterObject } from "@/lib/views/types";
 import type { LensColumnMeta } from "@/lib/lens/types";
 import ColumnHeaderMenu from "./column-header-menu";
 
-export type LensGridProps<TRow> = {
+// ─── Group type ───────────────────────────────────────────────────────────────
+
+/** One logical group of rows for 1-level grouped grids (e.g. Receiving's Supply Order groups). */
+export type LensGroup<TRow> = {
+  key: string | number;
   rows: TRow[];
+  /**
+   * Renders the group header bar.
+   * `rows` is the group's full row list (all rows, not just visible/filtered).
+   * `expanded` and `onToggle` let the header render a chevron and toggle collapse.
+   */
+  renderHeader: (rows: TRow[], expanded: boolean, onToggle: () => void) => React.ReactNode;
+};
+
+// ─── Flat virtual item types ──────────────────────────────────────────────────
+
+type FlatHeader<TRow> = { kind: "header"; group: LensGroup<TRow> };
+type FlatRow<TRow> = { kind: "row"; row: TRow };
+type FlatItem<TRow> = FlatHeader<TRow> | FlatRow<TRow>;
+
+// ─── Props ────────────────────────────────────────────────────────────────────
+
+export type LensGridProps<TRow> = {
+  /** Flat row list (used when not grouped). */
+  rows?: TRow[];
+  /** 1-level group list. When provided, `rows` is ignored. */
+  groups?: LensGroup<TRow>[];
   /** Pre-computed visible columns in display order, with widths already applied. */
   columns: LensColumnMeta[];
   sorts: SortSpec[];
@@ -38,10 +63,12 @@ export type LensGridProps<TRow> = {
   getRowClassName?: (row: TRow) => string;
   /** Columns whose cells stop click propagation (for inline-edit cells). */
   inlineEditColumns?: Set<string>;
-  onColumnReorder: (newOrder: string[]) => void;
-  onSortSet: (columnId: string, direction: "asc" | "desc") => void;
-  onClearThisSort: (columnId: string) => void;
-  onHideColumn: (columnId: string) => void;
+  onColumnReorder?: (newOrder: string[]) => void;
+  /** When true, all column headers are non-draggable. */
+  disableColumnReorder?: boolean;
+  onSortSet?: (columnId: string, direction: "asc" | "desc") => void;
+  onClearThisSort?: (columnId: string) => void;
+  onHideColumn?: (columnId: string) => void;
   /**
    * Renders the body of the filter dialog for a column.
    * Called with (columnId, existingFilter, onClose).
@@ -63,9 +90,10 @@ type SortableColumnHeaderProps = {
   showPriority: boolean;
   filterByColumn: Map<string, FilterObject>;
   sorts: SortSpec[];
-  onSortSet: (columnId: string, direction: "asc" | "desc") => void;
-  onClearThisSort: (columnId: string) => void;
-  onHideColumn: (columnId: string) => void;
+  disabled: boolean;
+  onSortSet?: (columnId: string, direction: "asc" | "desc") => void;
+  onClearThisSort?: (columnId: string) => void;
+  onHideColumn?: (columnId: string) => void;
   getFilterContent?: LensGridProps<unknown>["getFilterContent"];
 };
 
@@ -76,13 +104,14 @@ function SortableColumnHeader({
   showPriority,
   filterByColumn,
   sorts,
+  disabled,
   onSortSet,
   onClearThisSort,
   onHideColumn,
   getFilterContent,
 }: SortableColumnHeaderProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
-    useSortable({ id: col.id });
+    useSortable({ id: col.id, disabled });
 
   const dragStyle: React.CSSProperties = {
     transform: CSS.Transform.toString(transform),
@@ -94,17 +123,35 @@ function SortableColumnHeader({
     maxWidth: col.width,
   };
 
+  // noMenu columns (e.g. checkbox, indicator) render a plain header with no chrome.
+  if (col.noMenu) {
+    return (
+      <div
+        ref={setNodeRef}
+        style={dragStyle}
+        className={cn(
+          "overflow-hidden select-none whitespace-nowrap px-3 py-2 text-xs font-semibold text-foreground",
+          col.align === "right" && "text-right",
+          col.align === "center" && "text-center"
+        )}
+      >
+        {col.label}
+      </div>
+    );
+  }
+
   return (
     <div
       ref={setNodeRef}
       style={dragStyle}
       className={cn(
-        "group/header overflow-hidden select-none whitespace-nowrap px-3 py-2 text-xs font-semibold text-foreground cursor-grab active:cursor-grabbing",
+        "group/header overflow-hidden select-none whitespace-nowrap px-3 py-2 text-xs font-semibold text-foreground",
+        !disabled && "cursor-grab active:cursor-grabbing",
         col.align === "right" && "text-right",
         col.align === "center" && "text-center"
       )}
       {...attributes}
-      {...listeners}
+      {...(!disabled ? listeners : {})}
     >
       <div
         className={cn(
@@ -135,10 +182,10 @@ function SortableColumnHeader({
             filterable={col.filterable}
             sorts={sorts}
             existingFilter={filterByColumn.get(col.id) ?? null}
-            onSortAsc={() => onSortSet(col.id, "asc")}
-            onSortDesc={() => onSortSet(col.id, "desc")}
-            onClearThisSort={() => onClearThisSort(col.id)}
-            onHideColumn={() => onHideColumn(col.id)}
+            onSortAsc={() => onSortSet?.(col.id, "asc")}
+            onSortDesc={() => onSortSet?.(col.id, "desc")}
+            onClearThisSort={() => onClearThisSort?.(col.id)}
+            onHideColumn={() => onHideColumn?.(col.id)}
             renderFilterContent={
               col.filterable && getFilterContent
                 ? (onClose) => getFilterContent(col.id, filterByColumn.get(col.id) ?? null, onClose)
@@ -154,7 +201,8 @@ function SortableColumnHeader({
 // ─── Grid ─────────────────────────────────────────────────────────────────────
 
 export function LensGrid<TRow>({
-  rows,
+  rows = [],
+  groups,
   columns,
   sorts,
   filters,
@@ -166,11 +214,45 @@ export function LensGrid<TRow>({
   getRowClassName,
   inlineEditColumns,
   onColumnReorder,
+  disableColumnReorder = false,
   onSortSet,
   onClearThisSort,
   onHideColumn,
   getFilterContent,
 }: LensGridProps<TRow>) {
+  const isGrouped = !!groups;
+
+  // Expand state for groups (all expanded by default). Only used in grouped mode.
+  const [expandedGroups, setExpandedGroups] = useState<Set<string | number>>(
+    () => new Set(groups?.map((g) => g.key) ?? [])
+  );
+
+  const toggleGroup = (key: string | number) => {
+    setExpandedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  // Flatten groups into virtual items (headers + rows) or use rows directly.
+  const flatItems = useMemo<FlatItem<TRow>[]>(() => {
+    if (!isGrouped) {
+      return rows.map((row): FlatItem<TRow> => ({ kind: "row", row }));
+    }
+    const result: FlatItem<TRow>[] = [];
+    for (const group of groups!) {
+      result.push({ kind: "header", group });
+      if (expandedGroups.has(group.key)) {
+        for (const row of group.rows) {
+          result.push({ kind: "row", row });
+        }
+      }
+    }
+    return result;
+  }, [isGrouped, rows, groups, expandedGroups]);
+
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } })
   );
@@ -193,13 +275,19 @@ export function LensGrid<TRow>({
     const oldIndex = columns.findIndex((c) => c.id === active.id);
     const newIndex = columns.findIndex((c) => c.id === over.id);
     const reordered = arrayMove(columns, oldIndex, newIndex);
-    onColumnReorder(reordered.map((c) => c.id));
+    onColumnReorder?.(reordered.map((c) => c.id));
   }
 
+  // Only sortable columns (non-noDrag, non-noMenu) participate in DnD context.
+  const draggableIds = useMemo(
+    () => columns.filter((c) => !c.noDrag).map((c) => c.id),
+    [columns]
+  );
+
   const virtualizer = useVirtualizer({
-    count: rows.length,
+    count: flatItems.length,
     getScrollElement: () => scrollContainerRef.current,
-    estimateSize: () => 33,
+    estimateSize: (index) => (flatItems[index]?.kind === "header" ? 36 : 33),
     overscan: 10,
   });
 
@@ -215,13 +303,14 @@ export function LensGrid<TRow>({
           onDragEnd={handleDragEnd}
         >
           <SortableContext
-            items={columns.map((c) => c.id)}
+            items={draggableIds}
             strategy={horizontalListSortingStrategy}
           >
             <div role="row" className="flex">
               {columns.map((col) => {
                 const sortEntry = sorts.find((s) => s.column === col.id);
                 const sortIndex = sortEntry ? sorts.indexOf(sortEntry) : -1;
+                const colDisabled = disableColumnReorder || !!col.noDrag;
                 return (
                   <SortableColumnHeader
                     key={col.id}
@@ -231,6 +320,7 @@ export function LensGrid<TRow>({
                     showPriority={showPriority}
                     filterByColumn={filterByColumn}
                     sorts={sorts}
+                    disabled={colDisabled}
                     onSortSet={onSortSet}
                     onClearThisSort={onClearThisSort}
                     onHideColumn={onHideColumn}
@@ -249,7 +339,28 @@ export function LensGrid<TRow>({
         style={{ height: `${virtualizer.getTotalSize()}px`, position: "relative" }}
       >
         {virtualRows.map((virtualRow) => {
-          const row = rows[virtualRow.index]!;
+          const item = flatItems[virtualRow.index]!;
+
+          if (item.kind === "header") {
+            const { group } = item;
+            const expanded = expandedGroups.has(group.key);
+            return (
+              <div
+                key={`header-${group.key}`}
+                style={{
+                  position: "absolute",
+                  top: 0,
+                  left: 0,
+                  width: totalWidth,
+                  transform: `translateY(${virtualRow.start}px)`,
+                }}
+              >
+                {group.renderHeader(group.rows, expanded, () => toggleGroup(group.key))}
+              </div>
+            );
+          }
+
+          const { row } = item;
           const key = getRowKey(row);
           const selected = isRowSelected(row);
           const extraClass = getRowClassName?.(row) ?? "";

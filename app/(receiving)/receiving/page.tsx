@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useCallback } from "react";
+import React, { useState, useMemo, useCallback, useRef } from "react";
 import { toast } from "sonner";
 import {
   useReceivingViewData,
@@ -17,10 +17,11 @@ import {
   DetailPanel,
   type DetailPanelEntity,
 } from "@/components/detail-panel/detail-panel";
-import { RoutingPills } from "@/components/batching/routing-pills";
 import { ProjectBadge } from "@/components/lens/project-badge";
-import { IndicatorCell, type Indicator } from "@/components/lens/indicator-cell";
-import { formatDate, formatCardDate, setTitleIfTruncated } from "@/lib/lens/date-utils";
+import { IndicatorCell } from "@/components/lens/indicator-cell";
+import { formatDate, setTitleIfTruncated } from "@/lib/lens/date-utils";
+import { LensGrid, type LensGroup } from "@/components/lens/lens-grid";
+import type { LensColumnMeta } from "@/lib/lens/types";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -28,7 +29,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -37,60 +37,46 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import {
   ChevronDown,
   ChevronRight,
-  Flag,
   Columns3,
   MousePointer2,
-  LayoutList,
-  Table as TableIcon,
   CheckCircle2,
   Package,
 } from "lucide-react";
 
-// ─── Column definitions (Grid view) ──────────────────────────────────────────
+// ─── Column definitions ───────────────────────────────────────────────────────
 
-type ColId =
-  | "partNumber" | "partName" | "project" | "batch" | "quantity"
-  | "orderedQty" | "receivedQty" | "lineStatus" | "lineETA" | "woETA"
-  | "nextProcess" | "receiptState" | "subStatus" | "soRef" | "indicators";
-
-type ColMeta = {
-  id: ColId;
-  label: string;
-  width: string;
-  sortable: boolean;
-  hiddenByDefault?: boolean;
-  numeric?: boolean;
-};
-
-const COLUMNS: ColMeta[] = [
-  { id: "partNumber",   label: "Part #",        width: "min-w-[100px] w-[100px]",  sortable: true  },
-  { id: "partName",     label: "Part Name",     width: "min-w-[180px] w-[180px]",  sortable: true  },
-  { id: "project",      label: "Project",       width: "min-w-[80px] w-[80px]",    sortable: false },
-  { id: "batch",        label: "Batch",         width: "min-w-[50px] w-[50px]",    sortable: false, hiddenByDefault: true },
-  { id: "quantity",     label: "Qty",           width: "min-w-[60px] w-[60px]",    sortable: true, numeric: true },
-  { id: "orderedQty",   label: "Ordered",       width: "min-w-[68px] w-[68px]",    sortable: false, numeric: true },
-  { id: "receivedQty",  label: "Received",      width: "min-w-[68px] w-[68px]",    sortable: false, numeric: true },
-  { id: "lineStatus",   label: "Line Status",   width: "min-w-[110px] w-[110px]",  sortable: false },
-  { id: "lineETA",      label: "Line ETA",      width: "min-w-[90px] w-[90px]",    sortable: false },
-  { id: "woETA",        label: "WO ETA",        width: "min-w-[90px] w-[90px]",    sortable: false },
-  { id: "nextProcess",  label: "Next Process",  width: "min-w-[120px] w-[120px]",  sortable: false },
-  { id: "receiptState", label: "State",         width: "min-w-[120px] w-[140px]",  sortable: false },
-  { id: "subStatus",    label: "Sub-Status",    width: "min-w-[120px] w-[120px]",  sortable: false, hiddenByDefault: true },
-  { id: "soRef",        label: "SO Ref",        width: "min-w-[90px] w-[90px]",    sortable: false, hiddenByDefault: true },
-  { id: "indicators",   label: "",              width: "min-w-[60px] w-[60px]",    sortable: false },
+const RCV_COLUMNS: LensColumnMeta[] = [
+  { id: "select",       label: "",             width: 36,  align: "center", sortable: false, filterable: false, dataType: "text",    noDrag: true, noMenu: true },
+  { id: "partNumber",   label: "Part #",       width: 100, align: "left",   sortable: false, filterable: false, dataType: "text"    },
+  { id: "partName",     label: "Part Name",    width: 180, align: "left",   sortable: false, filterable: false, dataType: "text"    },
+  { id: "project",      label: "Project",      width: 80,  align: "left",   sortable: false, filterable: false, dataType: "text"    },
+  { id: "batch",        label: "Batch",        width: 50,  align: "left",   sortable: false, filterable: false, dataType: "text"    },
+  { id: "quantity",     label: "Qty",          width: 60,  align: "right",  sortable: false, filterable: false, dataType: "numeric" },
+  { id: "orderedQty",   label: "Ordered",      width: 68,  align: "right",  sortable: false, filterable: false, dataType: "numeric" },
+  { id: "receivedQty",  label: "Received",     width: 68,  align: "right",  sortable: false, filterable: false, dataType: "numeric" },
+  { id: "lineStatus",   label: "Line Status",  width: 110, align: "left",   sortable: false, filterable: false, dataType: "text"    },
+  { id: "lineETA",      label: "Line ETA",     width: 90,  align: "left",   sortable: false, filterable: false, dataType: "text"    },
+  { id: "woETA",        label: "WO ETA",       width: 90,  align: "left",   sortable: false, filterable: false, dataType: "text"    },
+  { id: "nextProcess",  label: "Next Process", width: 120, align: "left",   sortable: false, filterable: false, dataType: "text"    },
+  { id: "receiptState", label: "State",        width: 140, align: "left",   sortable: false, filterable: false, dataType: "text"    },
+  { id: "subStatus",    label: "Sub-Status",   width: 120, align: "left",   sortable: false, filterable: false, dataType: "text"    },
+  { id: "soRef",        label: "SO Ref",       width: 90,  align: "left",   sortable: false, filterable: false, dataType: "text"    },
+  { id: "indicators",   label: "",             width: 60,  align: "left",   sortable: false, filterable: false, dataType: "text",    noDrag: true, noMenu: true },
 ];
 
-const DEFAULT_VISIBLE = new Set<ColId>(
-  COLUMNS.filter((c) => !c.hiddenByDefault).map((c) => c.id)
+// Columns not shown by default (not "select" / "indicators" — those are always shown)
+const HIDDEN_BY_DEFAULT = new Set(["batch", "subStatus", "soRef"]);
+// Columns excluded from the column picker (always visible, can't be toggled)
+const PICKER_EXCLUDED = new Set(["select", "indicators"]);
+
+const DEFAULT_VISIBLE = new Set<string>(
+  RCV_COLUMNS.filter((c) => !HIDDEN_BY_DEFAULT.has(c.id)).map((c) => c.id)
 );
+
+// Cells that stop row-click propagation (popovers, checkboxes)
+const INLINE_EDIT_COLS = new Set(["select", "lineETA", "woETA", "receiptState", "indicators"]);
 
 // ─── Grouping by Supply Order ─────────────────────────────────────────────────
 
@@ -124,9 +110,9 @@ function groupRows(rows: ReceivingRowWire[]): SupplyOrderGroup[] {
 // ─── Line status badge ────────────────────────────────────────────────────────
 
 const LINE_STATUS_CLS: Record<string, string> = {
-  Awaiting:       "bg-muted text-muted-foreground",
-  PartialReceived:"bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300",
-  Fulfilled:      "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300",
+  Awaiting:        "bg-muted text-muted-foreground",
+  PartialReceived: "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300",
+  Fulfilled:       "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300",
 };
 
 function LineStatusBadge({ status }: { status: string }) {
@@ -139,7 +125,7 @@ function LineStatusBadge({ status }: { status: string }) {
   );
 }
 
-// ─── Receipt state display ────────────────────────────────────────────────────
+// ─── Receipt state cell ───────────────────────────────────────────────────────
 
 function ReceiptStateCell({ row, onMarkReceived, onMarkDistributed }: {
   row: ReceivingRowWire;
@@ -174,7 +160,6 @@ function ReceiptStateCell({ row, onMarkReceived, onMarkDistributed }: {
       </div>
     );
   }
-  // Satisfied
   return (
     <span className="inline-flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
       <CheckCircle2 className="h-3 w-3" /> Distributed
@@ -342,213 +327,12 @@ function ETAPopover({ label, currentISO, onSave }: {
   );
 }
 
-// ─── Receiving card ───────────────────────────────────────────────────────────
-
-function ReceivingCard({ row, selected, isOpen, onSelectToggle, onRowClick, onMarkReceived, onMarkDistributed }: {
-  row: ReceivingRowWire;
-  selected: boolean;
-  isOpen: boolean;
-  onSelectToggle: (rowId: string) => void;
-  onRowClick: (rowId: string) => void;
-  onMarkReceived: (row: ReceivingRowWire) => void;
-  onMarkDistributed: (row: ReceivingRowWire) => void;
-}) {
-  const isPendingDist = row.receiptStatus === "Received, awaiting distribution";
-
-  return (
-    <div
-      className={[
-        "group flex items-stretch rounded-md border cursor-pointer select-none transition-colors overflow-hidden",
-        isOpen
-          ? "border-l-[3px] border-l-blue-400 border-t-blue-400/40 border-r-blue-400/40 border-b-blue-400/40 bg-blue-50/20 dark:bg-blue-950/10"
-          : isPendingDist
-            ? "border-l-[3px] border-l-emerald-400 border-border bg-emerald-50/10 dark:bg-emerald-950/5"
-            : selected
-              ? "border-l-[3px] border-l-primary/60 border-border bg-primary/5"
-              : "border-border hover:bg-muted/40",
-      ].join(" ")}
-      onClick={(e) => { e.stopPropagation(); onRowClick(row.rowId); }}
-    >
-      {/* Checkbox */}
-      <div className="flex items-center justify-center shrink-0 px-2" style={{ width: 32 }}
-        onClick={(e) => e.stopPropagation()}>
-        <Checkbox
-          checked={selected}
-          onCheckedChange={() => onSelectToggle(row.rowId)}
-          className={`h-3.5 w-3.5 transition-opacity ${selected ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}
-        />
-      </div>
-
-      {/* Part */}
-      <div className="flex-1 min-w-0 flex flex-col justify-center py-2.5 pl-1 pr-1">
-        <span className="text-xs font-semibold leading-tight truncate" onMouseEnter={setTitleIfTruncated}>{row.partName}</span>
-        <span className="text-[11px] font-mono text-muted-foreground leading-tight truncate mt-0.5" onMouseEnter={setTitleIfTruncated}>{row.partNumber}</span>
-      </div>
-
-      {/* SO / Qty — 120px */}
-      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-2" style={{ width: 120 }}>
-        <div className="flex items-center gap-1 leading-tight min-w-0">
-          <span className="text-[11px] font-mono text-blue-500 whitespace-nowrap shrink-0">SO-{row.supplyOrderId}</span>
-          {row.hasException && (
-            <Flag className="h-3 w-3 text-amber-400 shrink-0" />
-          )}
-        </div>
-        <span className="text-[11px] tabular-nums whitespace-nowrap mt-0.5 text-muted-foreground">
-          <span className="text-[10px]">Ord:</span> {parseFloat(row.orderedQty)} · <span className="text-[10px]">Rcv:</span> {parseFloat(row.receivedQty)}
-        </span>
-      </div>
-
-      {/* Project / batch — 100px */}
-      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-2" style={{ width: 100 }}>
-        {row.rowType === "Batch" ? (
-          <span className="text-[10px] text-muted-foreground font-medium whitespace-nowrap shrink-0">Batch: {row.workOrderIds.length}</span>
-        ) : (
-          <ProjectBadge projectNumbers={row.projectNumbers} projectColors={row.projectColors} />
-        )}
-        <span className="text-[11px] tabular-nums whitespace-nowrap mt-0.5">
-          <span className="text-muted-foreground text-[10px]">Qty:</span> {parseFloat(row.quantity)}
-        </span>
-      </div>
-
-      {/* Next process — 100px */}
-      {row.nextProcess && (
-        <div className="shrink-0 flex items-center py-2.5 border-l border-border/40 px-2" style={{ width: 100 }}>
-          <span className="text-[11px] text-muted-foreground truncate" onMouseEnter={setTitleIfTruncated}>{row.nextProcess}</span>
-        </div>
-      )}
-
-      {/* Receipt state — 140px */}
-      <div className="shrink-0 flex items-center py-2.5 border-l border-border/40 px-2" style={{ width: 140 }}>
-        <ReceiptStateCell row={row} onMarkReceived={onMarkReceived} onMarkDistributed={onMarkDistributed} />
-      </div>
-    </div>
-  );
-}
-
-// ─── Card group header ────────────────────────────────────────────────────────
-
-function CardSOGroupHeader({ group, expanded, onToggle, triState, onCheckChange, onMarkAllReceived }: {
-  group: SupplyOrderGroup;
-  expanded: boolean;
-  onToggle: () => void;
-  triState: boolean | "indeterminate";
-  onCheckChange: (checked: boolean) => void;
-  onMarkAllReceived: () => void;
-}) {
-  const awaitingCount = group.rows.filter((r) => r.receiptStatus === "Awaiting receipt").length;
-
-  return (
-    <div className="w-full flex items-center py-1.5 px-1 border-b border-border/60 mb-2 mt-1 gap-2">
-      <div onClick={(e) => e.stopPropagation()} className="shrink-0">
-        <Checkbox
-          checked={triState}
-          onCheckedChange={(checked) => onCheckChange(checked === true)}
-          className="h-3.5 w-3.5"
-        />
-      </div>
-      <button type="button" onClick={onToggle}
-        className="flex items-center justify-between flex-1 text-xs font-semibold text-foreground hover:text-foreground/80 transition-colors min-w-0">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="font-mono text-blue-500 shrink-0">SO-{group.supplyOrderId}</span>
-          {group.supplyOrderRef && (
-            <span className="text-muted-foreground font-normal truncate">{group.supplyOrderRef}</span>
-          )}
-          <span className="text-muted-foreground font-normal shrink-0">({group.rows.length})</span>
-        </div>
-        {expanded ? <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" /> : <ChevronRight className="h-3.5 w-3.5 text-muted-foreground shrink-0" />}
-      </button>
-      {awaitingCount > 0 && (
-        <Button
-          size="sm"
-          variant="outline"
-          className="h-6 text-xs px-2 shrink-0"
-          onClick={(e) => { e.stopPropagation(); onMarkAllReceived(); }}
-        >
-          Mark All Received
-        </Button>
-      )}
-    </div>
-  );
-}
-
-// ─── Card view ────────────────────────────────────────────────────────────────
-
-function CardView({ groups, selectedRowIds, openRowId, onSelectToggle, onRowClick, onMarkReceived, onMarkDistributed, onGroupSelect, onMarkAllReceived }: {
-  groups: SupplyOrderGroup[];
-  selectedRowIds: Set<string>;
-  openRowId: string | null;
-  onSelectToggle: (rowId: string) => void;
-  onRowClick: (rowId: string) => void;
-  onMarkReceived: (row: ReceivingRowWire) => void;
-  onMarkDistributed: (row: ReceivingRowWire) => void;
-  onGroupSelect: (rowIds: string[], select: boolean) => void;
-  onMarkAllReceived: (group: SupplyOrderGroup) => void;
-}) {
-  const [expandedGroups, setExpandedGroups] = useState<Set<number>>(() => {
-    const s = new Set<number>();
-    groups.forEach((g) => s.add(g.supplyOrderId));
-    return s;
-  });
-
-  React.useEffect(() => {
-    setExpandedGroups((prev) => {
-      const next = new Set(prev);
-      groups.forEach((g) => { if (!next.has(g.supplyOrderId)) next.add(g.supplyOrderId); });
-      return next;
-    });
-  }, [groups]);
-
-  function toggleGroup(soId: number) {
-    setExpandedGroups((prev) => {
-      const next = new Set(prev);
-      next.has(soId) ? next.delete(soId) : next.add(soId);
-      return next;
-    });
-  }
-
-  return (
-    <div className="p-3">
-      {groups.map((g) => {
-        const expanded = expandedGroups.has(g.supplyOrderId);
-        const allRowIds = g.rows.map((r) => r.rowId);
-        const selectedCount = allRowIds.filter((id) => selectedRowIds.has(id)).length;
-        const triState: boolean | "indeterminate" = selectedCount === 0 ? false : selectedCount === allRowIds.length ? true : "indeterminate";
-        return (
-          <div key={g.supplyOrderId}>
-            <CardSOGroupHeader
-              group={g}
-              expanded={expanded}
-              onToggle={() => toggleGroup(g.supplyOrderId)}
-              triState={triState}
-              onCheckChange={(checked) => onGroupSelect(allRowIds, checked)}
-              onMarkAllReceived={() => onMarkAllReceived(g)}
-            />
-            {expanded && (
-              <div className="flex flex-col gap-1.5 mb-4">
-                {g.rows.map((row) => (
-                  <ReceivingCard
-                    key={row.rowId}
-                    row={row}
-                    selected={selectedRowIds.has(row.rowId)}
-                    isOpen={openRowId === row.rowId}
-                    onSelectToggle={onSelectToggle}
-                    onRowClick={onRowClick}
-                    onMarkReceived={onMarkReceived}
-                    onMarkDistributed={onMarkDistributed}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 // ─── Column picker ────────────────────────────────────────────────────────────
 
-function ColumnPicker({ visibleCols, onToggle }: { visibleCols: Set<ColId>; onToggle: (col: ColId) => void }) {
+function ColumnPicker({ visibleCols, onToggle }: {
+  visibleCols: Set<string>;
+  onToggle: (col: string) => void;
+}) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -558,7 +342,7 @@ function ColumnPicker({ visibleCols, onToggle }: { visibleCols: Set<ColId>; onTo
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-44">
-        {COLUMNS.filter((c) => c.id !== "indicators").map((col) => (
+        {RCV_COLUMNS.filter((c) => !PICKER_EXCLUDED.has(c.id)).map((col) => (
           <DropdownMenuItem
             key={col.id}
             onSelect={(e) => { e.preventDefault(); onToggle(col.id); }}
@@ -579,176 +363,8 @@ function ColumnPicker({ visibleCols, onToggle }: { visibleCols: Set<ColId>; onTo
   );
 }
 
-// ─── Grid view ────────────────────────────────────────────────────────────────
-
-function GridView({ groups, visibleCols, selectedRowIds, openRowId, onSelectToggle, onRowClick, onMarkReceived, onMarkDistributed, onGroupSelect, onMarkAllReceived, onPartialReceipt, onSetException, onClearException, onLineETA, onWOETA }: {
-  groups: SupplyOrderGroup[];
-  visibleCols: Set<ColId>;
-  selectedRowIds: Set<string>;
-  openRowId: string | null;
-  onSelectToggle: (rowId: string) => void;
-  onRowClick: (rowId: string) => void;
-  onMarkReceived: (row: ReceivingRowWire) => void;
-  onMarkDistributed: (row: ReceivingRowWire) => void;
-  onGroupSelect: (rowIds: string[], select: boolean) => void;
-  onMarkAllReceived: (group: SupplyOrderGroup) => void;
-  onPartialReceipt: (row: ReceivingRowWire, qty: string) => void;
-  onSetException: (row: ReceivingRowWire, note: string) => void;
-  onClearException: (row: ReceivingRowWire, resolutionNote: string) => void;
-  onLineETA: (row: ReceivingRowWire, iso: string | null) => void;
-  onWOETA: (row: ReceivingRowWire, iso: string | null) => void;
-}) {
-  const [expandedGroups, setExpandedGroups] = useState<Set<number>>(() => {
-    const s = new Set<number>();
-    groups.forEach((g) => s.add(g.supplyOrderId));
-    return s;
-  });
-
-  React.useEffect(() => {
-    setExpandedGroups((prev) => {
-      const next = new Set(prev);
-      groups.forEach((g) => { if (!next.has(g.supplyOrderId)) next.add(g.supplyOrderId); });
-      return next;
-    });
-  }, [groups]);
-
-  function toggleGroup(soId: number) {
-    setExpandedGroups((prev) => {
-      const next = new Set(prev);
-      next.has(soId) ? next.delete(soId) : next.add(soId);
-      return next;
-    });
-  }
-
-  const cols = COLUMNS.filter((c) => visibleCols.has(c.id));
-
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-xs border-collapse">
-        <thead>
-          <tr className="border-b border-border/60">
-            <th className="w-8 shrink-0 py-2 px-2 text-left"></th>
-            {cols.map((col) => (
-              <th key={col.id} className={`py-2 px-2 text-left font-medium text-muted-foreground whitespace-nowrap ${col.width}`}>
-                {col.label}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {groups.map((g) => {
-            const expanded = expandedGroups.has(g.supplyOrderId);
-            const allRowIds = g.rows.map((r) => r.rowId);
-            const selectedCount = allRowIds.filter((id) => selectedRowIds.has(id)).length;
-            const triState: boolean | "indeterminate" = selectedCount === 0 ? false : selectedCount === allRowIds.length ? true : "indeterminate";
-            const awaitingCount = g.rows.filter((r) => r.receiptStatus === "Awaiting receipt").length;
-            return (
-              <React.Fragment key={g.supplyOrderId}>
-                {/* Group header row */}
-                <tr className="bg-muted/20 border-b border-border/40">
-                  <td className="py-1.5 px-2">
-                    <Checkbox
-                      checked={triState}
-                      onCheckedChange={(checked) => onGroupSelect(allRowIds, checked === true)}
-                      className="h-3.5 w-3.5"
-                    />
-                  </td>
-                  <td colSpan={cols.length} className="py-1.5 px-2">
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => toggleGroup(g.supplyOrderId)}
-                        className="flex items-center gap-1.5 text-xs font-semibold text-foreground hover:text-foreground/80"
-                      >
-                        {expanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-                        <span className="font-mono text-blue-500">SO-{g.supplyOrderId}</span>
-                        {g.supplyOrderRef && <span className="text-muted-foreground font-normal">{g.supplyOrderRef}</span>}
-                        <span className="text-muted-foreground font-normal">({g.rows.length} rows)</span>
-                      </button>
-                      {awaitingCount > 0 && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-5 text-[10px] px-1.5 ml-auto"
-                          onClick={() => onMarkAllReceived(g)}
-                        >
-                          Mark All Received
-                        </Button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-                {/* Data rows */}
-                {expanded && g.rows.map((row) => {
-                  const isPendingDist = row.receiptStatus === "Received, awaiting distribution";
-                  return (
-                    <tr
-                      key={row.rowId}
-                      className={[
-                        "border-b border-border/30 cursor-pointer transition-colors",
-                        openRowId === row.rowId
-                          ? "bg-blue-50/30 dark:bg-blue-950/10"
-                          : isPendingDist
-                            ? "bg-emerald-50/10 dark:bg-emerald-950/5 hover:bg-emerald-50/20"
-                            : "hover:bg-muted/30",
-                      ].join(" ")}
-                      onClick={() => onRowClick(row.rowId)}
-                    >
-                      <td className="py-1.5 px-2" onClick={(e) => e.stopPropagation()}>
-                        <Checkbox
-                          checked={selectedRowIds.has(row.rowId)}
-                          onCheckedChange={() => onSelectToggle(row.rowId)}
-                          className="h-3.5 w-3.5"
-                        />
-                      </td>
-                      {cols.map((col) => (
-                        <td key={col.id} className="py-1.5 px-2 whitespace-nowrap" onClick={col.id === "lineETA" || col.id === "woETA" ? (e) => e.stopPropagation() : undefined}>
-                          {col.id === "partNumber" && <span className="font-mono">{row.partNumber}</span>}
-                          {col.id === "partName" && <span className="truncate max-w-[180px] inline-block" onMouseEnter={setTitleIfTruncated}>{row.partName}</span>}
-                          {col.id === "project" && <ProjectBadge projectNumbers={row.projectNumbers} projectColors={row.projectColors} />}
-                          {col.id === "batch" && (row.rowType === "Batch" ? <span className="text-muted-foreground">Batch({row.workOrderIds.length})</span> : <span className="text-muted-foreground/30">—</span>)}
-                          {col.id === "quantity" && <span className="tabular-nums">{parseFloat(row.quantity)}</span>}
-                          {col.id === "orderedQty" && <span className="tabular-nums">{parseFloat(row.orderedQty)}</span>}
-                          {col.id === "receivedQty" && <span className="tabular-nums">{parseFloat(row.receivedQty)}</span>}
-                          {col.id === "lineStatus" && <LineStatusBadge status={row.lineStatus} />}
-                          {col.id === "lineETA" && (
-                            <ETAPopover label="Line ETA" currentISO={row.lineETA} onSave={(iso) => onLineETA(row, iso)} />
-                          )}
-                          {col.id === "woETA" && (
-                            <ETAPopover label="WO ETA" currentISO={row.woETA} onSave={(iso) => onWOETA(row, iso)} />
-                          )}
-                          {col.id === "nextProcess" && (row.nextProcess ?? <span className="text-muted-foreground/30">—</span>)}
-                          {col.id === "receiptState" && (
-                            <ReceiptStateCell row={row} onMarkReceived={onMarkReceived} onMarkDistributed={onMarkDistributed} />
-                          )}
-                          {col.id === "subStatus" && (
-                            <span className="text-muted-foreground/40 text-xs">—</span>
-                          )}
-                          {col.id === "soRef" && (row.supplyOrderRef ?? <span className="text-muted-foreground/30">—</span>)}
-                          {col.id === "indicators" && (
-                            <div className="flex items-center gap-1.5">
-                              <IndicatorCell indicators={row.indicators} />
-                              <PartialReceiptPopover row={row} onSubmit={onPartialReceipt} />
-                              <ExceptionPopover row={row} onSet={onSetException} onClear={onClearException} />
-                            </div>
-                          )}
-                        </td>
-                      ))}
-                    </tr>
-                  );
-                })}
-              </React.Fragment>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
 // ─── Main page ────────────────────────────────────────────────────────────────
 
-type ViewMode = "card" | "grid";
 type StatusFilter = "all" | "awaiting" | "pending-distribution";
 type ExceptionFilter = "all" | "exception";
 
@@ -762,13 +378,14 @@ export default function ReceivingPage() {
   const updateLineETA = useUpdateLineETA();
   const updateWOETA = useUpdateWOETA();
 
-  const [viewMode, setViewMode] = useState<ViewMode>("card");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [exceptionFilter, setExceptionFilter] = useState<ExceptionFilter>("all");
   const [selectedRowIds, setSelectedRowIds] = useState<Set<string>>(new Set());
   const [openRowId, setOpenRowId] = useState<string | null>(null);
-  const [visibleCols, setVisibleCols] = useState<Set<ColId>>(DEFAULT_VISIBLE);
+  const [visibleCols, setVisibleCols] = useState<Set<string>>(DEFAULT_VISIBLE);
+
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   const rows = data?.data ?? [];
 
@@ -792,7 +409,13 @@ export default function ReceivingPage() {
     return result;
   }, [rows, search, statusFilter, exceptionFilter]);
 
-  const groups = useMemo(() => groupRows(filteredRows), [filteredRows]);
+  const soGroups = useMemo(() => groupRows(filteredRows), [filteredRows]);
+
+  // Visible columns in definition order (select and indicators always included)
+  const visibleColumns = useMemo(
+    () => RCV_COLUMNS.filter((c) => visibleCols.has(c.id)),
+    [visibleCols]
+  );
 
   // Derive the selected entity for the detail panel
   const openRow = rows.find((r) => r.rowId === openRowId);
@@ -802,8 +425,8 @@ export default function ReceivingPage() {
       : { type: "workOrder", id: openRow.workOrderIds[0]! }
     : null;
 
-  const handleRowClick = useCallback((rowId: string) => {
-    setOpenRowId((prev) => (prev === rowId ? null : rowId));
+  const handleRowClick = useCallback((row: ReceivingRowWire) => {
+    setOpenRowId((prev) => (prev === row.rowId ? null : row.rowId));
   }, []);
 
   const handleSelectToggle = useCallback((rowId: string) => {
@@ -817,7 +440,7 @@ export default function ReceivingPage() {
   const handleGroupSelect = useCallback((rowIds: string[], select: boolean) => {
     setSelectedRowIds((prev) => {
       const next = new Set(prev);
-      rowIds.forEach((id) => select ? next.add(id) : next.delete(id));
+      rowIds.forEach((id) => (select ? next.add(id) : next.delete(id)));
       return next;
     });
   }, []);
@@ -833,19 +456,14 @@ export default function ReceivingPage() {
   }, [markReceived]);
 
   const handleMarkDistributed = useCallback((row: ReceivingRowWire) => {
-    // For batch rows, call distribute on each member's receive step using workOrderIds[0] for the path
     const firstWoId = row.workOrderIds[0]!;
     const stepIds = row.receiveStepIds;
-
-    // Fire one mutation per step. All use the first WO ID for the URL path (service only uses stepId).
     const promises = stepIds.map((stepId) =>
       markDistributed.mutateAsync({ workOrderId: firstWoId, stepId, batchId: row.batchId })
     );
-    Promise.all(promises).then(() => {
-      toast.success(`Distributed: ${row.partNumber}`);
-    }).catch((err: Error) => {
-      toast.error(`Failed: ${err.message}`);
-    });
+    Promise.all(promises)
+      .then(() => toast.success(`Distributed: ${row.partNumber}`))
+      .catch((err: Error) => toast.error(`Failed: ${err.message}`));
   }, [markDistributed]);
 
   const handleMarkAllReceived = useCallback((group: SupplyOrderGroup) => {
@@ -911,7 +529,7 @@ export default function ReceivingPage() {
     );
   }, [updateWOETA]);
 
-  const toggleCol = useCallback((col: ColId) => {
+  const toggleCol = useCallback((col: string) => {
     setVisibleCols((prev) => {
       const next = new Set(prev);
       next.has(col) ? next.delete(col) : next.add(col);
@@ -919,17 +537,151 @@ export default function ReceivingPage() {
     });
   }, []);
 
+  // ─── LensGrid group config ──────────────────────────────────────────────────
+  // Rebuild when soGroups or selectedRowIds changes (group header checkboxes
+  // reflect current selection state via closure).
+
+  const lensGroups = useMemo<LensGroup<ReceivingRowWire>[]>(
+    () =>
+      soGroups.map((g) => {
+        const allRowIds = g.rows.map((r) => r.rowId);
+        const selectedCount = allRowIds.filter((id) => selectedRowIds.has(id)).length;
+        const triState: boolean | "indeterminate" =
+          selectedCount === 0 ? false
+          : selectedCount === allRowIds.length ? true
+          : "indeterminate";
+        const awaitingCount = g.rows.filter((r) => r.receiptStatus === "Awaiting receipt").length;
+
+        return {
+          key: g.supplyOrderId,
+          rows: g.rows,
+          renderHeader: (groupRows: ReceivingRowWire[], expanded: boolean, onToggle: () => void) => (
+            <div className="bg-muted/20 border-b border-border/40 flex items-center py-1.5 px-2 gap-2">
+              <div onClick={(e) => e.stopPropagation()}>
+                <Checkbox
+                  checked={triState}
+                  onCheckedChange={(checked) => handleGroupSelect(allRowIds, checked === true)}
+                  className="h-3.5 w-3.5"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); onToggle(); }}
+                className="flex items-center gap-2 text-xs font-semibold text-foreground hover:text-foreground/80 flex-1 min-w-0"
+              >
+                {expanded
+                  ? <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                  : <ChevronRight className="h-3.5 w-3.5 shrink-0" />}
+                <span className="font-mono text-blue-500 shrink-0">SO-{g.supplyOrderId}</span>
+                {g.supplyOrderRef && (
+                  <span className="text-muted-foreground font-normal truncate">{g.supplyOrderRef}</span>
+                )}
+                <span className="text-muted-foreground font-normal shrink-0">({groupRows.length} rows)</span>
+              </button>
+              {awaitingCount > 0 && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-5 text-[10px] px-1.5 shrink-0"
+                  onClick={(e) => { e.stopPropagation(); handleMarkAllReceived(g); }}
+                >
+                  Mark All Received
+                </Button>
+              )}
+            </div>
+          ),
+        };
+      }),
+    [soGroups, selectedRowIds, handleGroupSelect, handleMarkAllReceived]
+  );
+
+  // ─── Cell renderer ──────────────────────────────────────────────────────────
+
+  function renderReceivingCell(row: ReceivingRowWire, columnId: string): React.ReactNode {
+    switch (columnId) {
+      case "select":
+        return (
+          <Checkbox
+            checked={selectedRowIds.has(row.rowId)}
+            onCheckedChange={() => handleSelectToggle(row.rowId)}
+            className="h-3.5 w-3.5"
+          />
+        );
+      case "partNumber":
+        return <span className="font-mono">{row.partNumber}</span>;
+      case "partName":
+        return (
+          <span className="truncate max-w-[180px] inline-block" onMouseEnter={setTitleIfTruncated}>
+            {row.partName}
+          </span>
+        );
+      case "project":
+        return <ProjectBadge projectNumbers={row.projectNumbers} projectColors={row.projectColors} />;
+      case "batch":
+        return row.rowType === "Batch"
+          ? <span className="text-muted-foreground">Batch({row.workOrderIds.length})</span>
+          : <span className="text-muted-foreground/30">—</span>;
+      case "quantity":
+        return <span className="tabular-nums">{parseFloat(row.quantity)}</span>;
+      case "orderedQty":
+        return <span className="tabular-nums">{parseFloat(row.orderedQty)}</span>;
+      case "receivedQty":
+        return <span className="tabular-nums">{parseFloat(row.receivedQty)}</span>;
+      case "lineStatus":
+        return <LineStatusBadge status={row.lineStatus} />;
+      case "lineETA":
+        return (
+          <ETAPopover
+            label="Line ETA"
+            currentISO={row.lineETA}
+            onSave={(iso) => handleLineETA(row, iso)}
+          />
+        );
+      case "woETA":
+        return (
+          <ETAPopover
+            label="WO ETA"
+            currentISO={row.woETA}
+            onSave={(iso) => handleWOETA(row, iso)}
+          />
+        );
+      case "nextProcess":
+        return row.nextProcess ?? <span className="text-muted-foreground/30">—</span>;
+      case "receiptState":
+        return (
+          <ReceiptStateCell
+            row={row}
+            onMarkReceived={handleMarkReceived}
+            onMarkDistributed={handleMarkDistributed}
+          />
+        );
+      case "subStatus":
+        return <span className="text-muted-foreground/40 text-xs">—</span>;
+      case "soRef":
+        return row.supplyOrderRef ?? <span className="text-muted-foreground/30">—</span>;
+      case "indicators":
+        return (
+          <div className="flex items-center gap-1.5">
+            <IndicatorCell indicators={row.indicators} />
+            <PartialReceiptPopover row={row} onSubmit={handlePartialReceipt} />
+            <ExceptionPopover row={row} onSet={handleSetException} onClear={handleClearException} />
+          </div>
+        );
+      default:
+        return null;
+    }
+  }
+
   // ─── Layout ──────────────────────────────────────────────────────────────────
 
   return (
     <div className="flex h-screen overflow-hidden bg-background" onClick={() => setOpenRowId(null)}>
       {/* Main content */}
       <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
-        {/* Toolbar */}
+        {/* Toolbar — BOUNDARY 1: must not grow taller than baseline */}
         <div className="flex items-center gap-2 px-4 py-2.5 border-b border-border shrink-0 flex-wrap">
           <h1 className="text-sm font-semibold mr-2">Receiving</h1>
 
-          {/* Search */}
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -938,11 +690,14 @@ export default function ReceivingPage() {
             onClick={(e) => e.stopPropagation()}
           />
 
-          {/* Status filter */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" size="sm" className="h-8 text-xs gap-1">
-                {statusFilter === "all" ? "All statuses" : statusFilter === "awaiting" ? "Awaiting receipt" : "Pending distribution"}
+                {statusFilter === "all"
+                  ? "All statuses"
+                  : statusFilter === "awaiting"
+                    ? "Awaiting receipt"
+                    : "Pending distribution"}
                 <ChevronDown className="h-3.5 w-3.5" />
               </Button>
             </DropdownMenuTrigger>
@@ -953,7 +708,6 @@ export default function ReceivingPage() {
             </DropdownMenuContent>
           </DropdownMenu>
 
-          {/* Exception filter */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" size="sm" className="h-8 text-xs gap-1">
@@ -969,7 +723,6 @@ export default function ReceivingPage() {
 
           <div className="flex-1" />
 
-          {/* Selection count */}
           {selectedRowIds.size > 0 && (
             <span className="text-xs text-muted-foreground">
               <MousePointer2 className="h-3.5 w-3.5 inline mr-1" />
@@ -977,33 +730,15 @@ export default function ReceivingPage() {
             </span>
           )}
 
-          {/* View mode toggle */}
-          <div className="flex items-center border border-border rounded overflow-hidden">
-            <button
-              type="button"
-              onClick={(e) => { e.stopPropagation(); setViewMode("card"); }}
-              className={`px-2 py-1.5 transition-colors ${viewMode === "card" ? "bg-muted" : "hover:bg-muted/50"}`}
-              title="Card view"
-            >
-              <LayoutList className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={(e) => { e.stopPropagation(); setViewMode("grid"); }}
-              className={`px-2 py-1.5 transition-colors ${viewMode === "grid" ? "bg-muted" : "hover:bg-muted/50"}`}
-              title="Grid view"
-            >
-              <TableIcon className="h-3.5 w-3.5" />
-            </button>
-          </div>
-
-          {viewMode === "grid" && (
-            <ColumnPicker visibleCols={visibleCols} onToggle={toggleCol} />
-          )}
+          <ColumnPicker visibleCols={visibleCols} onToggle={toggleCol} />
         </div>
 
         {/* Content area */}
-        <div className="flex-1 overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+        <div
+          ref={scrollContainerRef}
+          className="flex-1 overflow-auto"
+          onClick={(e) => e.stopPropagation()}
+        >
           {isLoading && (
             <div className="flex items-center justify-center h-32 text-sm text-muted-foreground">
               Loading…
@@ -1014,49 +749,37 @@ export default function ReceivingPage() {
               Failed to load receiving data.
             </div>
           )}
-          {!isLoading && !isError && groups.length === 0 && (
+          {!isLoading && !isError && soGroups.length === 0 && (
             <div className="flex flex-col items-center justify-center h-48 gap-2 text-muted-foreground">
               <Package className="h-8 w-8 opacity-30" />
               <p className="text-sm">No items awaiting receipt or distribution.</p>
               <p className="text-xs opacity-70">Rows appear here after a Supply Order is placed and its lines are ready to receive.</p>
             </div>
           )}
-          {!isLoading && !isError && groups.length > 0 && viewMode === "card" && (
-            <CardView
-              groups={groups}
-              selectedRowIds={selectedRowIds}
-              openRowId={openRowId}
-              onSelectToggle={handleSelectToggle}
+          {!isLoading && !isError && soGroups.length > 0 && (
+            <LensGrid
+              groups={lensGroups}
+              columns={visibleColumns}
+              sorts={[]}
+              filters={[]}
+              scrollContainerRef={scrollContainerRef}
+              renderCell={renderReceivingCell}
+              getRowKey={(row) => row.rowId}
+              isRowSelected={(row) => row.rowId === openRowId}
               onRowClick={handleRowClick}
-              onMarkReceived={handleMarkReceived}
-              onMarkDistributed={handleMarkDistributed}
-              onGroupSelect={handleGroupSelect}
-              onMarkAllReceived={handleMarkAllReceived}
-            />
-          )}
-          {!isLoading && !isError && groups.length > 0 && viewMode === "grid" && (
-            <GridView
-              groups={groups}
-              visibleCols={visibleCols}
-              selectedRowIds={selectedRowIds}
-              openRowId={openRowId}
-              onSelectToggle={handleSelectToggle}
-              onRowClick={handleRowClick}
-              onMarkReceived={handleMarkReceived}
-              onMarkDistributed={handleMarkDistributed}
-              onGroupSelect={handleGroupSelect}
-              onMarkAllReceived={handleMarkAllReceived}
-              onPartialReceipt={handlePartialReceipt}
-              onSetException={handleSetException}
-              onClearException={handleClearException}
-              onLineETA={handleLineETA}
-              onWOETA={handleWOETA}
+              getRowClassName={(row) =>
+                row.receiptStatus === "Received, awaiting distribution"
+                  ? "bg-emerald-50/10 dark:bg-emerald-950/5"
+                  : ""
+              }
+              inlineEditColumns={INLINE_EDIT_COLS}
+              disableColumnReorder
             />
           )}
         </div>
       </div>
 
-      {/* Detail panel */}
+      {/* Detail panel — BOUNDARY 2: untouched */}
       {panelEntity && (
         <div
           className="w-[380px] shrink-0 border-l border-border overflow-hidden"

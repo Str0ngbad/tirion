@@ -17,4 +17,8 @@ export type LensColumnMeta = {
   dataType: ColumnDataType;
   /** When true, cells use min-width only (no overflow-hidden), for wrapping content like chip rows. */
   flex?: boolean;
+  /** When true, the column header is not draggable (does not participate in column reorder). */
+  noDrag?: boolean;
+  /** When true, the column header renders no sort/filter/hide menu. */
+  noMenu?: boolean;
 };

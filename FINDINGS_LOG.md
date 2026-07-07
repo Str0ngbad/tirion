@@ -83,6 +83,21 @@ testing. Entries survive across sessions and context turnover.
 
 ---
 
+## 2026-07-07 — Stage 2b: Receiving migrated onto shared LensGrid
+
+### Column reorder deferred (disableColumnReorder flag)
+
+- **[DEFERRED, not a design choice] Column reorder is disabled on the Receiving grid
+  (`disableColumnReorder` flag) because Receiving has no column-order state wired yet —
+  dragging a column would snap back. Column reorder is a general grid-view capability
+  (not card-view) that BOTH Purchasing and Receiving grids should have, like Parts.
+  Deferred to a dedicated pass AFTER Stage 2c (Purchasing's extraction), so
+  column-order state can be wired into both execution-lens grids in one consistent
+  pass and the flag removed from both. NOT a permanent design decision — the flag
+  masks missing state, it doesn't express fixed columns.**
+
+---
+
 ### Process / prerequisite notes
 
 - **Dev server must be restarted after `prisma generate` following a migration.**
