@@ -1,4 +1,7 @@
 import type { PartRowClient } from "@/lib/api/parts";
+import type { ColumnDataType } from "@/lib/lens/types";
+
+export type { ColumnDataType };
 
 export type ColumnId =
   | "partNumber"
@@ -22,15 +25,6 @@ export type ColumnId =
   | "numberOfSetups"
   | "isActive";
 
-export type ColumnDataType =
-  | "text"
-  | "numeric"
-  | "currency"
-  | "date"
-  | "categorical"
-  | "boolean"
-  | "routing";
-
 export type ColumnMeta = {
   id: ColumnId;
   label: string;
@@ -41,6 +35,8 @@ export type ColumnMeta = {
   defaultWidth: string;
   /** Fixed pixel width used by table-layout: fixed colgroup */
   width: number;
+  /** When true, cells use min-width only (no overflow-hidden), for wrapping content. */
+  flex?: boolean;
 };
 
 export const ALL_COLUMNS: ColumnMeta[] = [
@@ -52,7 +48,7 @@ export const ALL_COLUMNS: ColumnMeta[] = [
   { id: "materialForm",          label: "Form",          dataType: "categorical", sortable: true,  filterable: true,  align: "left",   defaultWidth: "min-w-[100px] max-w-[140px]", width: 120 },
   { id: "vendor",                label: "Vendor",        dataType: "categorical", sortable: true,  filterable: true,  align: "left",   defaultWidth: "min-w-[120px] max-w-[160px]", width: 140 },
   { id: "vendorPartNumber",      label: "Vendor Part #", dataType: "text",        sortable: true,  filterable: true,  align: "left",   defaultWidth: "min-w-[120px] max-w-[150px]", width: 130 },
-  { id: "routing",               label: "Routing",       dataType: "routing",     sortable: false, filterable: true,  align: "left",   defaultWidth: "",                             width: 120 },
+  { id: "routing",               label: "Routing",       dataType: "routing",     sortable: false, filterable: true,  align: "left",   defaultWidth: "",                             width: 120, flex: true },
   { id: "buildableCount",        label: "Buildable",     dataType: "numeric",     sortable: true,  filterable: true,  align: "right",  defaultWidth: "w-24",                        width: 96  },
   { id: "stockCount",            label: "Stock",         dataType: "numeric",     sortable: true,  filterable: true,  align: "right",  defaultWidth: "w-20",                        width: 80  },
   { id: "inventoryLocation",     label: "Location",      dataType: "text",        sortable: true,  filterable: true,  align: "left",   defaultWidth: "min-w-[100px] max-w-[160px]", width: 130 },

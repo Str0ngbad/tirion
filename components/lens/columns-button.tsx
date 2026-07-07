@@ -27,20 +27,23 @@ import {
 } from "@/components/ui/popover";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DragHandle } from "@/components/ui/drag-handle";
-import { ALL_COLUMNS, type ColumnId } from "@/app/parts/_lib/columns";
 import type { FilterObject } from "@/lib/views/types";
 import HideColumnFilterDialog from "./hide-column-filter-dialog";
 
+type ColumnDef = { id: string; label: string };
+
 type Props = {
+  /** All columns (visible + hidden), in canonical order. The component manages display order via columnOrder/onReorder. */
+  columns: ColumnDef[];
   visibleColumns: string[];
   columnOrder: string[] | null;
   activeFilters: FilterObject[];
-  onChange: (columnId: ColumnId, visible: boolean) => void;
+  onChange: (columnId: string, visible: boolean) => void;
   onReorder: (newOrder: string[]) => void;
 };
 
 type SortableColumnRowProps = {
-  colId: ColumnId;
+  colId: string;
   label: string;
   isVisible: boolean;
   onToggle: (checked: boolean) => void;
@@ -79,6 +82,7 @@ function SortableColumnRow({ colId, label, isVisible, onToggle }: SortableColumn
 }
 
 export default function ColumnsButton({
+  columns,
   visibleColumns,
   columnOrder,
   activeFilters,
@@ -88,22 +92,22 @@ export default function ColumnsButton({
   const visibleSet = new Set(visibleColumns);
   const filterColumns = new Set(activeFilters.map((f) => f.column));
 
-  const [pendingHide, setPendingHide] = useState<{ id: ColumnId; label: string } | null>(null);
+  const [pendingHide, setPendingHide] = useState<{ id: string; label: string } | null>(null);
 
   const orderedColumns = useMemo(() => {
-    if (!columnOrder || columnOrder.length === 0) return ALL_COLUMNS;
-    const idToCol = new Map(ALL_COLUMNS.map((c) => [c.id, c]));
-    const ordered: typeof ALL_COLUMNS = [];
+    if (!columnOrder || columnOrder.length === 0) return columns;
+    const idToCol = new Map(columns.map((c) => [c.id, c]));
+    const ordered: ColumnDef[] = [];
     const seen = new Set<string>();
     for (const id of columnOrder) {
-      const col = idToCol.get(id as ColumnId);
+      const col = idToCol.get(id);
       if (col) { ordered.push(col); seen.add(id); }
     }
-    for (const col of ALL_COLUMNS) {
+    for (const col of columns) {
       if (!seen.has(col.id)) ordered.push(col);
     }
     return ordered;
-  }, [columnOrder]);
+  }, [columns, columnOrder]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -119,7 +123,7 @@ export default function ColumnsButton({
     onReorder(reordered.map((c) => c.id));
   }
 
-  function handleChange(colId: ColumnId, label: string, checked: boolean) {
+  function handleChange(colId: string, label: string, checked: boolean) {
     if (!checked && filterColumns.has(colId)) {
       setPendingHide({ id: colId, label });
     } else {

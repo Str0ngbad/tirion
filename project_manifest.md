@@ -20,6 +20,7 @@
 - app/(projects)/projects/new/page.tsx — default export
 - app/(projects)/projects/page.tsx — default export
 - app/(purchasing)/purchasing/page.tsx — default export
+- app/(receiving)/receiving/page.tsx — default export
 - app/(stock-fulfillment)/stock-fulfillment/page.tsx — default export
 - app/_lib/use-truncated-title.ts — exports: useTruncatedTitle
 - app/api/v1/assemblies/[id]/bom-tree/route.ts — route handlers: GET
@@ -314,6 +315,7 @@
 - lib/api/projects.ts — exports: useAddTopLevelItem,useArchiveProject,useBomTree,useCompileProject,useCreateProject,useDeleteProject,useProject,useProjects,useRemoveTopLevelItem,useUpdateProject,useUpdateTopLevelItem,useValidateProject
 - lib/api/purchasing.ts — exports: useCreateSupplyOrder,useMarkOnHand,usePurchasingViewData,useSetVendorOverride,useUpdateSubStatus
 - lib/api/query-client.ts — exports: makeQueryClient
+- lib/api/receiving.ts — exports: useClearException,useMarkDistributed,useMarkReceived,useReceivingViewData,useRecordPartialReceipt,useSetException,useUpdateLineETA,useUpdateWOETA
 - lib/api/routing-templates.ts — exports: useCreateRoutingTemplate,useDeactivateRoutingTemplate,useProcessTypes,useReactivateRoutingTemplate,useRoutingTemplate,useRoutingTemplates,useUpdateRoutingTemplate
 - lib/api/stock-fulfillment.ts — exports: PROJECTS_QUERY_KEY,SF_QUERY_KEY,useFulfillFromStock,usePassThrough,useReconcileStock,useReleaseAll,useReleaseProject,useSfViewData
 - lib/api/users.ts — exports: useCreateUser,useDeactivateUser,useReactivateUser,useUpdateUser,useUser,useUserAuditLog,useUsers
@@ -337,6 +339,7 @@
 - lib/detail/batch-detail-service.ts — exports: getBatchDetail
 - lib/detail/builders.ts — exports: buildBatchAuditLog,buildBlocker,buildDefinitionFlags,buildIndicators,buildPartAuditLog,buildPartLayer,buildWOAuditLog,buildWONotes,costStale
 - lib/detail/process-builders/purchase.ts — exports: buildPurchaseProcess
+- lib/detail/process-builders/receive.ts — exports: buildReceiveProcess
 - lib/detail/types.ts
 - lib/detail/wo-detail-service.ts — exports: getWorkOrderDetail
 - lib/errors/auth.ts
@@ -364,6 +367,7 @@
 - lib/grids/sort-builder.ts — exports: buildPartSortOrder
 - lib/hooks/use-current-user.ts — exports: useCurrentUser
 - lib/hooks/use-truncated-title.ts
+- lib/lens/date-utils.ts — exports: formatCardDate,formatDate,setTitleIfTruncated
 - lib/logger.ts — exports: logger
 - lib/material-specs/schemas.ts — exports: CreateMaterialSpecSchema,ListMaterialSpecsQuerySchema,MaterialSpecWithCountsSchema,MaterialSpecWithPartsSchema,UpdateMaterialSpecSchema
 - lib/material-specs/service.ts — exports: createMaterialSpec,deactivateMaterialSpec,getMaterialSpec,listMaterialSpecs,reactivateMaterialSpec,updateMaterialSpec
@@ -433,6 +437,8 @@
 - components/detail-panel/sections/panel-process-section.tsx — exports: PanelProcessSection
 - components/detail-panel/sections/panel-routing-detail.tsx — exports: PanelRoutingDetail
 - components/detail-panel/sections/panel-status.tsx — exports: PanelStatus
+- components/lens/indicator-cell.tsx — exports: IndicatorCell
+- components/lens/project-badge.tsx — exports: ProjectBadge
 - components/material-specs/material-spec-cascade-modal.tsx — exports: MaterialSpecCascadeModal
 - components/navigation/global-nav.tsx — exports: GlobalNav
 - components/navigation/navigation-config.ts — exports: NAV_ITEMS

@@ -2,13 +2,14 @@
 
 import { XIcon } from "lucide-react";
 import type { FilterObject } from "@/lib/views/types";
-import { COLUMN_BY_ID, type ColumnId } from "@/app/parts/_lib/columns";
-import { filterTooltip } from "@/app/parts/_lib/filter-utils";
+import { filterTooltip } from "@/lib/lens/filter-utils";
 
 type Props = {
   filters: FilterObject[];
   viewFilters: FilterObject[];
   onRemoveFilter: (column: string) => void;
+  /** Returns the display label for a column ID. */
+  getLabel: (column: string) => string;
 };
 
 function isViewFilter(filter: FilterObject, viewFilters: FilterObject[]): boolean {
@@ -17,14 +18,13 @@ function isViewFilter(filter: FilterObject, viewFilters: FilterObject[]): boolea
   );
 }
 
-export default function ActiveFiltersChrome({ filters, viewFilters, onRemoveFilter }: Props) {
+export default function ActiveFiltersChrome({ filters, viewFilters, onRemoveFilter, getLabel }: Props) {
   if (filters.length === 0) return null;
 
   return (
     <div className="flex items-center gap-2 flex-wrap">
       {filters.map((filter) => {
-        const col = COLUMN_BY_ID.get(filter.column as ColumnId);
-        const label = col?.label ?? filter.column;
+        const label = getLabel(filter.column);
         const tooltip = filterTooltip(filter, label);
         const isView = isViewFilter(filter, viewFilters);
 

@@ -25,15 +25,16 @@ import type { PartRowClient } from "@/lib/api/parts";
 import { CondenseToggle } from "@/components/condense-toggle";
 import ProcessTypeLegend from "@/app/routing-templates/_components/process-type-legend";
 import PartsGrid from "./_components/parts-grid";
-import ViewSwitcher from "./_components/view-switcher";
 import ViewManagementModal from "./_components/view-management-modal";
-import ColumnsButton from "./_components/columns-button";
-import ActiveFiltersChrome from "./_components/active-filters-chrome";
-import ActiveSortsChrome from "./_components/active-sorts-chrome";
 import PartFormSheet, { SECTION_IDS, type SectionId } from "./_components/part-form-sheet";
+import ViewSwitcher from "@/components/lens/view-switcher";
+import ColumnsButton from "@/components/lens/columns-button";
+import ActiveFiltersChrome from "@/components/lens/active-filters-chrome";
+import ActiveSortsChrome from "@/components/lens/active-sorts-chrome";
 import {
   applyClientSorts,
   ALL_COLUMNS,
+  COLUMN_BY_ID,
   type ColumnId,
 } from "./_lib/columns";
 import type { FilterObject, SortSpec } from "@/lib/views/types";
@@ -359,7 +360,7 @@ function PartsPageInner() {
     setSaveAsName("");
   }
 
-  const handleSortToggle = useCallback((columnId: ColumnId, addToStack: boolean) => {
+  const handleSortToggle = useCallback((columnId: string, addToStack: boolean) => {
     if (addToStack) {
       setDraftSorts((current) => {
         const base = current ?? effectiveSorts;
@@ -387,7 +388,7 @@ function PartsPageInner() {
 
   // Always-additive sort: append if new, no-op if same direction already active,
   // update direction if column exists with the opposite direction.
-  const handleSortSet = useCallback((columnId: ColumnId, direction: "asc" | "desc") => {
+  const handleSortSet = useCallback((columnId: string, direction: "asc" | "desc") => {
     setDraftSorts((current) => {
       const base = current ?? effectiveSorts;
       const existing = base.find((s) => s.column === columnId);
@@ -399,7 +400,7 @@ function PartsPageInner() {
     });
   }, [effectiveSorts]);
 
-  const handleClearThisSort = useCallback((columnId: ColumnId) => {
+  const handleClearThisSort = useCallback((columnId: string) => {
     setDraftSorts((current) => {
       const base = current ?? effectiveSorts;
       return base.filter((s) => s.column !== columnId);
@@ -437,14 +438,14 @@ function PartsPageInner() {
     });
   }, [effectiveSorts]);
 
-  const handleHideColumn = useCallback((columnId: ColumnId) => {
+  const handleHideColumn = useCallback((columnId: string) => {
     setDraftVisibleColumns((current) => {
       const base = current ?? effectiveVisibleColumns;
       return base.filter((id) => id !== columnId);
     });
   }, [effectiveVisibleColumns]);
 
-  const handleColumnToggle = useCallback((columnId: ColumnId, visible: boolean) => {
+  const handleColumnToggle = useCallback((columnId: string, visible: boolean) => {
     setDraftVisibleColumns((current) => {
       const base = current ?? effectiveVisibleColumns;
       if (visible) {
@@ -646,7 +647,8 @@ function PartsPageInner() {
                   viewSorts={activeView?.defaultSort ?? []}
                   onReorderSorts={handleReorderSorts}
                   onToggleDirection={handleToggleSortDirection}
-                  onRemoveSort={(column) => handleClearThisSort(column as ColumnId)}
+                  onRemoveSort={handleClearThisSort}
+                  getLabel={(col) => COLUMN_BY_ID.get(col as ColumnId)?.label ?? col}
                 />
               ) : (
                 <span className="text-xs text-muted-foreground/60 italic">No active sorts</span>
@@ -664,6 +666,7 @@ function PartsPageInner() {
                   filters={effectiveFilters}
                   viewFilters={activeView?.filters ?? []}
                   onRemoveFilter={handleRemoveFilter}
+                  getLabel={(col) => COLUMN_BY_ID.get(col as ColumnId)?.label ?? col}
                 />
               ) : (
                 <span className="text-xs text-muted-foreground/60 italic">No active filters</span>
@@ -674,6 +677,7 @@ function PartsPageInner() {
           {/* Right: Columns picker */}
           <div className="shrink-0 flex items-center gap-2 ml-auto pt-0.5">
             <ColumnsButton
+              columns={ALL_COLUMNS}
               visibleColumns={effectiveVisibleColumns}
               columnOrder={effectiveColumnOrder}
               activeFilters={effectiveFilters}

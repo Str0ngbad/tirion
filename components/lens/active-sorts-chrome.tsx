@@ -19,7 +19,6 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { SortSpec } from "@/lib/views/types";
-import { COLUMN_BY_ID, type ColumnId } from "@/app/parts/_lib/columns";
 
 type Props = {
   sorts: SortSpec[];
@@ -27,6 +26,8 @@ type Props = {
   onReorderSorts: (sorts: SortSpec[]) => void;
   onToggleDirection: (column: string) => void;
   onRemoveSort: (column: string) => void;
+  /** Returns the display label for a column ID. */
+  getLabel: (column: string) => string;
 };
 
 function isViewSort(sort: SortSpec, viewSorts: SortSpec[]): boolean {
@@ -40,16 +41,14 @@ type PillProps = {
   priority: number;
   showPriority: boolean;
   isView: boolean;
+  label: string;
   onToggleDirection: () => void;
   onRemove: () => void;
 };
 
-function SortPill({ sort, priority, showPriority, isView, onToggleDirection, onRemove }: PillProps) {
+function SortPill({ sort, priority, showPriority, isView, label, onToggleDirection, onRemove }: PillProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: sort.column });
-
-  const col = COLUMN_BY_ID.get(sort.column as ColumnId);
-  const label = col?.label ?? sort.column;
 
   return (
     <div
@@ -104,6 +103,7 @@ export default function ActiveSortsChrome({
   onReorderSorts,
   onToggleDirection,
   onRemoveSort,
+  getLabel,
 }: Props) {
   const sensors = useSensors(
     useSensor(PointerSensor),
@@ -137,6 +137,7 @@ export default function ActiveSortsChrome({
               priority={i + 1}
               showPriority={showPriority}
               isView={isViewSort(sort, viewSorts)}
+              label={getLabel(sort.column)}
               onToggleDirection={() => onToggleDirection(sort.column)}
               onRemove={() => onRemoveSort(sort.column)}
             />
