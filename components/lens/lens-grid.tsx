@@ -410,7 +410,7 @@ export function LensGrid<TRow>({
                   }
                   className={cn(
                     "px-3 py-1.5 text-sm",
-                    !col.flex && "overflow-hidden",
+                    !col.flex && "overflow-hidden whitespace-nowrap",
                     col.align === "right" && "text-right",
                     col.align === "center" && "text-center",
                     col.flex && "whitespace-nowrap",

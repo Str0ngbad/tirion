@@ -882,31 +882,22 @@ export default function PurchasingPage() {
     });
   }
 
-  // ─── Grid-mode state (vendor expand, scroll container) ───────────────────
+  // ─── Grid-mode state (vendor collapse, column order, scroll container) ──
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
-  const [gridExpandedVendors, setGridExpandedVendors] = useState<Set<string>>(new Set);
-
-  // Auto-expand new vendor groups as data changes (returns prev unchanged if nothing to add,
-  // preventing React from seeing a state change when the set contents are already up to date)
-  React.useEffect(() => {
-    setGridExpandedVendors((prev) => {
-      const missing = groupedView.filter((g) => !prev.has(g.vendorName));
-      if (missing.length === 0) return prev;
-      const next = new Set(prev);
-      missing.forEach((g) => next.add(g.vendorName));
-      return next;
-    });
-  }, [groupedView]);
+  // Inverted collapsed-set: empty = all vendors expanded; new vendors auto-expand by absence.
+  const [collapsedGridVendors, setCollapsedGridVendors] = useState<Set<string>>(new Set());
 
   const toggleGridVendor = useCallback((name: string) => {
-    setGridExpandedVendors((prev) => {
+    setCollapsedGridVendors((prev) => {
       const next = new Set(prev);
       next.has(name) ? next.delete(name) : next.add(name);
       return next;
     });
   }, []);
+
+  const [gridColumnOrder, setGridColumnOrder] = useState<string[]>(() => PUR_COLUMNS.map((c) => c.id));
 
   // Sorted flat rows for grid sort mode (collapses grouping, mirrors old GridView behavior)
   const sortedFilteredRows = useMemo(() => {
@@ -920,22 +911,22 @@ export default function PurchasingPage() {
     });
   }, [filteredRows, sortCol, sortAsc]);
 
-  // Visible columns for LensGrid (always includes select + indicators)
-  const visiblePurColumns = useMemo(
-    () => PUR_COLUMNS.filter((c) => c.id === "select" || visibleCols.has(c.id as ColId)),
-    [visibleCols]
-  );
+  // Visible columns for LensGrid, sorted by current column order.
+  const visiblePurColumns = useMemo(() => {
+    const visible = PUR_COLUMNS.filter((c) => c.id === "select" || visibleCols.has(c.id as ColId));
+    return [...visible].sort((a, b) => gridColumnOrder.indexOf(a.id) - gridColumnOrder.indexOf(b.id));
+  }, [visibleCols, gridColumnOrder]);
 
   // 2-level groups for LensGrid via pre-flattening:
   //   Vendor groups have rows=[] (header-only); material subgroups carry actual rows.
-  //   Vendor expand/collapse is managed here (gridExpandedVendors); when collapsed,
+  //   Vendor expand/collapse is managed here (collapsedGridVendors); when collapsed,
   //   its material subgroups are simply omitted from the array. Material groups
   //   are always shown when the vendor is expanded (LensGrid's internal expand state
   //   for them is effectively permanent-open since their renderHeader never calls onToggle).
   const lensGroups = useMemo<LensGroup<PurchasingRowWire>[]>(() => {
     const result: LensGroup<PurchasingRowWire>[] = [];
     for (const vg of groupedView) {
-      const isExpanded = gridExpandedVendors.has(vg.vendorName);
+      const isExpanded = !collapsedGridVendors.has(vg.vendorName);
       const allVgRowIds = vg.subGroups.flatMap((sg) => sg.rows.map((r) => r.rowId));
       const vgSelCount = allVgRowIds.filter((id) => selectedRowIds.has(id)).length;
       const vgTriState: boolean | "indeterminate" =
@@ -1000,7 +991,7 @@ export default function PurchasingPage() {
       }
     }
     return result;
-  }, [groupedView, gridExpandedVendors, selectedRowIds, handleGroupSelect, toggleGridVendor]);
+  }, [groupedView, collapsedGridVendors, selectedRowIds, handleGroupSelect, toggleGridVendor]);
 
   // ─── Card-mode state (vendor collapse) ───────────────────────────────────
   // Stores only COLLAPSED vendors (empty = all vendors expanded by default).
@@ -1078,9 +1069,9 @@ export default function PurchasingPage() {
           className="h-3.5 w-3.5"
         />
       );
-      case "partNumber":    return <span className="font-mono text-xs text-muted-foreground">{row.partNumber}</span>;
-      case "partName":      return <span className="text-xs font-medium">{row.partName}</span>;
-      case "materialSpec":  return <span className="text-xs">{row.materialSpecName ?? "—"}</span>;
+      case "partNumber":    return <span className="font-mono text-xs text-muted-foreground truncate block">{row.partNumber}</span>;
+      case "partName":      return <span className="text-xs font-medium truncate block" onMouseEnter={setTitleIfTruncated}>{row.partName}</span>;
+      case "materialSpec":  return <span className="text-xs truncate block" onMouseEnter={setTitleIfTruncated}>{row.materialSpecName ?? "—"}</span>;
       case "stockSize":     return <span className="text-xs font-mono whitespace-nowrap">{row.stockSize ?? "—"}</span>;
       case "blankLength":   return row.blankLength !== null
         ? <span className="text-xs tabular-nums">{parseFloat(row.blankLength)}&quot;</span>
@@ -1373,7 +1364,7 @@ export default function PurchasingPage() {
               onRowClick={(row) => handleRowClick(row.rowId)}
               getRowClassName={(row) => selectedRowIds.has(row.rowId) ? "bg-primary/5" : ""}
               inlineEditColumns={INLINE_EDIT_COLS}
-              disableColumnReorder
+              onColumnReorder={setGridColumnOrder}
               onSortSet={(col, dir) => {
                 setSortCol(col as ColId);
                 setSortAsc(dir === "asc");
@@ -1384,25 +1375,28 @@ export default function PurchasingPage() {
           )}
         </div>
 
-        {/* Right: SO panel or detail panel (mutually exclusive) — 35% matches mockup */}
-        <div className="shrink-0 border-l border-border flex flex-col overflow-hidden" style={{ width: "35%" }}>
-          {soOpen ? (
-            <SupplyOrderPanel
-              selectedRows={selectedRows}
-              onConfirm={handleSoConfirm}
-              onCancel={handleSoCancel}
-              isSubmitting={createSOmutation.isPending}
-            />
-          ) : openRowEntity ? (
-            <DetailPanel
-              entity={openRowEntity}
-              surface="purchasing"
-              onClose={() => setOpenRowId(null)}
-            />
-          ) : (
-            <RightPanePlaceholder />
-          )}
-        </div>
+        {/* Right: SO panel or detail panel (mutually exclusive) — 35% matches mockup.
+            Hidden entirely in grid view when nothing is selected. */}
+        {(soOpen || openRowEntity || viewMode === "Card") && (
+          <div className="shrink-0 border-l border-border flex flex-col overflow-hidden" style={{ width: "35%" }}>
+            {soOpen ? (
+              <SupplyOrderPanel
+                selectedRows={selectedRows}
+                onConfirm={handleSoConfirm}
+                onCancel={handleSoCancel}
+                isSubmitting={createSOmutation.isPending}
+              />
+            ) : openRowEntity ? (
+              <DetailPanel
+                entity={openRowEntity}
+                surface="purchasing"
+                onClose={() => setOpenRowId(null)}
+              />
+            ) : (
+              <RightPanePlaceholder />
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -512,6 +512,7 @@ export default function ReceivingPage() {
   const [selectedRowIds, setSelectedRowIds] = useState<Set<string>>(new Set());
   const [openRowId, setOpenRowId] = useState<string | null>(null);
   const [visibleCols, setVisibleCols] = useState<Set<string>>(DEFAULT_VISIBLE);
+  const [columnOrder, setColumnOrder] = useState<string[]>(() => RCV_COLUMNS.map((c) => c.id));
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
@@ -539,11 +540,11 @@ export default function ReceivingPage() {
 
   const soGroups = useMemo(() => groupRows(filteredRows), [filteredRows]);
 
-  // Visible columns in definition order (select and indicators always included)
-  const visibleColumns = useMemo(
-    () => RCV_COLUMNS.filter((c) => visibleCols.has(c.id)),
-    [visibleCols]
-  );
+  // Visible columns sorted by current column order (select and indicators always included).
+  const visibleColumns = useMemo(() => {
+    const visible = RCV_COLUMNS.filter((c) => visibleCols.has(c.id));
+    return [...visible].sort((a, b) => columnOrder.indexOf(a.id) - columnOrder.indexOf(b.id));
+  }, [visibleCols, columnOrder]);
 
   // Derive the selected entity for the detail panel
   const openRow = rows.find((r) => r.rowId === openRowId);
@@ -963,7 +964,7 @@ export default function ReceivingPage() {
                     : ""
                 }
                 inlineEditColumns={INLINE_EDIT_COLS}
-                disableColumnReorder
+                onColumnReorder={setColumnOrder}
               />
             )
           )}

@@ -87,7 +87,7 @@ testing. Entries survive across sessions and context turnover.
 
 ### Column reorder deferred (disableColumnReorder flag)
 
-- **[DEFERRED, not a design choice] Column reorder is disabled on the Receiving grid
+- **[RESOLVED] Column reorder is disabled on the Receiving grid
   (`disableColumnReorder` flag) because Receiving has no column-order state wired yet —
   dragging a column would snap back. Column reorder is a general grid-view capability
   (not card-view) that BOTH Purchasing and Receiving grids should have, like Parts.
@@ -95,6 +95,9 @@ testing. Entries survive across sessions and context turnover.
   column-order state can be wired into both execution-lens grids in one consistent
   pass and the flag removed from both. NOT a permanent design decision — the flag
   masks missing state, it doesn't express fixed columns.**
+  **RESOLVED:** In-memory `columnOrder` state wired into both Purchasing and Receiving
+  pages. `disableColumnReorder` removed from both grids. Column reorder is in-session
+  only (resets on reload); persistence deferred to the future saved-views pass.
 
 ---
 
@@ -102,8 +105,8 @@ testing. Entries survive across sessions and context turnover.
 
 ### Group-expansion consistency cleanup + latent card bug — deferred to one pass
 
-- **[LATENT BUG + CONSISTENCY CLEANUP, deferred] Group-expansion state is modeled
-  multiple ways across the shared lens components; one carries a latent bug — Open**
+- **[RESOLVED] Group-expansion state is modeled
+  multiple ways across the shared lens components; one carries a latent bug.**
   Four expansion paths now exist across LensGrid and LensCardView:
 
   1. **Grid caller-controlled** (Purchasing vendor: omit-from-array when collapsed):
@@ -120,12 +123,15 @@ testing. Entries survive across sessions and context turnover.
      new-key problem; milder symptom (collapsed-not-hidden), narrower trigger.
      Do NOT fix with a sync-useEffect (the rejected anti-pattern).
 
-  **Fix (one pass):** unify all internal-toggle expansion onto the inverted
-  collapsed-set model (empty = all expanded; new keys auto-expand by absence;
-  no mount-seed, no guarded effect, no sync-effect). Covers grid AND card
-  internal-toggle paths. Removes the grid's guarded effect, fixes the card's
-  latent bug, one consistent expansion model across both shared components.
-  Bundle with the column-reorder pass (both are execution-lens state cleanup).
+  **RESOLVED:** Both internal-toggle paths converted to the inverted collapsed-set
+  model (empty = all expanded; new keys auto-expand by absence; no mount-seed,
+  no guarded effect, no sync-effect):
+  - `LensCardView`: `expandedGroups` → `collapsedGroups` (Set, empty default).
+    Latent bug fixed — post-mount groups now start expanded by absence.
+  - Purchasing grid: `gridExpandedVendors` + guarded `useEffect` →
+    `collapsedGridVendors` (Set, empty default). Effect removed entirely.
+  Caller-controlled paths (Purchasing card subgroups, Purchasing grid vendor
+  omit-from-array) are unchanged.
 
 ---
 

@@ -33,15 +33,13 @@ export function LensCardView<TRow>({
   getRowKey,
   renderCard,
 }: LensCardViewProps<TRow>) {
-  // Internal expand state for groups that don't declare `expanded` (caller-uncontrolled).
-  // Seeded from initial groups; new keys not auto-expanded (callers use expanded:true
-  // for groups that must always appear, or manage presence in the array themselves).
-  const [expandedGroups, setExpandedGroups] = useState<Set<string | number>>(
-    () => new Set(groups.filter((g) => g.expanded === undefined).map((g) => g.key))
-  );
+  // Internal collapse state for groups that don't declare `expanded` (caller-uncontrolled).
+  // Empty = all expanded. A group is collapsed iff its key is IN this set.
+  // New keys are expanded by absence — no mount-seed required.
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string | number>>(new Set());
 
   function toggleGroup(key: string | number) {
-    setExpandedGroups((prev) => {
+    setCollapsedGroups((prev) => {
       const next = new Set(prev);
       next.has(key) ? next.delete(key) : next.add(key);
       return next;
@@ -54,7 +52,7 @@ export function LensCardView<TRow>({
         const isExpanded =
           group.expanded !== undefined
             ? group.expanded
-            : expandedGroups.has(group.key);
+            : !collapsedGroups.has(group.key);
         const onToggle =
           group.expanded !== undefined
             ? () => {}

@@ -268,8 +268,6 @@
 - app/mockups/vendors/_data.ts — exports: MOCK_VENDORS
 - app/mockups/vendors/page.tsx — default export
 - app/page.tsx — default export
-- app/parts/_components/active-filters-chrome.tsx — default export
-- app/parts/_components/active-sorts-chrome.tsx — default export
 - app/parts/_components/column-filter-boolean.tsx — default export
 - app/parts/_components/column-filter-categorical.tsx — default export
 - app/parts/_components/column-filter-date.tsx — default export
@@ -277,16 +275,11 @@
 - app/parts/_components/column-filter-popover.tsx — default export
 - app/parts/_components/column-filter-routing.tsx — default export
 - app/parts/_components/column-filter-text.tsx — default export
-- app/parts/_components/column-header-menu.tsx — default export
-- app/parts/_components/columns-button.tsx — default export
-- app/parts/_components/hide-column-filter-dialog.tsx — default export
 - app/parts/_components/inline-edit-cell.tsx — default export
 - app/parts/_components/part-form-sheet.tsx — exports: SECTION_IDS; default export
 - app/parts/_components/parts-grid.tsx — default export
 - app/parts/_components/view-management-modal.tsx — default export
-- app/parts/_components/view-switcher.tsx — default export
 - app/parts/_lib/columns.ts — exports: ALL_COLUMNS,ALL_COLUMN_IDS,COLUMN_BY_ID,applyClientSort,applyClientSorts,getSortValue
-- app/parts/_lib/filter-utils.ts — exports: filterTooltip
 - app/parts/page.tsx — default export
 - app/routing-templates/[id]/page.tsx — default export
 - app/routing-templates/_components/add-step-dialog.tsx — exports: AddStepDialog
@@ -368,6 +361,8 @@
 - lib/hooks/use-current-user.ts — exports: useCurrentUser
 - lib/hooks/use-truncated-title.ts
 - lib/lens/date-utils.ts — exports: formatCardDate,formatDate,setTitleIfTruncated
+- lib/lens/filter-utils.ts — exports: filterTooltip
+- lib/lens/types.ts
 - lib/logger.ts — exports: logger
 - lib/material-specs/schemas.ts — exports: CreateMaterialSpecSchema,ListMaterialSpecsQuerySchema,MaterialSpecWithCountsSchema,MaterialSpecWithPartsSchema,UpdateMaterialSpecSchema
 - lib/material-specs/service.ts — exports: createMaterialSpec,deactivateMaterialSpec,getMaterialSpec,listMaterialSpecs,reactivateMaterialSpec,updateMaterialSpec
@@ -437,8 +432,15 @@
 - components/detail-panel/sections/panel-process-section.tsx — exports: PanelProcessSection
 - components/detail-panel/sections/panel-routing-detail.tsx — exports: PanelRoutingDetail
 - components/detail-panel/sections/panel-status.tsx — exports: PanelStatus
+- components/lens/active-filters-chrome.tsx — default export
+- components/lens/active-sorts-chrome.tsx — default export
+- components/lens/column-header-menu.tsx — default export
+- components/lens/columns-button.tsx — default export
+- components/lens/hide-column-filter-dialog.tsx — default export
 - components/lens/indicator-cell.tsx — exports: IndicatorCell
+- components/lens/lens-grid.tsx — exports: LensGrid; default export
 - components/lens/project-badge.tsx — exports: ProjectBadge
+- components/lens/view-switcher.tsx — default export
 - components/material-specs/material-spec-cascade-modal.tsx — exports: MaterialSpecCascadeModal
 - components/navigation/global-nav.tsx — exports: GlobalNav
 - components/navigation/navigation-config.ts — exports: NAV_ITEMS
