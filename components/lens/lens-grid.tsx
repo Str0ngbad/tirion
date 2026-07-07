@@ -30,9 +30,18 @@ export type LensGroup<TRow> = {
   key: string | number;
   rows: TRow[];
   /**
+   * When set, the CALLER controls this group's expansion — LensGrid renders rows when
+   * `true`, hides them when `false`, and ignores internal expandedGroups for this key.
+   * When absent, LensGrid owns expansion via internal state + the onToggle callback.
+   * Use caller-controlled (`expanded: true`) for groups that must always be visible,
+   * or for groups whose open/closed state is driven by external (page-level) state.
+   */
+  expanded?: boolean;
+  /**
    * Renders the group header bar.
    * `rows` is the group's full row list (all rows, not just visible/filtered).
    * `expanded` and `onToggle` let the header render a chevron and toggle collapse.
+   * When `LensGroup.expanded` is set, `expanded` reflects that prop; `onToggle` is a no-op.
    */
   renderHeader: (rows: TRow[], expanded: boolean, onToggle: () => void) => React.ReactNode;
 };
@@ -244,7 +253,10 @@ export function LensGrid<TRow>({
     const result: FlatItem<TRow>[] = [];
     for (const group of groups!) {
       result.push({ kind: "header", group });
-      if (expandedGroups.has(group.key)) {
+      const isExpanded = group.expanded !== undefined
+        ? group.expanded
+        : expandedGroups.has(group.key);
+      if (isExpanded) {
         for (const row of group.rows) {
           result.push({ kind: "row", row });
         }
@@ -343,7 +355,12 @@ export function LensGrid<TRow>({
 
           if (item.kind === "header") {
             const { group } = item;
-            const expanded = expandedGroups.has(group.key);
+            const expanded = group.expanded !== undefined
+              ? group.expanded
+              : expandedGroups.has(group.key);
+            const onToggle = group.expanded !== undefined
+              ? () => {}
+              : () => toggleGroup(group.key);
             return (
               <div
                 key={`header-${group.key}`}
@@ -355,7 +372,7 @@ export function LensGrid<TRow>({
                   transform: `translateY(${virtualRow.start}px)`,
                 }}
               >
-                {group.renderHeader(group.rows, expanded, () => toggleGroup(group.key))}
+                {group.renderHeader(group.rows, expanded, onToggle)}
               </div>
             );
           }

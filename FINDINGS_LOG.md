@@ -112,3 +112,18 @@ testing. Entries survive across sessions and context turnover.
   after the entry was added, causing distribute 500s until `npx prisma db seed` ran.
   Prod deployment checklist should verify seed is current before deploying code that
   references new AuditAction names.
+
+---
+
+## 2026-07-07 — Stage 2c-grid: Purchasing grid migrated onto shared LensGrid
+
+### Vendor override batch cascade — data gap
+
+- **[UNVERIFIED — data gap] Purchasing vendor-override BATCH CASCADE could not be verified
+  on the migrated grid because the dev dataset currently has no batch rows (all 44 rows
+  are standalone WOs, `batchId: null`). The cascade SERVICE logic is unchanged by the
+  grid migration and was verified when built (batch-scoped audit, all-members write);
+  only the grid-render-of-a-moved-batch-row is unverified against real data. Seed a
+  batch row and confirm the override cascades correctly AND the batch row renders and
+  shows the amber `(ov)` indicator post-migration when convenient. Low risk (unchanged
+  service path). `lib/purchasing/service.ts` `setVendorOverride`.**
