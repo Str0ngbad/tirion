@@ -98,6 +98,23 @@ testing. Entries survive across sessions and context turnover.
 
 ---
 
+## 2026-07-07 — Stage 2c-card: Purchasing card view extracted to shared LensCardView
+
+### Grid expansion consistency cleanup — deferred
+
+- **[CONSISTENCY CLEANUP, deferred] Grid's vendor expansion uses expanded-set + guard;
+  card uses cleaner inverted collapsed-set model — Open**
+  The grid's `gridExpandedVendors` (from 2c-grid) uses an expanded-set model seeded
+  at mount with a guarded effect to avoid the fill-on-rerender loop. The card's
+  `collapsedCardVendors` (2c-card) uses an inverted collapsed-set — empty by default
+  means all expanded, new vendors auto-expand by absence, no seeding effect needed.
+  Same problem solved two ways; the card's is better (removes the loop cause vs.
+  guarding it). Convert the grid's `gridExpandedVendors` to a collapsed-set model
+  to match the card and drop the guarded effect. Bundle with the deferred
+  column-reorder pass (both are execution-lens grid state cleanup).
+
+---
+
 ### Process / prerequisite notes
 
 - **Dev server must be restarted after `prisma generate` following a migration.**

@@ -52,6 +52,7 @@ import {
   Table as TableIcon,
 } from "lucide-react";
 import { LensGrid, type LensGroup } from "@/components/lens/lens-grid";
+import { LensCardView } from "@/components/lens/lens-card-view";
 import type { LensColumnMeta } from "@/lib/lens/types";
 
 // ─── Column definitions (Grid view) ──────────────────────────────────────────
@@ -658,96 +659,7 @@ function CardMaterialSubGroupHeader({ materialSpecName, rowCount, triState, onCh
   );
 }
 
-// ─── Card view ────────────────────────────────────────────────────────────────
-
-function CardView({ groups, selectedRowIds, openRowId, subStatuses, onSelectToggle, onRowClick, onMarkOnHand, onSubStatusChange, onGroupSelect }: {
-  groups: VendorGroup[];
-  selectedRowIds: Set<string>;
-  openRowId: string | null;
-  subStatuses: PurchaseSubStatus[];
-  onSelectToggle: (rowId: string) => void;
-  onRowClick: (rowId: string) => void;
-  onMarkOnHand: (row: PurchasingRowWire) => void;
-  onSubStatusChange: (row: PurchasingRowWire, subStatusId: number | null) => void;
-  onGroupSelect: (rowIds: string[], select: boolean) => void;
-}) {
-  const [expandedVendors, setExpandedVendors] = useState<Set<string>>(() => {
-    const s = new Set<string>();
-    groups.forEach((g) => s.add(g.vendorName));
-    return s;
-  });
-
-  // Expand new groups as data changes
-  React.useEffect(() => {
-    setExpandedVendors((prev) => {
-      const next = new Set(prev);
-      groups.forEach((g) => { if (!next.has(g.vendorName)) next.add(g.vendorName); });
-      return next;
-    });
-  }, [groups]);
-
-  function toggleVendor(name: string) {
-    setExpandedVendors((prev) => {
-      const next = new Set(prev);
-      next.has(name) ? next.delete(name) : next.add(name);
-      return next;
-    });
-  }
-
-  return (
-    <div className="p-3">
-      {groups.map((vg) => {
-        const expanded = expandedVendors.has(vg.vendorName);
-        const totalRows = vg.subGroups.reduce((s, sg) => s + sg.rows.length, 0);
-        const allVgRowIds = vg.subGroups.flatMap((sg) => sg.rows.map((r) => r.rowId));
-        const vgSelectedCount = allVgRowIds.filter((id) => selectedRowIds.has(id)).length;
-        const vgTriState: boolean | "indeterminate" = vgSelectedCount === 0 ? false : vgSelectedCount === allVgRowIds.length ? true : "indeterminate";
-        return (
-          <div key={vg.vendorName}>
-            <CardVendorGroupHeader
-              vendorName={vg.vendorName}
-              rowCount={totalRows}
-              expanded={expanded}
-              onToggle={() => toggleVendor(vg.vendorName)}
-              triState={vgTriState}
-              onCheckChange={(checked) => onGroupSelect(allVgRowIds, checked)}
-            />
-            {expanded && vg.subGroups.map((sg) => {
-              const sgRowIds = sg.rows.map((r) => r.rowId);
-              const sgSelectedCount = sgRowIds.filter((id) => selectedRowIds.has(id)).length;
-              const sgTriState: boolean | "indeterminate" = sgSelectedCount === 0 ? false : sgSelectedCount === sgRowIds.length ? true : "indeterminate";
-              return (
-              <div key={sg.materialSpecName} className="mb-3">
-                <CardMaterialSubGroupHeader
-                  materialSpecName={sg.materialSpecName}
-                  rowCount={sg.rows.length}
-                  triState={sgTriState}
-                  onCheckChange={(checked) => onGroupSelect(sgRowIds, checked)}
-                />
-                <div className="flex flex-col gap-1.5">
-                  {sg.rows.map((row) => (
-                    <PurchasingCard
-                      key={row.rowId}
-                      row={row}
-                      selected={selectedRowIds.has(row.rowId)}
-                      isOpen={openRowId === row.rowId}
-                      subStatuses={subStatuses}
-                      onSelectToggle={onSelectToggle}
-                      onRowClick={onRowClick}
-                      onMarkOnHand={onMarkOnHand}
-                      onSubStatusChange={onSubStatusChange}
-                    />
-                  ))}
-                </div>
-              </div>
-              );
-            })}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
+// CardView removed — replaced by LensCardView with cardLensGroups (see main page body)
 
 // ─── Column picker ────────────────────────────────────────────────────────────
 
@@ -1090,6 +1002,73 @@ export default function PurchasingPage() {
     return result;
   }, [groupedView, gridExpandedVendors, selectedRowIds, handleGroupSelect, toggleGridVendor]);
 
+  // ─── Card-mode state (vendor collapse) ───────────────────────────────────
+  // Stores only COLLAPSED vendors (empty = all vendors expanded by default).
+  // New vendors auto-expand without any effect since they're absent from this set.
+
+  const [collapsedCardVendors, setCollapsedCardVendors] = useState<Set<string>>(new Set());
+
+  const toggleCardVendor = useCallback((name: string) => {
+    setCollapsedCardVendors((prev) => {
+      const next = new Set(prev);
+      next.has(name) ? next.delete(name) : next.add(name);
+      return next;
+    });
+  }, []);
+
+  // Pre-flattened card groups: same structure as lensGroups (header-only vendor groups +
+  // row-bearing material subgroups with expanded:true) but with card-specific header rendering.
+  const cardLensGroups = useMemo<LensGroup<PurchasingRowWire>[]>(() => {
+    const result: LensGroup<PurchasingRowWire>[] = [];
+    for (const vg of groupedView) {
+      const isExpanded = !collapsedCardVendors.has(vg.vendorName);
+      const allVgRowIds = vg.subGroups.flatMap((sg) => sg.rows.map((r) => r.rowId));
+      const vgSelCount = allVgRowIds.filter((id) => selectedRowIds.has(id)).length;
+      const vgTriState: boolean | "indeterminate" =
+        vgSelCount === 0 ? false : vgSelCount === allVgRowIds.length ? true : "indeterminate";
+      const vgRowCount = vg.subGroups.reduce((s, sg) => s + sg.rows.length, 0);
+
+      result.push({
+        key: `vendor::${vg.vendorName}`,
+        rows: [],
+        renderHeader: (_rows, _expanded, _onToggle) => (
+          <CardVendorGroupHeader
+            vendorName={vg.vendorName}
+            rowCount={vgRowCount}
+            expanded={isExpanded}
+            onToggle={() => toggleCardVendor(vg.vendorName)}
+            triState={vgTriState}
+            onCheckChange={(checked) => handleGroupSelect(allVgRowIds, checked)}
+          />
+        ),
+      });
+
+      if (isExpanded) {
+        for (const mg of vg.subGroups) {
+          const sgRowIds = mg.rows.map((r) => r.rowId);
+          const sgSelCount = sgRowIds.filter((id) => selectedRowIds.has(id)).length;
+          const sgTriState: boolean | "indeterminate" =
+            sgSelCount === 0 ? false : sgSelCount === sgRowIds.length ? true : "indeterminate";
+
+          result.push({
+            key: `mat::${vg.vendorName}::${mg.materialSpecName}`,
+            rows: mg.rows,
+            expanded: true,
+            renderHeader: (_rows, _expanded, _onToggle) => (
+              <CardMaterialSubGroupHeader
+                materialSpecName={mg.materialSpecName}
+                rowCount={mg.rows.length}
+                triState={sgTriState}
+                onCheckChange={(checked) => handleGroupSelect(sgRowIds, checked)}
+              />
+            ),
+          });
+        }
+      }
+    }
+    return result;
+  }, [groupedView, collapsedCardVendors, selectedRowIds, handleGroupSelect, toggleCardVendor]);
+
   function renderPurchasingCell(row: PurchasingRowWire, col: string): React.ReactNode {
     switch (col as ColId | "select") {
       case "select":        return (
@@ -1364,16 +1343,21 @@ export default function PurchasingPage() {
               </p>
             </div>
           ) : viewMode === "Card" ? (
-            <CardView
-              groups={groupedView}
-              selectedRowIds={selectedRowIds}
-              openRowId={openRowId}
-              subStatuses={subStatuses}
-              onSelectToggle={handleSelectToggle}
-              onRowClick={handleRowClick}
-              onMarkOnHand={handleMarkOnHand}
-              onSubStatusChange={handleSubStatusChange}
-              onGroupSelect={handleGroupSelect}
+            <LensCardView
+              groups={cardLensGroups}
+              getRowKey={(row) => row.rowId}
+              renderCard={(row) => (
+                <PurchasingCard
+                  row={row}
+                  selected={selectedRowIds.has(row.rowId)}
+                  isOpen={openRowId === row.rowId}
+                  subStatuses={subStatuses}
+                  onSelectToggle={handleSelectToggle}
+                  onRowClick={handleRowClick}
+                  onMarkOnHand={handleMarkOnHand}
+                  onSubStatusChange={handleSubStatusChange}
+                />
+              )}
             />
           ) : (
             <LensGrid
