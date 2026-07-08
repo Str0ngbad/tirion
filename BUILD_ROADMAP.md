@@ -539,6 +539,9 @@ which is why they are co-located here after Phase 8.
 - Blocker lifecycle works end-to-end
 - Batching Open Row chip acceptance correctly enforces headroom rules
 
+Before closing Phase 9: review OPEN_DECISIONS.md entries anchored to Phase 9 close
+(currently OD-1, Supply Order Exception visibility) and decide each.
+
 ---
 
 ## Phase 10 — Deferred Active Project Features + Polish
@@ -650,7 +653,7 @@ Update this section as phases complete.
 | Phase 6 | 🔄 Next | Purchasing Lens — mockup in progress |
 | Phase 7 | Not started | Receiving Lens |
 | Phase 8 | Not started | Machining Lens and remaining execution lenses (Assembly, Distribution, Operations) |
-| Phase 9 | Not started | Project View / WIP details + Batching Open Row validation (both require live WIP) |
+| Phase 9 | Not started | Project View / WIP details + Batching Open Row validation (both require live WIP). Phase-9-close review gate: see OPEN_DECISIONS.md (OD-1). |
 | Phase 10 | Not started | Deferred active project features (Add Top-Level Item, Due Date cascade) + Polish and Acceptance |
 
 ---
