@@ -2157,3 +2157,73 @@ Four sections of `spec/state_model.md` updated across four commits
 - `spec/state_model.md` — Object 1, Object 5, Object 6, Hard Rules 22/28/29
 
 ---
+
+## 2026-07-08 — HR9 removed; CompletedQty required uniformly at all steps incl Purchase/Receive; short receipt uses standard HR7 blocker
+
+**Phase:** Phase 5 (Receiving Lens / Purchasing Lens)
+**Spec section:** spec/state_model.md (Object 1, Object 6, Hard Rule 9)
+**Discovered by:** Consultant session with the user, tracing HR9's original rationale
+**Status:** Resolved — state_model.md updated; build changes pending (see below)
+**Commit:** f277d7de302a0a7579fbf6b8051168c4736bab43
+
+### What the spec said
+
+- HR9: "CompletedQty is nullable at Purchase and Receive steps only." Object 1
+  Completion Rules distinguished: required at all steps except Purchase and Receive.
+- Object 6 (as of 6bcac56): "At completion, receiver may confirm qty, update qty, or
+  leave qty null. CompletedQty is nullable at Receive steps — no enforcement in Rev 1
+  (HR9)." Short receipts used a receiver-authored explicit blocker; Receive was called
+  HR7-exempt.
+
+### What was discovered
+
+**HR9 was scaffolding for an earlier raw-material-centric SO model.** In that model, a
+Purchase or Receive step might legitimately have no WO-quantity to record until
+manufacturing began — the SO represented a batch of raw material not yet allocated to
+specific WOs. The 1:1 SO-line-to-WO constraint (established in the prior session,
+Object 5 Rev 1 Constraints) dissolved this premise: the SO line now encodes what was
+ordered FOR a specific WO or Batch. The quantity exists at every step from Purchase
+forward.
+
+**Causal chain:** SO becomes WO-qty-centric (1:1) → Purchase and Receive steps always
+have a demand quantity → CompletedQty can be required uniformly → HR7 applies at Receive
+like any other step → short receipts (CompletedQty < Demand at completion) auto-block
+via HR7, not via a separately invented explicit-blocker mechanism.
+
+**Build gap discovered:** The current build does not write CompletedQty at Purchase or
+Receive step completion:
+- `markOnHand` (lib/purchasing/service.ts): calls `completeStepAndAdvance` without
+  `completedQty` for both Purchase and Receive steps.
+- `createSupplyOrder` purchase-step completion (lib/purchasing/service.ts): calls
+  `completeStepAndAdvance` without `completedQty`.
+- `markReceived` (lib/receiving/service.ts): calls `completeStepAndAdvance` without
+  `completedQty`.
+These are pending build changes to align the code with the uniform CompletedQty rule.
+
+**On Hand is not a skip:** `markOnHand` completes both steps (does not skip either).
+Under the uniform rule, On Hand completions must carry CompletedQty — Purchase records
+the WO demand quantity; Receive records the accepted arrived quantity.
+
+### Resolution
+
+Three commits across Object 1 Completion Rules, Object 6, and Hard Rules
+(750387d, e27090f, f277d7d):
+
+- **Object 1 Completion Rules** — Removed the Purchase/Receive nullable exemption.
+  CompletedQty required at every step on completion; null only on Skip. Added cross-step
+  semantics note and On Hand build-gap note.
+- **Object 6** — Removed "may leave null" and "HR9 exempt" language. Updated
+  received-to-date paragraph: receivedQty is a running accumulator (distinct from
+  CompletedQty which is final-at-completion). Revised four-scenario table: Short receipts
+  now complete with CompletedQty < Demand → HR7 fires automatically (replaces prior
+  explicit-blocker mechanism). Flagged markReceived build gap.
+- **Hard Rules** — HR9 tombstoned (slot preserved, rationale noted). HR29 revised to
+  remove HR7-exempt / explicit-blocker language; keeps receivedQty-is-distinct-from-
+  CompletedQty truth.
+
+### Files affected
+
+- `spec/state_model.md` — Object 1 Completion Rules, Object 6 Receiving-Specific Rules,
+  Hard Rule 9 (tombstoned), Hard Rule 29 (revised)
+
+---
