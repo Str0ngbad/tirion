@@ -459,16 +459,22 @@ Workspace via the Blocker workflow.
 
 ### Skipped
 A WO Step state indicating the step was bypassed without being executed.
-Used in the Stock Fulfillment workflow:
-- When a WO is Fulfilled from Stock, all its routing steps transition to
-  Skipped in the same atomic transaction
-- When an Assembly is Fulfilled from Stock, the cascade-skip behavior applies
-  Skipped state to all descendant WO routing steps as well
+Used in two circumstances:
+
+- **Stock Fulfillment:** When a WO is Fulfilled from Stock, all its routing
+  steps transition to Skipped in the same atomic transaction. When an Assembly
+  is Fulfilled from Stock, the cascade-skip behavior applies Skipped state to
+  all descendant WO routing steps as well. The WO transitions to Complete.
+- **On Hand:** When On Hand is marked in Purchasing, the Purchase step and its
+  adjacent Receive step are Skipped — procurement never ran (no SO) and receipt
+  never ran (no shipment). Only those two steps skip; the WO remains Open and
+  the next step derives Ready, allowing the WO to proceed through production.
+  See the On Hand entry.
 
 Skipped is functionally equivalent to Complete for downstream calculations
 (an upstream Skipped step satisfies the Ready prerequisite for downstream
-steps), but distinguishes the audit trail — a Skipped step did not produce
-parts via the standard process; the parts came from existing stock.
+steps), but distinguishes the audit trail — a Skipped step was bypassed, not
+executed. CompletedQty is null on Skipped steps in all cases.
 
 **Hard rule:** WO Step Ready derivation includes Skipped as a satisfying
 upstream state (alongside Complete).
