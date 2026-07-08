@@ -124,6 +124,45 @@ Sub-status values are stored in `ProcessTypeSubStatus` and admin-configurable
 without code changes (admins can add, edit, deactivate, reorder per
 `configuration_management_spec.md`).
 
+### Staging (Post-Completion Handoff)
+
+Staged is an orthogonal, nullable completion flag on a `WorkOrderStep` —
+stored as a timestamp (`stagedAt`). It is **not** a seventh StepState.
+The six states (Waiting, Ready, Started, Complete, Skipped, Blocked) and
+all transition rows above are unchanged.
+
+**When it applies.** Staged applies only to steps that (a) take physical
+custody of material and (b) have a downstream routing step. Distribution is
+excluded — it is the terminal physical step with no handoff to a next process.
+Purchase is excluded — it carries no physical custody. Receiving is the first
+process to carry this flag; Machining, Welding, and Assembly will inherit the
+same pattern when their lens specs are updated in later passes (not in scope
+here).
+
+**Complete-at-process-done is unchanged.** A step transitions to Complete
+when the operator marks it done. `stagedAt` is stamped separately when the
+receiver (or operator) acknowledges the physical handoff to the next process.
+Staged does **not** gate Ready-derivation: the next step derives Ready when
+the prior step is Complete (or Skipped), regardless of whether `stagedAt` is
+set. A downstream step may be Ready even while the prior step's physical
+material has not yet been handed off.
+
+**Worklist exit.** A completed step whose `stagedAt IS NULL` remains visible
+on its process worklist (for example, the Receiving Lens surfaces Complete
+rows with no `stagedAt` as "received, awaiting distribution"). Once `stagedAt`
+is stamped, the row exits the worklist. This provides management and downstream
+processes with visibility into handoff lag between process steps.
+
+**Field note.** The target field name is `stagedAt`. The current build names
+this field `distributedAt` on `WorkOrderStep` (see schema.prisma); a rename
+to `stagedAt` is tracked in the build track. This document uses `stagedAt` as
+the target name throughout.
+
+**Rev 2 forward note.** The downstream staging-lag indicator — where a next-
+process lens shows a row as Ready but flagged "material still in the prior
+process's hands" — is a Rev 2 consideration, bundled with the indicator
+subsystem.
+
 ---
 
 ## Object 2 — Work Order
