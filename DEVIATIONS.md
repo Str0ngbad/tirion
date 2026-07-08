@@ -2279,3 +2279,78 @@ proceed through production steps as the next Waiting step derives Ready.
 - `spec/state_model.md` — Object 1 Completion Rules On Hand paragraph
 
 ---
+
+## 2026-07-08 — terminology_lock.md not reconciled to state-model changes from this session
+
+**Phase:** Phase 2 (Purchasing / Receiving)
+**Spec section:** spec/terminology_lock.md (Cluster 2, 3, 4, 6; Hard Rules Summary)
+**Discovered by:** Consultant session reconciling terminology to state-model fold
+**Status:** Resolved — three additions and two reconciliations committed
+**Commits:** 2bf8320, 5f091aa, 3e03b5a, bd0db4d, 374602b, 038744795446d1c5f51c755db5f7d35285f1f8ff
+
+### What was discovered
+
+After the state-model changes landed this session (partial receipt, Staged flag,
+uniform CompletedQty, HR9 removal, On Hand skip fix), `terminology_lock.md` was
+not yet reconciled. Specifically:
+
+1. **Staged** had no term entry. The state_model.md Object 1 Staging subsection
+   documented `stagedAt` as an orthogonal nullable completion flag (not a 7th
+   state), but the terminology doc had no corresponding locked definition.
+
+2. **Received-to-Date (`receivedQty`)** had no term entry. Object 6 introduced
+   `receivedQty` as a running accumulator on `SupplyOrderLine` distinct from
+   `CompletedQty`, but no terminology definition existed.
+
+3. **On Hand** had no term entry. The state_model.md On Hand paragraph (corrected
+   via commit 3ad9eb9) defined Skip semantics, but the term had no locked
+   definition in Cluster 4.
+
+4. **Completed Quantity entry** (Cluster 3) still carried the retired HR9
+   nullable-exemption paragraph: "CompletedQty is nullable at Purchase and Receive
+   steps in Rev 1… available but not required." This directly contradicted the
+   uniform CompletedQty rule landed in the state-model fold.
+
+5. **Skipped entry** (Cluster 4) described only the Stock Fulfillment case. The
+   On Hand case (skip Purchase+Receive only, WO stays Open) was absent.
+
+6. **Receiving entry** (Cluster 6) contained: "CompletedQty is never required at
+   the Receive step in Rev 1." Directly contradicted HR42/uniform rule.
+
+7. **Hard Rules Summary** had no rule capturing `stagedAt`-orthogonal or uniform
+   CompletedQty. No summary row stated the nullable exemption (so none needed
+   deletion), but two new rows were absent.
+
+### Resolution
+
+**Additions (three new term entries):**
+- Cluster 2 (after Distribution): `### Staged` — orthogonal nullable `stagedAt`
+  timestamp, not a 7th state, does not gate Ready-derivation. Build note: field
+  currently named `distributedAt`; `stagedAt` locked as term of record.
+- Cluster 3 (after Completed Quantity): `### Received-to-Date (receivedQty)` —
+  running accumulator on `SupplyOrderLine`; distinct from CompletedQty; Rev 1
+  1:1 SO-line-to-WO constraint noted.
+- Cluster 4 (after Skipped): `### On Hand` — skips Purchase+Receive, WO stays
+  Open; contrasted with Stock Fulfillment (skip-all + WO Complete).
+
+**Reconciliations (two existing entries revised):**
+- Completed Quantity (Cluster 3): deleted retired HR9 nullable-exemption paragraph;
+  replaced with uniform framing (required at all steps; null only on Skip) plus
+  cross-step semantics note.
+- Skipped (Cluster 4): added On Hand as the second skip case (Purchase+Receive
+  only, WO proceeds). Added null-CompletedQty-on-Skip note covering both cases.
+- Receiving (Cluster 6): replaced "CompletedQty is never required at the Receive
+  step in Rev 1" with correct framing (required; null only when Skipped via On Hand).
+
+**Hard Rules Summary (two new rows appended):**
+- HR41: `stagedAt` orthogonal — Ready-derivation fires at Complete regardless of
+  `stagedAt`.
+- HR42: CompletedQty required on completion at every step; null only on Skipped.
+
+### Files affected
+
+- `spec/terminology_lock.md` — Cluster 2 (Staged added), Cluster 3 (Received-to-
+  Date added, Completed Quantity revised), Cluster 4 (On Hand added, Skipped
+  revised), Cluster 6 (Receiving revised), Hard Rules Summary (HR41-42 appended)
+
+---
