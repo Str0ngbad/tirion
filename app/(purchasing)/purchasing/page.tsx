@@ -861,7 +861,7 @@ export default function PurchasingPage() {
           markOnHandMutation.mutateAsync({ workOrderId: woId, batchId: row.batchId })
         )
       );
-      toast.success("Material marked On Hand — Purchasing and Receiving complete.");
+      toast.success("Material marked On Hand — Purchasing and Receiving skipped (material already in hand).");
       // Row leaves the lens after refetch (visibility rules); close panel if it was open
       if (openRowId === row.rowId) setOpenRowId(null);
     } catch {

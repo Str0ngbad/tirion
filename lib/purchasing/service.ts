@@ -8,7 +8,7 @@ import {
   SupplyOrderCreationError,
   VendorNotFoundError,
 } from "@/lib/errors/purchasing-errors";
-import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
+import { completeStepAndAdvance, deriveReadyAfterCompletion, type StepSnapshot } from "@/lib/work-orders/step-completion";
 import type { PurchasingRow } from "./types";
 
 const PURCHASE_CODE = "PURCHASE";
@@ -24,12 +24,14 @@ export type MarkOnHandResult = {
   woCompleted: boolean;
 };
 
-// markOnHand marks the Purchase step (and its adjacent Receive step) as
-// Complete without creating a Supply Order. Used when material is already
-// physically on hand.
+// markOnHand skips the Purchase step (and its adjacent Receive step) without
+// creating a Supply Order. Material is already physically on hand — the
+// procurement and receipt processes were bypassed, not performed. Skip is
+// the correct state for "bypassed without execution" (same precedent as
+// Fulfill-from-Stock). The step after Receive derives Ready automatically
+// because Skipped is equivalent to Complete for downstream Ready derivation.
 //
-// Both step completions are atomic — they happen in one transaction or
-// neither does.
+// Both step skips are atomic — they happen in one transaction or neither does.
 export async function markOnHand(
   workOrderId: number,
   actingUserId: number
@@ -64,6 +66,7 @@ export async function markOnHand(
     throw new PurchaseStepNotActiveError(workOrderId, purchaseStep.state);
   }
 
+  // Receive step must be immediately adjacent (stepIndex + 1) to be included.
   const receiveStep =
     wo.steps.find(
       (s) =>
@@ -71,37 +74,90 @@ export async function markOnHand(
         s.stepIndex === purchaseStep.stepIndex + 1
     ) ?? null;
 
-  const onHandAction = await prisma.auditAction.findUniqueOrThrow({
-    where: { actionName: "PurchaseOnHand" },
-  });
-
   const result = await prisma.$transaction(
     async (tx) => {
-      // Complete Purchase step via the shared helper (also derives Receive→Ready).
-      const purchaseResult = await completeStepAndAdvance(tx, {
-        workOrderStepId: purchaseStep.workOrderStepId,
-        clearSubStatus: true,
-        actingUserId,
+      const [stepChangedAction, onHandAction] = await Promise.all([
+        tx.auditAction.findUniqueOrThrow({ where: { actionName: "StepStateChanged" } }),
+        tx.auditAction.findUniqueOrThrow({ where: { actionName: "PurchaseOnHand" } }),
+      ]);
+
+      // 1. Skip Purchase step. Clear sub-status — procurement was bypassed.
+      await tx.workOrderStep.update({
+        where: { workOrderStepId: purchaseStep.workOrderStepId },
+        data: { state: "Skipped", subStatusId: null },
+      });
+      await tx.auditLog.create({
+        data: {
+          entityType: "WorkOrderStep",
+          entityId: purchaseStep.workOrderStepId,
+          auditActionId: stepChangedAction.auditActionId,
+          changedByUserId: actingUserId,
+          previousValue: { state: purchaseStep.state },
+          newValue: { state: "Skipped" },
+        },
       });
 
       let receiveStepId: number | null = null;
-      let woCompleted = purchaseResult.woCompleted;
 
-      // Complete adjacent Receive step if it exists and is not already terminal.
+      // 2. Skip adjacent Receive step if it exists and is not already terminal.
       if (receiveStep !== null && !TERMINAL_STEP_STATES.has(receiveStep.state)) {
-        const receiveResult = await completeStepAndAdvance(tx, {
-          workOrderStepId: receiveStep.workOrderStepId,
-          actingUserId,
+        await tx.workOrderStep.update({
+          where: { workOrderStepId: receiveStep.workOrderStepId },
+          data: { state: "Skipped" },
+        });
+        await tx.auditLog.create({
+          data: {
+            entityType: "WorkOrderStep",
+            entityId: receiveStep.workOrderStepId,
+            auditActionId: stepChangedAction.auditActionId,
+            changedByUserId: actingUserId,
+            previousValue: { state: receiveStep.state },
+            newValue: { state: "Skipped" },
+          },
         });
         receiveStepId = receiveStep.workOrderStepId;
-        woCompleted = woCompleted || receiveResult.woCompleted;
-      } else if (receiveStep !== null && TERMINAL_STEP_STATES.has(receiveStep.state)) {
-        // Receive was already terminal — check if WO is now complete after Purchase completion.
-        // completeStepAndAdvance already handled this; receiveStepId stays null (no new completion).
-        woCompleted = purchaseResult.woCompleted;
       }
 
-      // Write the On Hand specific audit entry (distinct from the per-step StepStateChanged).
+      // 3. Build post-skip snapshot and derive Ready on newly eligible Waiting steps.
+      //    Skipped is terminal per deriveReadyAfterCompletion — the next step derives
+      //    Ready automatically without any special-casing.
+      const snapshot: StepSnapshot[] = wo.steps.map((s) => ({
+        workOrderStepId: s.workOrderStepId,
+        stepIndex: s.stepIndex,
+        state:
+          s.workOrderStepId === purchaseStep.workOrderStepId
+            ? "Skipped"
+            : receiveStepId !== null && s.workOrderStepId === receiveStep!.workOrderStepId
+              ? "Skipped"
+              : s.state,
+      }));
+
+      const toReady = deriveReadyAfterCompletion(snapshot);
+      if (toReady.length > 0) {
+        await tx.workOrderStep.updateMany({
+          where: { workOrderStepId: { in: toReady.map((r) => r.stepId) } },
+          data: { state: "Ready" },
+        });
+      }
+
+      // 4. Check WO completion: if all steps are now terminal, complete the WO.
+      //    Edge case: a WO with only Purchase+Receive steps completes on On Hand.
+      const readyIds = new Set(toReady.map((r) => r.stepId));
+      const finalSnapshot: StepSnapshot[] = snapshot.map((s) =>
+        readyIds.has(s.workOrderStepId) ? { ...s, state: "Ready" } : s
+      );
+      const allTerminal = finalSnapshot.every((s) => TERMINAL_STEP_STATES.has(s.state));
+
+      let woCompleted = false;
+      if (allTerminal) {
+        await tx.workOrder.update({
+          where: { workOrderId },
+          data: { status: "Complete" },
+        });
+        woCompleted = true;
+      }
+
+      // 5. WO-level PurchaseOnHand audit entry — distinct from the per-step entries.
       await tx.auditLog.create({
         data: {
           entityType: "WorkOrder",
@@ -113,8 +169,8 @@ export async function markOnHand(
             receiveStepState: receiveStep?.state ?? null,
           },
           newValue: {
-            purchaseStepState: "Complete",
-            receiveStepState: receiveStepId !== null ? "Complete" : null,
+            purchaseStepState: "Skipped",
+            receiveStepState: receiveStepId !== null ? "Skipped" : null,
             purchaseStepId: purchaseStep.workOrderStepId,
             ...(receiveStepId !== null ? { receiveStepId } : {}),
             ...(woCompleted ? { woStatus: "Complete" } : {}),
