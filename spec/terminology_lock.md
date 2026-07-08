@@ -228,6 +228,43 @@ No steps may follow it.
 
 ---
 
+### Staged
+The post-completion custody handoff: material for a Complete step physically
+moved to the next process's staging area. Recorded as an orthogonal nullable
+timestamp (`WorkOrderStep.stagedAt`) — **not** a routing state and not a
+seventh StepState. Staged does not gate Ready-derivation: the next step
+derives Ready when the prior step is Complete (or Skipped), regardless of
+whether `stagedAt` is set.
+
+Applies only to steps that take physical custody of material AND have a
+downstream routing step. Receiving is the first step to carry this flag;
+Machining, Welding, and Assembly inherit the same pattern when their lens
+specs are updated. Governs the row's exit from the process's own worklist
+(a Complete step with no `stagedAt` remains on the worklist; stamping
+`stagedAt` removes it) and gives management and downstream processes
+visibility into handoff lag between steps.
+
+**What it is NOT:** Staged is not the Distribution process — Distribution is
+the terminal step that resolves finished parts to project bays and stock; it
+has no handoff to a next process and carries no `stagedAt` flag. Staged does
+not apply to the Purchase step (no physical custody). Staged is not a
+StepState — the six states (Waiting, Ready, Started, Complete, Skipped,
+Blocked) are unchanged.
+
+**Hard rule:** `stagedAt` is orthogonal to step state. A step may be Complete
+with `stagedAt IS NULL` (handoff not yet acknowledged). Ready-derivation fires
+at Complete regardless of `stagedAt`.
+
+**Build note:** The canonical field name is `stagedAt`. The current build names
+this field `distributedAt` on `WorkOrderStep` (see `prisma/schema.prisma`);
+a rename to `stagedAt` is pending in the build track. `stagedAt` is the term
+of record here.
+
+**Cross-ref:** `spec/state_model.md` — Object 1 Staging (Post-Completion
+Handoff) subsection.
+
+---
+
 ## Cluster 3 — Demand and Quantity Concepts
 
 ### Demand Quantity
