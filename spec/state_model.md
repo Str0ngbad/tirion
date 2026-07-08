@@ -372,11 +372,30 @@ No state model required in Rev 1.
 - Production Row is the primary object in both Purchasing and Receiving lenses
 - Supply Order association on a Production Row is reference only
 
+### Rev 1 Constraints
+
+**Line-to-WO mapping is 1:1 in Rev 1.** Each Supply Order line maps to exactly
+one WorkOrder or Production Batch. Identical parts across many WOs are absorbed
+by batching — the batch is the singular ordered unit. Raw material feeding many
+different part numbers requires raw-material handling workflows that are absent
+in Rev 1. The Supply Order line encodes what was ordered FOR a specific WO or
+Batch; it is not an allocation pool to be divided at receiving.
+
+**No allocation logic in Rev 1.** The Supply Order carries no receiving
+allocation logic. `receivedQty` (received-to-date) is tracked at the
+`SupplyOrderLine` level and surfaces in the Receiving Lens for receiver
+context; it does not drive any automatic WO state transitions. The Receive
+step on each WO is the unit of operational action — not the Supply Order.
+See Object 6 for received-to-date storage details.
+
 ### Rev 2 Foundation
 
-Supply Order table and SupplyOrderLineAllocation junction table exist in Rev 1
-schema. Full Supply Order workflow, partial receipt management, and vendor
-performance tracking activate in Rev 2 without structural rework.
+Supply Order table and `SupplyOrderLineAllocation` junction table exist in Rev
+1 schema. What activates in Rev 2 is **multi-allocation partial receipt** — one
+Supply Order line satisfying many WOs without batching — plus vendor performance
+tracking. One-state partial receipt (accruing `receivedQty` while the Receive
+step stays incomplete) is Rev 1 behavior; the multi-WO allocation split and
+Supply Order Exception overlay are Rev 2.
 
 ---
 
