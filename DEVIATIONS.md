@@ -2089,3 +2089,71 @@ The AuditAction category is **Step** (step-scoped audit, consistent with
 
 ---
 
+
+## 2026-07-08 — Rev 1 gains one-state partial receipt and an orthogonal staging flag; SO exception overlay stays Rev 2
+
+**Phase:** Phase 5 (Receiving Lens)
+**Spec section:** spec/state_model.md (Object 1, Object 5, Object 6, Hard Rules 7/22)
+**Discovered by:** Consultant session with the user refining the Receiving surface
+**Status:** Resolved — state_model.md updated to match build
+**Commit:** 51c5f344a78c903e9f01ce09ebe614d243d1b78c
+
+### What the spec said
+
+- Object 1 carried no staging concept; the six WorkOrderStep states were
+  presented as complete and exhaustive.
+- Object 5 described Supply Orders as pure reference records with no Rev 1
+  qualification on line-to-WO mapping or allocation logic.
+- Object 6 deferred all partial receipt and staging to Rev 2. The Receive step
+  was modeled only as a completion event with no intermediate states. Rev 2
+  Foundation text implied partial receipts and the Receipt entity were both Rev 2.
+- Hard Rules 7 and 22 were silent on Receive step HR7-exemption and on
+  received-to-date being distinct from CompletedQty.
+
+### What was discovered
+
+The build and the refined receiving design already support two capabilities
+the original state model assigned to Rev 2:
+
+1. **One-state partial receipt.** The Receive step stays Ready/incomplete
+   (Awaiting) while `SupplyOrderLine.receivedQty` accrues across partial
+   shipments. The WO holds one state throughout — no split between received
+   and unreceived portions. `recordPartialReceipt` in `lib/receiving/service.ts`
+   implements this today. Only the Supply Order Exception / white-flag /
+   Purchasing resurfacing overlay remains Rev 2.
+
+2. **Orthogonal staging flag.** `WorkOrderStep.distributedAt` (target rename:
+   `stagedAt`) governs worklist exit after Receive step completion without
+   creating a seventh routing state. The field exists in `schema.prisma` and
+   is used by the Receiving Lens to distinguish "Complete, awaiting distribution"
+   from "Satisfied." This pattern (orthogonal handoff flag, not a state) was
+   not anticipated in the original state model.
+
+### Resolution
+
+Four sections of `spec/state_model.md` updated across four commits
+(9d2a6da, fbdf87f, 6bcac56, 51c5f34):
+
+- **Object 1** — Added "Staging (Post-Completion Handoff)" subsection.
+  Defines `stagedAt` as orthogonal nullable timestamp, not a seventh state.
+  Six states and all transition rows unchanged. Notes build's current
+  `distributedAt` naming and pending rename.
+- **Object 5** — Added "Rev 1 Constraints" subsection: SO line is 1:1 with
+  WO/Batch (business rule); SO carries no allocation logic; received-to-date
+  is at `SupplyOrderLine`, not SO workflow. Rev 2 Foundation qualified to
+  distinguish one-state partial receipt (Rev 1) from multi-WO allocation
+  split and Exception overlay (Rev 2).
+- **Object 6** — Expanded with received-to-date definition grounded in
+  `SupplyOrderLine.receivedQty`, four-scenario state machine (Full/Partial/
+  Short/Overage), HR7-exemption statement, Staged cross-reference, and
+  Exception-is-Rev2 note.
+- **Hard Rules** — HR22 qualified with 1:1 constraint and received-to-date
+  location. HR28 added (stagedAt orthogonal, no Ready gate). HR29 added
+  (received-to-date distinct from CompletedQty; Receive HR7-exempt; short
+  receipts use explicit blocker).
+
+### Files affected
+
+- `spec/state_model.md` — Object 1, Object 5, Object 6, Hard Rules 22/28/29
+
+---
