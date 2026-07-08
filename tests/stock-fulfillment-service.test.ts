@@ -563,44 +563,31 @@ describe("passThrough", () => {
 // ─── releaseProject ───────────────────────────────────────────────────────────
 
 describe("releaseProject", () => {
-  it("releases non-candidate WOs (reviewed and non-reviewed non-candidates) to Open", async () => {
+  it("stamps reviewedAt on Unreleased WOs without a review stamp; does not transition to Open", async () => {
+    // Phase 4 SF-Release correction: Release stamps stockFulfillmentReviewedAt only.
+    // Batching Confirm owns the Unreleased→Open transition exclusively.
     mockPrisma.auditAction.findUniqueOrThrow.mockResolvedValue({ auditActionId: 7 });
 
-    let releasedWoIds: number[] = [];
+    let stampedWoIds: number[] = [];
+    let openTransitionFired = false;
+
     mockPrisma.$transaction.mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => {
       const tx = {
         workOrder: {
-          findMany: vi.fn()
-            .mockResolvedValueOnce([
-              // Unreleased WOs: 1 candidate, 2 non-candidates
-              {
-                workOrderId: 10,
-                stockFulfillmentReviewedAt: null,
-                quantity: new Decimal(1),
-                part: { stockCount: new Decimal(5), partType: PartType.Part },
-              },
-              {
-                workOrderId: 20,
-                stockFulfillmentReviewedAt: new Date(), // already reviewed pass-through
-                quantity: new Decimal(10),
-                part: { stockCount: new Decimal(0), partType: PartType.Part },
-              },
-              {
-                workOrderId: 30,
-                stockFulfillmentReviewedAt: null,
-                quantity: new Decimal(10),
-                part: { stockCount: new Decimal(0), partType: PartType.Part }, // stock < demand → non-candidate
-              },
-            ])
-            .mockResolvedValueOnce([
-              // all project WOs for descendant check
-              { workOrderId: 10, projectId: 1, parentWoId: null, status: "Unreleased" },
-              { workOrderId: 20, projectId: 1, parentWoId: null, status: "Unreleased" },
-              { workOrderId: 30, projectId: 1, parentWoId: null, status: "Unreleased" },
-            ]),
+          findMany: vi.fn().mockResolvedValueOnce([
+            // WO 10: no reviewedAt yet → gets stamped
+            { workOrderId: 10, stockFulfillmentReviewedAt: null },
+            // WO 20: already reviewed (pass-through) → NOT re-stamped
+            { workOrderId: 20, stockFulfillmentReviewedAt: new Date() },
+            // WO 30: no reviewedAt yet → gets stamped
+            { workOrderId: 30, stockFulfillmentReviewedAt: null },
+          ]),
           updateMany: vi.fn().mockImplementation(({ where, data }: { where: { workOrderId?: { in?: number[] } }; data: Record<string, unknown> }) => {
-            if (data.status === "Open" && where?.workOrderId?.in) {
-              releasedWoIds = where.workOrderId.in;
+            if ("stockFulfillmentReviewedAt" in data && where?.workOrderId?.in) {
+              stampedWoIds = where.workOrderId.in;
+            }
+            if (data.status === "Open") {
+              openTransitionFired = true;
             }
             return Promise.resolve({});
           }),
@@ -611,33 +598,28 @@ describe("releaseProject", () => {
     });
 
     await releaseProject(1, 99);
-    expect(releasedWoIds.sort()).toEqual([20, 30]);
-    expect(releasedWoIds).not.toContain(10); // candidate stays in SF
+
+    expect(stampedWoIds.sort()).toEqual([10, 30]);       // unstamped WOs receive the stamp
+    expect(stampedWoIds).not.toContain(20);              // already-stamped WO is not re-stamped
+    expect(openTransitionFired).toBe(false);             // WOStatus never set to Open — Batching Confirm owns that transition
   });
 
   it("does not release WOs that are still candidates (SF-17)", async () => {
+    // Even when the only Unreleased WO is a stock-fulfillment candidate, Release
+    // must not transition it to Open. Batching Confirm owns Unreleased→Open.
     mockPrisma.auditAction.findUniqueOrThrow.mockResolvedValue({ auditActionId: 7 });
 
-    let releasedWoIds: number[] = [];
+    let openTransitionFired = false;
+
     mockPrisma.$transaction.mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => {
       const tx = {
         workOrder: {
-          findMany: vi.fn()
-            .mockResolvedValueOnce([
-              // Only one WO, and it is a candidate
-              {
-                workOrderId: 10,
-                stockFulfillmentReviewedAt: null,
-                quantity: new Decimal(1),
-                part: { stockCount: new Decimal(5), partType: PartType.Part },
-              },
-            ])
-            .mockResolvedValueOnce([
-              { workOrderId: 10, projectId: 1, parentWoId: null, status: "Unreleased" },
-            ]),
-          updateMany: vi.fn().mockImplementation(({ where, data }: { where: { workOrderId?: { in?: number[] } }; data: Record<string, unknown> }) => {
-            if (data.status === "Open" && where?.workOrderId?.in) {
-              releasedWoIds = where.workOrderId.in;
+          findMany: vi.fn().mockResolvedValueOnce([
+            { workOrderId: 10, stockFulfillmentReviewedAt: null },
+          ]),
+          updateMany: vi.fn().mockImplementation(({ data }: { data: Record<string, unknown> }) => {
+            if (data.status === "Open") {
+              openTransitionFired = true;
             }
             return Promise.resolve({});
           }),
@@ -648,6 +630,7 @@ describe("releaseProject", () => {
     });
 
     await releaseProject(1, 99);
-    expect(releasedWoIds).toHaveLength(0);
+
+    expect(openTransitionFired).toBe(false); // Release never opens WOs regardless of candidacy
   });
 });
