@@ -295,17 +295,19 @@ revision.
 ---
 
 ### Completed Quantity
-Good parts produced, recorded at each relevant step completion. Must meet or
-exceed Demand Quantity to proceed without intervention. No upper bound —
-CompletedQty may exceed Planned Quantity at operator discretion. Applies at
-any step where physical output is produced — not restricted to a specific
-Process Type.
+The quantity a step passes forward, recorded on completion at every routing
+step. Must meet or exceed Demand Quantity to proceed without intervention. No
+upper bound — CompletedQty may exceed Planned Quantity at operator discretion.
 
-**Purchase and Receive steps:** CompletedQty is nullable at Purchase and Receive
-steps in Rev 1. These steps often involve raw material received as continuous
-stock (bar, sheet, tube) that is cut into discrete units later. Recording
-CompletedQty is available but not required at these steps. Required at all
-downstream process steps.
+CompletedQty is required on completion at all steps including Purchase and
+Receive; null persists only on Skip (e.g., On Hand, Fulfill-from-Stock). At
+Purchase, CompletedQty records procurement coverage (the WO quantity ordered
+for, sourced from the SO line). At Receive, it records accepted arrived
+quantity. At production steps (Machining, Welding, Assembly, etc.) it records
+good units made.
+
+**Cross-ref:** `spec/state_model.md` — Object 1 Completion Rules (uniform
+CompletedQty rule and HR9 removal).
 
 ---
 
