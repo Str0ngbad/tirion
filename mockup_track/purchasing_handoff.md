@@ -95,29 +95,35 @@ Creation section to describe the right-pane panel model rather than a modal.
 Document the priority rule: SO panel takes precedence over the detail panel
 when both would render simultaneously.
 
-### 2.3 On Hand state — not in spec
+### 2.3 On Hand state — implemented (corrected from mockup)
 
-**What the spec says:** the Purchase State model has three states: Incomplete,
-Blocked, Complete. Complete means "Supply Order submitted." The spec describes
-no shortcut for material confirmed on-hand without a Supply Order.
+**What the mockup used:** "On Hand" set `purchaseState: "Complete"` and emitted
+"Material marked On Hand — Purchasing and Receiving complete." It also
+implicitly completed the Receiving step.
 
-**What the mockup uses:** a fourth purchase-state action called "On Hand,"
-available in the `InlineStatePopover` on card rows and in the State selector in
-the side panel. Selecting "On Hand" sets `purchaseState: "Complete"` and emits
-a toast: "Material marked On Hand — Purchasing and Receiving complete." It also
-implicitly completes the Receiving step.
+**What the implementation does (corrected):** On Hand **skips** — does not
+complete — both the Purchase and adjacent Receive steps. The correct state for
+a step "bypassed without execution" is Skipped, not Complete. Complete would
+falsely record that procurement and receipt were performed when they were
+bypassed because the material already existed. This follows the same precedent
+as Fulfill-from-Stock (which also skips steps for material already on hand).
 
-**Why:** a significant fraction of purchasing rows involve material that is
-physically available on the shop floor before the buyer reviews it. The buyer
-needs a one-step path to mark the row done without creating a Supply Order.
+**Behavior:**
+- Purchase step: current state → Skipped (subStatus cleared)
+- Adjacent Receive step: current state → Skipped
+- The step after Receive derives Ready automatically (Skipped is equivalent to
+  Complete for downstream Ready derivation per state_model.md)
+- WO stays Open and proceeds through its remaining production steps
+- No SupplyOrderLineAllocation created (no Supply Order)
+- Audit: StepStateChanged (Skipped) for each skipped step + WO-level
+  PurchaseOnHand entry
+- Toast: "Material marked On Hand — Purchasing and Receiving skipped
+  (material already in hand)."
 
-**What the implementation track must do:** add "On Hand" as an explicit
-transition in the Purchase Step state model. Determine: (a) does On Hand set
-`SupplyOrderLineAllocation` records (probably not), (b) how does it interact
-with the Receiving step (the mockup implies Receiving is also completed
-atomically — confirm this is correct), (c) what audit log action type is used.
-This is a schema and business logic gap; do not implement until the spec is
-updated.
+**Key difference from Stock Fulfillment:** Stock Fulfillment skips ALL steps
+and terminates the WO. On Hand skips only Purchase+Receive — the WO remains
+active and the material proceeds through its remaining routing (machining,
+assembly, etc.).
 
 ### 2.4 Vendor Override in Vendor Details section, not Process-Specific Section
 

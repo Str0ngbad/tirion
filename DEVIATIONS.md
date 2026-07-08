@@ -2227,3 +2227,55 @@ Three commits across Object 1 Completion Rules, Object 6, and Hard Rules
   Hard Rule 9 (tombstoned), Hard Rule 29 (revised)
 
 ---
+
+## 2026-07-08 — On Hand skips Purchase+Receive; original spec said Complete-both
+
+**Phase:** Phase 2 (Purchasing / Receiving)
+**Spec section:** spec/state_model.md — Object 1 Completion Rules
+**Discovered by:** Implementation review of `markOnHand` against On Hand semantics
+**Status:** Resolved — spec and build corrected
+**Commits:** 3ad9eb9 (build fix), 86fd3a449a7e8db5412ccfa6c3373a224eea3b93 (spec fix)
+
+### What was discovered
+
+The original On Hand paragraph in Object 1 Completion Rules stated that On Hand
+"completes — does not skip — both the Purchase and the adjacent Receive step" and
+required CompletedQty at both completions. This was wrong.
+
+On Hand means material is already physically present — procurement was bypassed,
+no ordering occurred, no receiving occurred. Steps that were bypassed without
+execution are Skipped, not Completed. The prior spec text invented a semantic for
+On Hand completions (Purchase = "WO demand qty ordered for", Receive = "accepted
+arrived qty") that had no grounding in real procurement activity.
+
+The correct precedent is Fulfill-from-Stock, which also bypasses physical work and
+skips all routing steps. On Hand follows the same logic but scoped to
+Purchase+Receive only: both steps are Skipped, CompletedQty is null (correct per
+the uniform rule — null on Skipped is not a gap), and the WO remains Open to
+proceed through production steps as the next Waiting step derives Ready.
+
+### Resolution
+
+- `lib/purchasing/service.ts` `markOnHand`: rewrote to call `tx.workOrderStep.update({ state: "Skipped" })`
+  for Purchase and adjacent Receive (replacing `completeStepAndAdvance`). Builds
+  a post-skip snapshot, calls `deriveReadyAfterCompletion`, checks WO completion
+  if all steps terminal. Two audit actions: `StepStateChanged` per step,
+  `PurchaseOnHand` at WO scope.
+- `spec/state_model.md` Object 1 Completion Rules: replaced Complete-both paragraph
+  with correct Skip-both description. Skip cases list updated to include On Hand
+  alongside Fulfill-from-Stock.
+- Tests in `tests/purchasing-on-hand.test.ts`: fully rewritten (23 tests); confirm
+  no call to `completeStepAndAdvance`, verify Skipped states, Ready derivation,
+  and WO completion edge case.
+- Toast in `app/(purchasing)/purchasing/page.tsx` updated to "skipped (material already in hand)".
+- `mockup_track/purchasing_handoff.md` §2.3 updated to reflect Skip implementation.
+
+### Files affected
+
+- `lib/purchasing/service.ts` — `markOnHand` rewrite
+- `tests/purchasing-on-hand.test.ts` — full test rewrite
+- `app/(purchasing)/purchasing/page.tsx` — toast message
+- `mockup_track/purchasing_handoff.md` — §2.3 corrected
+- `spec/state_model.md` — Object 1 Completion Rules On Hand paragraph
+
+---
