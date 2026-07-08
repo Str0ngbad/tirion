@@ -580,7 +580,7 @@ All must be applied during Stage 6 Schema Validation.
 | 6 | If a child WO completion is reversed, dependent Assembly first steps revert to Waiting |
 | 7 | CompletedQty falling below Demand creates a blocker |
 | 8 | Scrap never satisfies demand |
-| 9 | CompletedQty is nullable at Purchase and Receive steps only |
+| 9 | *Removed.* CompletedQty nullable at Purchase/Receive was scaffolding for a raw-material SO model; dissolved when SO became WO-qty-centric (1:1, parts ordered FOR). CompletedQty is now required at every step on completion; null only on Skip. See Object 1 Completion Rules |
 | 10 | Work may go Ready → Complete without passing through Started |
 | 11 | Rollback sets first incomplete step to Ready, all downstream steps to Waiting |
 | 12 | All member WOs in a Batch share the same state at all times |
@@ -600,4 +600,4 @@ All must be applied during Stage 6 Schema Validation.
 | 26 | Operation scope follows the operated-on entity — audit, cascade, and permission are scoped to the entity acted on, not where effects are stored (Universal Rule 6) |
 | 27 | Batch removal / split must write a WO-scoped audit entry recording batchId and removal timestamp (breadcrumb for post-split history recovery) |
 | 28 | Staged (stagedAt) is an orthogonal completion flag on WorkOrderStep, not a routing state; it does not gate Ready-derivation — the next step derives Ready when the prior step is Complete or Skipped, regardless of stagedAt |
-| 29 | received-to-date (SupplyOrderLine.receivedQty) is distinct from CompletedQty and does not trip the under-demand blocker; the Receive step is HR7-exempt (CompletedQty nullable, no enforcement). Short receipts create an explicit blocker via standard Object 1 transitions — not the HR7 auto-blocker |
+| 29 | received-to-date (SupplyOrderLine.receivedQty) is a running accumulator distinct from CompletedQty; it does not itself drive state transitions. CompletedQty at the Receive step is written only at completion, keeping HR7 dormant during partial holds. Short receipts (CompletedQty < Demand at completion) trigger the standard HR7 under-demand blocker |
