@@ -587,9 +587,11 @@ All must be applied during Stage 6 Schema Validation.
 | 19 | Demand Adjustment is deferred to Rev 2 |
 | 20 | Project Archival requires explicit manager confirmation |
 | 21 | Project Archival does not attempt to resolve in-progress WIP |
-| 22 | Supply Orders are reference records in Rev 1 — no workflow logic depends on them |
+| 22 | Supply Orders are reference records in Rev 1 — no workflow logic depends on them. Each SO line maps 1:1 to a WO or Batch; received-to-date is tracked at the Receive step (SupplyOrderLine.receivedQty), not as SO workflow |
 | 23 | ETA on Supply Order is always editable — every change logged with user and timestamp |
 | 24 | Sub-status never drives state transitions |
 | 25 | Blank sub-status is always valid |
 | 26 | Operation scope follows the operated-on entity — audit, cascade, and permission are scoped to the entity acted on, not where effects are stored (Universal Rule 6) |
 | 27 | Batch removal / split must write a WO-scoped audit entry recording batchId and removal timestamp (breadcrumb for post-split history recovery) |
+| 28 | Staged (stagedAt) is an orthogonal completion flag on WorkOrderStep, not a routing state; it does not gate Ready-derivation — the next step derives Ready when the prior step is Complete or Skipped, regardless of stagedAt |
+| 29 | received-to-date (SupplyOrderLine.receivedQty) is distinct from CompletedQty and does not trip the under-demand blocker; the Receive step is HR7-exempt (CompletedQty nullable, no enforcement). Short receipts create an explicit blocker via standard Object 1 transitions — not the HR7 auto-blocker |
