@@ -309,6 +309,25 @@ downstream process steps.
 
 ---
 
+### Received-to-Date (receivedQty)
+A running total of physically-arrived quantity on a `SupplyOrderLine`, accrued
+across one or more partial receipts. Temporary in-progress arrival tracking —
+updated each time the receiver records an arrival event, and distinct from the
+final settled figure. Does not drive state transitions. Surfaces in the
+Receiving Lens to give the receiver running context during multi-arrival
+scenarios.
+
+**What it is NOT:** Received-to-Date is not CompletedQty. `receivedQty` is the
+running accumulator during (potentially partial) receipt; `CompletedQty` is the
+final quantity written once at Receive step completion. Under the Rev 1 1:1
+SO-line-to-WO/Batch constraint, a line's `receivedQty` corresponds to exactly
+this WO or Batch — no allocation logic is needed to apportion it.
+
+**Cross-ref:** `spec/state_model.md` — Object 6 Receiving-Specific Rules
+(received-to-date definition and partial-receipt state machine).
+
+---
+
 ### Scrap Quantity
 Defective or unusable parts produced during a step. Always recorded alongside
 CompletedQty at step completion. Never counts toward satisfying Demand. Logged
