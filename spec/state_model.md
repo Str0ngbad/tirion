@@ -407,18 +407,51 @@ state model with the following specific rules.
 
 ### Receiving-Specific Rules
 
-- Receiver marks the Receive step Complete
+- Receiver marks the Receive step Complete when the WO's material has fully
+  arrived and been allocated.
 - At completion, receiver may: confirm qty entered by purchasing, update qty,
-  or leave qty null
-- CompletedQty is nullable at Receive steps — no enforcement in Rev 1
-- Standard timestamp and acting user recorded on completion
-- Delayed or exception scenarios use standard blocker creation
+  or leave qty null.
+- CompletedQty is nullable at Receive steps — no enforcement in Rev 1 (HR9).
+- Standard timestamp and acting user recorded on completion.
+
+**received-to-date.** `SupplyOrderLine.receivedQty` is a running total of
+physically-arrived quantity, accrued as material is recorded across partial
+receipts on the Supply Order Line. It is DISTINCT from `CompletedQty`
+(the final figure recorded at Receive step completion, nullable). received-to-
+date surfaces in the Receiving Lens for receiver context and does not drive
+any automatic step-state transition. This field exists in the current schema
+(`SupplyOrderLine.receivedQty Decimal @default(0)`) and is updated by the
+`recordPartialReceipt` service function.
+
+**Receive step state machine** (state-model altitude — UX and threshold
+detail live in `receiving_lens_spec.md`):
+
+| Scenario | Received qty vs. order | Receive step outcome | Notes |
+|----------|----------------------|----------------------|-------|
+| Full | Received ≥ ordered | Step → Complete (Received) | Standard completion; CompletedQty recorded or left null |
+| Partial | Received < ordered; more expected | Step stays Ready/incomplete (Awaiting) | Sub-status: Partial. `SupplyOrderLine.receivedQty` accrues. No blocker created. The WO holds ONE state — never split across received/unreceived portions. CompletedQty stays null; HR7 is not implicated |
+| Short | Received < ordered; nothing further coming | Receiver creates explicit blocker at Receive step | Standard Ready→Blocked or Started→Blocked per Object 1 transition table. This is NOT the HR7 auto-blocker — Receive is HR7-exempt (CompletedQty nullable, no enforcement). Resolution follows standard Object 4 types: Cleared, WO Split, Routing Rollback. Demand Adjustment is Rev 2 |
+| Overage | Received > ordered | Step → Complete | `receivedQty` recorded; no blocker, no flag; excess routes to stock at Distribution per existing over-production handling (Object 4) |
+
+**Blocked without a receipt event.** Blocked is reachable at the Receive step
+without any receipt event — damage, excessive delay, or other unmodeled cases
+— via standard blocker creation from Ready or Started. No quantity required.
+
+**Staged.** Once the Receive step is Complete, `stagedAt` governs the row's
+exit from the Receiving worklist. See the Staging subsection under Object 1.
+
+**Exception is Rev 2.** Short and overage scenarios do NOT create Supply Order
+Exceptions in Rev 1. Blockers carry the operational stop for short receipts;
+overage routes silently to stock. The white-flag / Purchasing resurfacing
+overlay is deferred to Rev 2.
 
 ### Rev 2 Foundation
 
-Receipt table exists in Rev 1 schema as a reference record. Full Receipt
-workflow with partial receipts, refused quantity tracking, putaway confirmation,
-and vendor performance activates in Rev 2.
+Receipt table exists in Rev 1 schema as a reference record. What activates
+in Rev 2 is: full Receipt workflow with structured receipt events, refused
+quantity tracking, putaway confirmation, multi-WO allocation splits, and
+vendor performance tracking. The Supply Order Exception / white-flag /
+Purchasing resurfacing overlay also activates in Rev 2.
 
 ---
 
