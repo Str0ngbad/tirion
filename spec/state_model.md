@@ -91,9 +91,14 @@ without producing parts via the standard process.
 - CompletedQty must meet or exceed Demand Quantity to proceed without intervention
 - If CompletedQty falls below Demand, a blocker is created
 - Scrap never satisfies demand — only good CompletedQty counts
-- CompletedQty is nullable at Purchase and Receive steps
-- CompletedQty is required at all other process steps
+- CompletedQty is required on completion at every routing step. It is null only when a step is Skipped.
 - Work may transition directly from Ready to Complete without passing through Started
+
+**Cross-step semantics.** CompletedQty means "quantity this step passed forward" — not strictly "units physically produced at this step." At Purchase it is procurement coverage: the WO quantity ordered for, sourced from the SO line. At Receive it is accepted arrived quantity. At production steps (Machining, Welding, Assembly, etc.) it is good units made. This uniform measure is what allows HR7 to apply at every step in the routing.
+
+**Skip cases (CompletedQty stays null).** A step is Skipped — not Completed — only when Fulfill-from-Stock fires, which cascade-skips all routing steps on the WO atomically. Skipped steps carry no CompletedQty.
+
+**On Hand.** The On Hand path in Purchasing completes — does not skip — both the Purchase and the adjacent Receive step. Under the uniform CompletedQty rule both completions carry CompletedQty: Purchase records the WO demand quantity (procurement coverage; the quantity ordered for is already physically present); Receive records the accepted arrived quantity (same figure in this case). **Build note:** the current build (`markOnHand` in `lib/purchasing/service.ts`) calls `completeStepAndAdvance` without the `completedQty` argument for both steps, leaving both null. Passing CompletedQty at On Hand completions is a pending build change required to align with this rule.
 
 ### Rollback Rules
 
