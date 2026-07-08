@@ -671,9 +671,10 @@ material requirements in one place and support consolidated purchasing decisions
 ### Receiving
 The completion event for the Receive WorkOrderStep. Not a separate workflow
 object in Rev 1 — it follows the standard WorkOrderStep state model. When the
-receiver marks the Receive step Complete, they may confirm or update the
-CompletedQty entered by purchasing, enter it if left null, or leave it null.
-CompletedQty is never required at the Receive step in Rev 1.
+receiver marks the Receive step Complete, they record the accepted arrived
+quantity as CompletedQty. CompletedQty is required on Receive step completion
+(uniform rule — see Completed Quantity entry and HR42). Null persists only
+when the Receive step is Skipped (On Hand path).
 
 **Receiving Sub-Status:**
 | Sub-Status | Meaning |
@@ -1023,3 +1024,5 @@ during implementation and review.
 | 38 | Batching Confirm transitions WOStatus from Unreleased to Open — the second gate. |
 | 39 | Skipped step state satisfies Ready prerequisite for downstream steps (alongside Complete). |
 | 40 | Operations on a Production Batch are batch-scoped (state, audit, cascade, permission) per State Model Universal Rule 6. Canonical code/audit identifier is `ProductionBatch`, never `Batch`. |
+| 41 | `stagedAt` is orthogonal to step state. A step may be Complete with `stagedAt IS NULL`. Ready-derivation fires at Complete (or Skipped) regardless of `stagedAt`. |
+| 42 | CompletedQty is required on completion at every routing step, including Purchase and Receive. Null persists only on Skipped steps (On Hand, Fulfill-from-Stock). |
