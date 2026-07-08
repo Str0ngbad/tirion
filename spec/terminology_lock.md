@@ -473,6 +473,27 @@ upstream state (alongside Complete).
 
 ---
 
+### On Hand
+A Purchasing action marking that a WO's material is already physically present
+with no Supply Order. Skips — does not complete — both the Purchase step and
+the adjacent Receive step. Procurement never ran (no SO was created) and
+receipt never ran (no shipment arrived), so neither step is recorded as
+performed. The step after Receive derives Ready automatically (Skipped
+satisfies the downstream prerequisite in the same way Complete does); the WO
+remains Open and proceeds through its remaining production steps.
+
+**What it is NOT:** On Hand is not a step completion — Purchase and Receive are
+Skipped, not Completed, and carry no CompletedQty. On Hand is not a full Stock
+Fulfillment — Stock Fulfillment skips ALL routing steps and transitions the WO
+to Complete; On Hand skips only Purchase and Receive, and the WO continues
+through production (Machining, Assembly, etc.).
+
+**Cross-ref:** `spec/state_model.md` — Object 1 Completion Rules (On Hand
+paragraph) and On Hand behavior; `spec/stock_fulfillment_view_spec.md` (skip
+precedent via Fulfill-from-Stock).
+
+---
+
 ### Cancelled
 A Work Order state indicating the WO has been administratively retired.
 Cancelled is a top-level WOStatus value — it replaces the prior status, not
