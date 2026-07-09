@@ -25,3 +25,22 @@ marked resolved and removed.
   that can't be made well before the management surfaces exist. If the need forces itself
   earlier during the build, decide then.
 - **Roadmap anchor:** BUILD_ROADMAP.md Phase 9 (reciprocal note added there).
+
+---
+
+## OD-2 — Per-commit reviewer: paid API key vs. free terminal re-login
+
+- **Trigger:** Change in circumstances — user returning to active development after a gap,
+  OR API cost per commit-review characterized and deemed acceptable. Condition-triggered;
+  no phase anchor.
+- **What's being decided:** Whether to switch the per-commit self-reviewer from the free
+  OAuth path to a paid Anthropic API key (`ANTHROPIC_API_KEY` in `.claude/settings.local.json`
+  `env` block). The API key removes the ~30-day terminal re-login chore; it bills separately
+  from the Max subscription at an uncharacterized per-review cost.
+- **What's already true:** All hook plumbing is done (relay note, persistence-aware
+  reviewer-status.md, `.review-pending.md` sandbox workaround). The reviewer is functional.
+  The free terminal re-login is the current standing approach; reviewer-status.md signals FAIL
+  when re-login is needed, which is the prompt to run `claude auth login` in a terminal.
+- **Why deferred:** Per-review API cost is unknown; until the user is in an active commit
+  cadence and can judge whether the cost is acceptable, the free path is the correct default.
+  This is a deferred upgrade, not a blocker — the reviewer works now.
