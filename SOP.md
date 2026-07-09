@@ -127,18 +127,7 @@ standardized, not left to habit.
 - Anticipated edge cases the spec covers but the agent might miss.
 - Explicit STOP conditions (§7).
 
-**A coding-agent report contains:**
-- Commit hashes, in sequence.
-- **Files touched** — an explicit line listing every file edited, so the
-  consultant knows exactly which attached docs to re-request. Required, never
-  reconstructed from commit messages.
-- **Source material consulted** — what mockups / prior surfaces / WIP it
-  reviewed before implementing, or an explicit statement that none existed.
-  **Blocking**: the report is incomplete without it (§3.4).
-- What it grounded against real code/schema; any refs/hashes it verified.
-- What it flagged (unsupported schema, ambiguity, gaps).
-- What it could not verify, and why.
-- Confirmation of the invariants the prompt named as non-negotiable.
+**A coding-agent report follows the Report-Back Contract in `CLAUDE.md` [XREF].** That document is the single source for the required checklist (commit hashes, files touched, source material consulted, grounding, flags, invariant confirmation, and STOP triggers). The report is incomplete without meeting every item in that contract.
 
 ---
 
