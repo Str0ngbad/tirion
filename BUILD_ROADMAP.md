@@ -650,8 +650,8 @@ Update this section as phases complete.
 | Phase 3 | ✅ Done | Project Creation (Draft Editor, compile flow, archive). Active Project Summary deferred to Phase 9. |
 | Phase 4 | ✅ Done | Stock Fulfillment (candidacy, fulfill/cascade, pass-through, reconcile, release). Note: Release no longer opens WOs — Batching Confirm owns that transition. |
 | Phase 5 | ✅ Done | Batching Lens (chip model, lock state, view modes, Auto-Batch, Qty Planning, multi-select, Confirm Draft, routing filter). Open Row validation deferred to Phase 9. |
-| Phase 6 | 🔄 Next | Purchasing Lens — mockup in progress |
-| Phase 7 | Not started | Receiving Lens |
+| Phase 6 | ✅ Done | Purchasing Lens — fully built, ~110 assertions, all routes and page present, On Hand skip fix landed, Bar-2 verified (Purchase→Complete/Skipped, Receive→Ready/Skipped, SO+allocations feed Receiving candidacy correctly) |
+| Phase 7 | 🔄 Next | Receiving Lens — backend complete and tested (~50 assertions, 6 routes); surface (card/panel UI, formatting) barely started; state-machine work (Staged state, receive machine, uniform CompletedQty) spec'd 2026-07-09 but not yet built |
 | Phase 8 | Not started | Machining Lens and remaining execution lenses (Assembly, Distribution, Operations) |
 | Phase 9 | Not started | Project View / WIP details + Batching Open Row validation (both require live WIP). Phase-9-close review gate: see OPEN_DECISIONS.md (OD-1). |
 | Phase 10 | Not started | Deferred active project features (Add Top-Level Item, Due Date cascade) + Polish and Acceptance |
