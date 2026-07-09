@@ -7,13 +7,9 @@ Read this in full at the start of any new session.
 
 ## What This Project Is
 
-Tirion is a manufacturing production management tool for small-to-mid
-manufacturers. It manages parts libraries, BOM hierarchies, projects,
-production batches, and work order execution across multiple process types
-(machining, welding, assembly, etc.).
+Tirion is a manufacturing production management tool for small-to-mid manufacturers — parts libraries, BOM hierarchies, projects, production batches, and work order execution across multiple process types (machining, welding, assembly, etc.).
 
-The Rev 1 spec is complete and lives in `/spec/`. The spec is the source
-of truth — when in doubt, read the spec.
+The Rev 1 spec is complete in `/spec/` and is the source of truth — when in doubt, read the spec.
 
 ---
 
@@ -28,20 +24,9 @@ Every feature has a spec document. Before writing code for a feature:
 3. Check `open-questions.md` for related decisions
 4. Check `DEVIATIONS.md` for any prior discoveries that affect this work
 
-If the spec is silent or ambiguous on a question, **stop and ask** — don't
-invent. Document the question in `DEVIATIONS.md`.
+If the spec is silent or ambiguous, **stop and ask** — don't invent. Document the question in `DEVIATIONS.md`.
 
-### Work in small, reviewable chunks
-
-The user reviews diffs but does not read code at a deep level. Each commit
-should:
-- Do one thing
-- Have a clear conventional commit message (`feat:`, `fix:`, `chore:`, etc.)
-- Include any relevant test updates
-- Update related documentation if behavior changed
-
-Bias toward smaller commits. The user will review each diff for behavior;
-small diffs make this faster.
+*(SOP §3.1 is the once-per-session orientation ritual — loading all standing context before substantive work begins. This per-feature read is separate and applies before each implementation task.)*
 
 ### Post-commit working tree verification
 
@@ -53,13 +38,6 @@ routes), surface them explicitly. Either re-stage and amend the commit, or
 note the orphaned files so the user can decide whether to include them in a
 follow-up commit.
 
-This rule exists because earlier in the Tirion build, several real features
-had pieces missed during commits — components and helpers in nested directories
-were left untracked despite being part of the tested feature. The commit looked
-successful but the working tree retained substantial source files. Running
-`git status` after each commit and verifying nothing source-related is orphaned
-catches this immediately.
-
 Note: certain working-tree artifacts (Playwright screenshots, local CSVs, etc.)
 are intentionally not committed and should be gitignored. These are not
 "orphans" — they're detritus that should not enter git. The check is
@@ -67,16 +45,7 @@ specifically for source code that belongs with the feature being committed.
 
 ### Never silently deviate from the spec
 
-If during implementation you discover that the spec is wrong, incomplete, or
-contradictory:
-
-1. Stop
-2. Document the discovery in `DEVIATIONS.md` with the entry template
-3. Surface the question to the user before proceeding
-4. Wait for direction before implementing
-
-The spec may need updating. The user makes that call. Silent improvisation
-is the failure mode to avoid.
+If during implementation you discover that the spec is wrong, incomplete, or contradictory: stop; document in `DEVIATIONS.md`; surface to the user; wait for direction. Silent improvisation is the failure mode to avoid. See SOP §3.6 for the deviation tiers and §7 for the full escalation model.
 
 ### Maintain the test backlog
 
@@ -198,8 +167,7 @@ Conventional Commits format:
 - `test: add cascade reverse integration tests`
 - `docs: update DEVIATIONS.md with batching gate finding`
 
-Keep commits small and focused. Each commit should be reviewable in under
-a minute.
+Each commit should: do one thing; use a clear conventional commit type; include relevant test updates; update related documentation if behavior changed. Keep commits small — each should be reviewable in under a minute.
 
 ### Imports
 
@@ -388,15 +356,6 @@ Prisma-generated files (`prisma/migrations/`) ARE committed.
 Always maintain a `.env.example` file showing all environment variables the
 project expects, with placeholder values. Never commit real `.env` files.
 
-### Pull Request / Commit Review
-
-Solo developer reviewing own + Claude Code's commits:
-- Review every commit for adherence to this file's principles
-- Self-review before merging — pretend you're a senior engineer reviewing
-  a junior engineer's PR
-- The self-review hook (per Hooks section) provides automated assistance
-  but doesn't replace your own review
-
 ---
 
 ## Design Vocabulary
@@ -563,14 +522,7 @@ matcher in `.claude/settings.json`. That entry invokes `.claude/hooks/dispatch.s
 which routes to the four maintenance scripts when the bash command was a
 `git commit`. All other bash commands pass through unaffected.
 
-**Why a single dispatcher rather than four separate hook entries:** an earlier
-configuration registered four separate `PostToolUse` entries, each reading the
-hook payload from stdin. Multiple hook entries each calling `cat` on stdin
-consume the payload sequentially, so only the first hook receives the actual
-data; the rest see empty input and never run their sub-scripts. The dispatcher
-pattern reads stdin once and routes internally, which avoids the stdin
-starvation issue. If you ever need to add a fifth hook, add it as another
-function inside `dispatch.sh`, not as a separate `PostToolUse` entry.
+**A fifth hook** goes inside `dispatch.sh` as an additional function — never as a separate `PostToolUse` entry. (The dispatcher-vs-multiple-entries rationale is in `dispatch.sh`'s header comment.)
 
 **The four maintenance scripts, all in `.claude/hooks/`:**
 
