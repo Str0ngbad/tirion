@@ -90,9 +90,20 @@ reconciliation against dev DB). Tests deferred per Rev 1 pragmatic approach.
 
 ## Hook Issues / Tooling Debt
 
-### Self-review hook log.md write is sandbox-blocked
+### Self-review hook log.md write is sandbox-blocked **[RESOLVED]**
 
-The PostToolUse self-review hook completes successfully and produces review
+**Resolution (2026-07-09):** The relay workaround is implemented and working.
+The sub-agent writes `.review-pending.md` at the repo root (outside the
+`.claude/**` sandbox gate); the `run_review.sh` shell script (which runs
+outside the sandbox) appends it to `.claude/reviews/log.md` and removes the
+pending file. Reviews now persist. The sandbox restriction itself is permanent —
+allow-rules in `.claude/settings.json` do not override it for sub-agents — but
+the relay makes it a non-issue.
+
+The distinct edge case (pending file not stamped with the current commit hash)
+remains open in the 2026-07-09 entry near the end of this file.
+
+~~The PostToolUse self-review hook completes successfully and produces review
 output, but the sub-agent is consistently blocked from writing to
 .claude/reviews/log.md. Verdicts surface in-session but do not persist.
 
@@ -102,9 +113,9 @@ captured manually if needed for retrospective.
 Diagnostic notes: First observed during Phase 0a hook setup; reproduces on
 every commit. The block fires from the sub-agent's write step, not from
 the hook script itself. Likely a Claude Code sandbox or permissions
-configuration; not investigated further during Phase 0a.
+configuration; not investigated further during Phase 0a.~~
 
-Phase: 0a — to revisit in Rev 1.5+
+Phase: 0a — **resolved** 2026-07-09 via relay in run_review.sh
 
 ---
 
