@@ -34,6 +34,64 @@ artifact match the decision.
 
 ---
 
+## Process doc owed (2026-07-09 session close)
+
+### CLAUDE.md reconciliation — ADD + SUBTRACT pass
+
+- **Owed:** Focused ADD + SUBTRACT pass on CLAUDE.md to sharpen it and align with SOP.
+  - **ADD** (three things discovered this session):
+    1. Report-back contract per SOP §2.4: every report-back must include files-touched line,
+       source-material-consulted blocking requirement, and STOP triggers.
+    2. `.claude/**` sandbox-sensitive-path fact: allow-rules in settings.json do NOT override
+       the sandbox restriction on `.claude/**` paths — discovered when the review write path
+       needed a shell workaround.
+    3. Self-review write path: `.review-pending.md` → shell append pattern replaces any
+       documented tee-to-log.md path; update CLAUDE.md to reflect the actual working path.
+  - **SUBTRACT:** CLAUDE.md is too long; dilutes Code's attention. Redistribute
+    process/workflow/rationale content that now belongs in SOP.md into the SOP (or delete if
+    stale). CLAUDE.md must retain only what Code needs AT WORK-TIME: conventions, constraints,
+    commit format, report-back contract, environment facts.
+  - **VERIFY:** After the pass, reconcile every SOP [XREF] marker against the resulting
+    CLAUDE.md — the SOP cross-references it for conventions/commit-format/testing; confirm each
+    [XREF] still holds after redistribution.
+- **Provenance:** 2026-07-09 session — SOP fold, sandbox discovery, report-back SOP §2.4.
+- **Nature:** Living doc edit (CLAUDE.md is not a locked spec). No deviation footers.
+
+---
+
+### SOP [NEW] mechanisms — standing hygiene implementation work
+
+Not-yet-built mechanisms from the SOP that require code/hook work:
+
+1. **Session-open ritual enforcement** — the checklist (reviewer-status, tracker phase, open
+   DEVIATIONS, FINDINGS_LOG) is an SOP obligation but is not yet mechanically enforced; Code
+   must remember to run it.
+2. **Phase-close downstream-state assertion as an enforced gate** — phase close should assert
+   child docs are consistent before the "Done" stamp is accepted; currently advisory only.
+3. **Deviation-stub closure enforcement** — open stubs in DEVIATIONS.md surface in the tracker
+   but nothing blocks a phase-close commit if stubs remain unclosed.
+4. **Test-reconciliation-on-deviation** — when a deviation alters service behavior, a hook or
+   checklist item should prompt "update or add tests"; currently informal.
+5. **Clean-suite baseline** — `sanity.test.ts` fails when `DATABASE_URL` is absent (the test DB
+   connection). It should `skip` cleanly so that suite output of "X failed" retains its signal
+   (a real failure, not an environment artifact). Fix: detect missing env var and `it.skip`.
+- **Provenance:** SOP fold 2026-07-09; [NEW] markers in SOP §1, §3, §4, §5.
+- **Nature:** Mix of hook work (items 1–4) and one-line test fix (item 5).
+
+---
+
+### manifest hook coverage gap — root-level process docs
+
+- **Owed:** `update_manifest.sh` does not index root-level docs: `BUILD_ROADMAP.md`,
+  `DEVIATIONS.md`, `FINDINGS_LOG.md`, `BUILD_ALIGNMENT.md`, `OPEN_DECISIONS.md`, `SOP.md`,
+  `TESTS_BACKLOG.md`. The session-open ritual points Code at exactly these files, but they
+  are invisible to the manifest. Extend `update_manifest.sh` to include a "Process docs"
+  section listing each root-level process doc with a one-line description of its role.
+- **Provenance:** 2026-07-09 session-open ritual design; gap identified during SOP fold.
+- **Nature:** Hook script edit (`update_manifest.sh`); auto-regenerates on next commit after fix.
+
+---
+
 ## Doc behind decision (doc owed)
 
 ### Sub-status terminology correction
