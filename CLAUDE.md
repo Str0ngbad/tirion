@@ -257,21 +257,28 @@ of pagination metadata without breaking changes:
 Error responses always use a standardized envelope:
 
 ```json
+// 400 Bad Request — Zod parse failure (wrong type / missing field)
 {
   "error": {
     "code": "VALIDATION_ERROR",
+    "message": "quantity must be a number",
+    "details": { "field": "quantity", "received": "string" }
+  }
+}
+
+// 422 Unprocessable Entity — business rule violation (parses clean, rule fails)
+{
+  "error": {
+    "code": "BUSINESS_RULE_VIOLATION",
     "message": "New WO Demand must be greater than 0",
-    "details": {
-      "field": "newWoDemand",
-      "constraint": "WS-1"
-    }
+    "details": { "field": "newWoDemand", "constraint": "WS-1" }
   }
 }
 ```
 
 The `code` is a stable machine-readable identifier; the `message` is a
-human-readable description; `details` carries structured context (validation
-field names, hard-rule references, etc.).
+human-readable description; `details` carries structured context (field names,
+rule refs, etc.).
 
 ### Field Casing: camelCase Throughout
 
@@ -281,14 +288,17 @@ in the application layer; API responses never expose snake_case.
 
 ### HTTP Status Codes
 
-- `200 OK` — successful GET, successful POST that returns data
+This is the canonical list. The Patterns section refers here rather than restating it.
+
+- `200 OK` — successful GET, or successful POST that returns data
 - `201 Created` — POST that creates a resource (return the created resource)
 - `204 No Content` — successful POST/PATCH/DELETE with no return body
-- `400 Bad Request` — validation errors (with error envelope)
+- `400 Bad Request` — request fails Zod **parse** (wrong type, missing or malformed field). Envelope code: `VALIDATION_ERROR`.
 - `401 Unauthorized` — auth failure (Rev 2; not used in Rev 1's manual user model)
 - `403 Forbidden` — permission denied
 - `404 Not Found` — resource doesn't exist
-- `409 Conflict` — operation conflicts with current state (e.g., trying to Cancel a non-leaf WO)
+- `409 Conflict` — operation conflicts with **persisted state** (e.g., cancel a non-leaf WO; release an already-released WO). Envelope code: `CONFLICT`.
+- `422 Unprocessable Entity` — request parses clean but violates a **business or state rule** (e.g. WS-1 "demand must be > 0", enforced via Zod `.refine()` or in `/lib`). Envelope code: `BUSINESS_RULE_VIOLATION`; `details` carries the rule ref.
 - `500 Internal Server Error` — unexpected failure (logged; user sees generic message)
 
 ### Pagination: Cursor-Based
@@ -308,8 +318,10 @@ when added, use cursors.
 
 Every endpoint validates its input with a Zod schema. The Zod schema lives
 alongside the route handler in `/app/api/.../route.ts` or in a co-located
-`schema.ts` for reuse. Validation failures return `400 Bad Request` with
-the error envelope structured by Zod's error output.
+`schema.ts` for reuse. Zod **parse** failures (wrong type, missing field) return
+`400 Bad Request`. Zod `.refine()` failures or business-rule violations enforced
+in `/lib` return `422 Unprocessable Entity`. Both use the standardized error
+envelope.
 
 ### Authentication and Authorization
 
@@ -469,16 +481,8 @@ All API endpoints use Zod schemas for input validation. Schemas live in
 
 ### Error handling
 
-API errors return appropriate HTTP status codes:
-- 400 for validation errors (with Zod error details in the response)
-- 401 for unauthorized
-- 403 for forbidden (permission denied)
-- 404 for not found
-- 409 for state conflicts (e.g., trying to release an already-released WO)
-- 422 for semantic validation failures (request well-formed but business rule violated)
-- 500 for unexpected errors
+For the canonical HTTP status code list and the 400/422/409 semantics, see API Conventions ▸ HTTP Status Codes. All endpoints use the shared error envelope:
 
-Use a shared error response shape:
 ```typescript
 { error: { code: string, message: string, details?: unknown } }
 ```
