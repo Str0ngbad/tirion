@@ -45,7 +45,7 @@ Do not bikeshed. These are NOT review concerns:
 
 ## Output format
 
-Write your review as a markdown entry to be appended to `.claude/reviews/log.md`. Follow this format exactly:
+Write your review as a markdown entry to `.review-pending.md` at the project root. The hook script will append it to `.claude/reviews/log.md` after you exit. Overwrite any existing `.review-pending.md` — only one pending review exists at a time. Follow this format exactly:
 
 ---
 

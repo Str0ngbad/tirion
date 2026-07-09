@@ -88,3 +88,6 @@ data-import/import-report-*.txt
 # But keep migration files
 !prisma/migrations/**/*.sql
 .vercel
+
+# Pending code-review staging file (written by sub-agent, appended to .claude/reviews/log.md by hook)
+.review-pending.md
