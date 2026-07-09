@@ -44,6 +44,22 @@ CLAUDE_EXIT=$?
 set -e
 
 log "claude exit code: ${CLAUDE_EXIT}"
+
+# Write reviewer-status.md — always overwritten so the coding agent can read
+# current reviewer health at a glance without parsing hook-debug.log.
+# Format: OK|FAIL | timestamp | commit hash [| error hint]
+STATUS_FILE=".claude/reviews/reviewer-status.md"
+STATUS_TIMESTAMP=$(date '+%Y-%m-%d %H:%M:%S')
+if [ "$CLAUDE_EXIT" -eq 0 ]; then
+  printf '# Reviewer status\nOK | %s | commit %s\n' \
+    "$STATUS_TIMESTAMP" "$COMMIT_HASH" > "$STATUS_FILE"
+  log "reviewer-status: OK"
+else
+  printf '# Reviewer status\nFAIL | %s | commit %s | exit %d — check hook-debug.log\n' \
+    "$STATUS_TIMESTAMP" "$COMMIT_HASH" "$CLAUDE_EXIT" > "$STATUS_FILE"
+  log "reviewer-status: FAIL (exit ${CLAUDE_EXIT})"
+fi
+
 log "----- hook complete -----"
 
 echo "Self-review complete." >&2
