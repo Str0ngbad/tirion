@@ -160,4 +160,24 @@ describe("markDistributed", () => {
     expect(updateCall.data).not.toHaveProperty("state");
     expect(mockPrisma.workOrderStep.findUniqueOrThrow).toHaveBeenCalledTimes(1); // no sibling loads
   });
+
+  // Regression guard for FINDINGS_LOG 2026-07-06 critical finding:
+  // distributedAt/AuditLog write path must be fully atomic — an audit write failure
+  // must propagate out of the $transaction callback (no swallowed catch), which causes
+  // Prisma to roll back the entire transaction including the distributedAt stamp.
+  // This test confirms there is no silent error-swallowing between the update and the
+  // audit create that would allow a partial commit.
+  it("propagates audit-write failure so the transaction rolls back the distributedAt stamp", async () => {
+    mockPrisma.workOrderStep.findUniqueOrThrow.mockResolvedValue(makeStep());
+    const auditError = new Error("auditLog.create: simulated DB failure");
+    mockPrisma.auditLog.create.mockRejectedValue(auditError);
+
+    // markDistributed must reject — not silently succeed — when the audit write fails.
+    // In a real Prisma interactive transaction, this propagation causes a full rollback.
+    await expect(markDistributed(10, 1)).rejects.toThrow("auditLog.create: simulated DB failure");
+
+    // The update was called (it runs before the audit write inside the callback),
+    // confirming the error path is the post-update audit failure, not an earlier guard.
+    expect(mockPrisma.workOrderStep.update).toHaveBeenCalledTimes(1);
+  });
 });

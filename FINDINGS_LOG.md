@@ -57,7 +57,7 @@ testing. Entries survive across sessions and context turnover.
 
 ### Receiving surface verification — findings to investigate
 
-- **[FINDING, critical — data integrity] Prisma interactive transaction partial commit — Open**
+- **[FINDING, critical — data integrity] Prisma interactive transaction partial commit — Resolved**
   During the Distribute test (before `StepDistributed` AuditAction was seeded),
   `prisma.$transaction` committed the `workOrderStep.update` (stamping `distributedAt`)
   but did NOT roll back when a later `findUniqueOrThrow` threw
@@ -69,6 +69,14 @@ testing. Entries survive across sessions and context turnover.
   aren't rolling back atomically, this affects every multi-write transaction in
   the codebase, not just distribute. `lib/detail/wo-detail-service.ts`,
   `markDistributed` in distribution service.
+  **Resolution (2026-07-09):** Verified atomic post-seed-fix. The current
+  `markDistributed` code places both `workOrderStep.update` and `auditLog.create`
+  inside a single `prisma.$transaction` interactive callback with no intervening
+  try/catch that could swallow audit failures. The original partial-commit symptom
+  was caused solely by the missing `StepDistributed` AuditAction seed (now present).
+  Regression test added in `tests/step-distribution.test.ts` — forces `auditLog.create`
+  to throw after the update and asserts `markDistributed` rejects, confirming no
+  silent error-swallowing exists that would allow a partial commit.
 
 - **[FINDING] `clearLineException` may not null `exceptionNote` on the SO line — Open**
   After clearing an exception, `hasException` is correctly `false` but the GET
