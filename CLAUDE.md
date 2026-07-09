@@ -53,6 +53,18 @@ When you encounter something that should have a test but is being deferred
 (per the pragmatic Rev 1 testing approach), add it to `TESTS_BACKLOG.md`
 with a brief description. Don't lose these.
 
+### Report-Back Contract
+
+After any build task, the coding agent's report must contain, in order:
+
+1. **Commit hashes**, in sequence.
+2. **Files touched** — every file edited, listed explicitly. Never reconstructed from commit messages; the consultant uses this to know which attached docs to re-request.
+3. **Source material consulted** *(BLOCKING)* — what mockups, prior committed surfaces, or WIP was reviewed before implementing, or an explicit statement that none existed. The report is incomplete without this line.
+4. **What was grounded** against real code/schema; any refs or hashes verified.
+5. **What was flagged** — unsupported schema, ambiguity, gaps; what could not be verified and why.
+6. **Invariant confirmation** — confirm any invariants the prompt named non-negotiable.
+7. **STOP triggers encountered** (if any): schema/services don't support the prompt's intent; intent is ambiguous or self-contradictory; edit would change a locked invariant (e.g., a new StepState); scope would exceed the authorized files; about to create a reusable asset that may already exist; cannot locate source material that should exist. Full escalation model: SOP §7.
+
 ---
 
 ## Tech Stack
@@ -524,6 +536,8 @@ which routes to the four maintenance scripts when the bash command was a
 
 **A fifth hook** goes inside `dispatch.sh` as an additional function — never as a separate `PostToolUse` entry. (The dispatcher-vs-multiple-entries rationale is in `dispatch.sh`'s header comment.)
 
+**Sandbox restriction on `.claude/**` write paths:** allow-rules in `.claude/settings.json` do NOT override the Claude Code sandbox restriction on `.claude/**` paths. A sub-agent cannot write into `.claude/**` even with an explicit allow-rule in settings. Work around this by having the sub-agent write to a repo-root intermediate file and letting the hook shell script (which runs outside the sandbox) do the final move.
+
 **The four maintenance scripts, all in `.claude/hooks/`:**
 
 1. **`update_manifest.sh`** — regenerates `project_manifest.md` after every
@@ -562,11 +576,14 @@ which routes to the four maintenance scripts when the bash command was a
 
 4. **`run_review.sh`** — spawns a Claude Code sub-agent to review the
    just-committed changes for spec compliance, code quality, and adherence
-   to this file's principles. The sub-agent writes its verdict directly to
-   `.claude/reviews/log.md` (append-only, newest at bottom). Reviewer health
-   is also written to `.claude/reviews/reviewer-status.md` (overwritten each
-   run — always shows the latest OK/FAIL state with timestamp and commit hash).
-   Both files are gitignored and local-only.
+   to this file's principles. Because sub-agents cannot write into `.claude/**`
+   directly (see sandbox restriction above), the sub-agent writes its verdict to
+   `.review-pending.md` at the repo root. The hook shell script (running outside
+   the sandbox) then appends `.review-pending.md` to `.claude/reviews/log.md`
+   and removes the pending file. Reviews **do persist** via this relay.
+   Reviewer health is written to `.claude/reviews/reviewer-status.md`
+   (overwritten each run — always shows the latest OK/FAIL state with timestamp
+   and commit hash). Both `.claude/reviews/` files are gitignored and local-only.
 
 **Report-back routine (SOP §2.4 alignment):**
 
