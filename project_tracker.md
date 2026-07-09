@@ -7,64 +7,41 @@
 
 ## Phase 0 — Scaffolding
 **Status:** Done
-- Next.js scaffold with TypeScript, Tailwind, ESLint ✓
-- Prisma with adapter-pg, schema applied to Neon ✓
-- Pino logging and Sentry error tracking configured ✓
-- Vitest sample test passing ✓
-- /api/v1/health endpoint deployed to Vercel ✓
-- LICENSE and README in place ✓
 
 ## Phase 0a — Tooling and Hooks Setup
 **Status:** Done
-- Self-review hook ✓
-- Manifest hook ✓
-- Tracker hook ✓
-- Deviations hook ✓
-- ADRs 001–012 ✓
 
-## Phase 1A — Configuration Foundation
-**Status:** Not Started
-
-## Phase 1B — Parts Master
+## Phase 1A — Lookup Tables and Users
 **Status:** Done
-- Part CRUD with all fields ✓
-- Parts Master grid with sort, filter, search ✓
-- Stock count inline editing with audit trail ✓
 
-## Phase 1C — Routing Template Editor
-**Status:** Not Started
-
-## Phase 1D — BOM Editor
-**Status:** Not Started
+## Phase 1B–1D
+**Status:** Done
 
 ## Phase 2 — Spreadsheet Import
-**Status:** Not Started
+**Status:** Done
 
 ## Phase 3 — Project Creation: Drafts and Compilation
-**Status:** Not Started
+**Status:** Done
 
 ## Phase 4 — Stock Fulfillment
-**Status:** Not Started
+**Status:** Done
 
 ## Phase 5 — Batching Lens
+**Status:** Done
+
+## Phase 6 — Purchasing Lens
+**Status:** In Progress
+
+## Phase 7 — Receiving Lens
 **Status:** Not Started
 
-## Phase 6A — Lens Infrastructure
+## Phase 8 — Machining Lens and Remaining Execution Lenses
 **Status:** Not Started
 
-## Phase 6B — Per-Process Lenses
+## Phase 9 — Project View / WIP Details + Batching Open Row Validation
 **Status:** Not Started
 
-## Phase 7 — Operations Lens
-**Status:** Not Started
-
-## Phase 8 — Project View + Active Project Management
-**Status:** Not Started
-
-## Phase 9 — Blocker Workflows
-**Status:** Not Started
-
-## Phase 10 — Polish and Acceptance
+## Phase 10 — Deferred Active Project Features + Polish
 **Status:** Not Started
 
 ---
