@@ -952,3 +952,22 @@ The consultant references this document:
 - When considering whether to defer a test during the build
 - When the user asks "what's not tested" before a release
 
+
+---
+
+## Hooks — run_review.sh: stale pending file not tied to current commit hash
+
+**Type:** Integration (hook plumbing)
+**Deferred:** 2026-07-09
+**Context:** `.review-pending.md` is now cleared at the start of each hook run (guards
+against a stale file from a *crashed* prior run). However, within a single run, if the
+sub-agent writes the pending file and then the hook crashes before the append step, the
+file will be cleaned up on the *next* run's start — meaning the next commit's log entry
+will be correct, but the review for the crashed run is silently lost. A stronger guard
+would stamp the pending file with the current commit hash (or write to
+`.review-pending-<hash>.md`) and assert the hash matches before appending. Not
+implemented because it adds complexity for a low-probability failure mode.
+
+**What to guard:** In `run_review.sh`, when reading `.review-pending.md`, verify that
+the content contains the current `$COMMIT_HASH` before appending. If the hash is absent,
+treat as stale and log a warning rather than appending wrong-commit content.
