@@ -30,10 +30,10 @@
 **Status:** Done
 
 ## Phase 6 — Purchasing Lens
-**Status:** In Progress
+**Status:** Done
 
 ## Phase 7 — Receiving Lens
-**Status:** Not Started
+**Status:** In Progress
 
 ## Phase 8 — Machining Lens and Remaining Execution Lenses
 **Status:** Not Started
