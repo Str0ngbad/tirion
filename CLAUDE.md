@@ -610,12 +610,32 @@ function inside `dispatch.sh`, not as a separate `PostToolUse` entry.
 
 4. **`run_review.sh`** — spawns a Claude Code sub-agent to review the
    just-committed changes for spec compliance, code quality, and adherence
-   to this file's principles. The review surfaces in-session output. Note:
-   there is a known issue where the sub-agent's write to
-   `.claude/reviews/log.md` is sandbox-blocked, so reviews do not persist
-   across sessions. The verdicts are still visible in the session where the
-   commit was made; the persistence gap is logged in `TESTS_BACKLOG.md` for
-   future investigation.
+   to this file's principles. The sub-agent writes its verdict directly to
+   `.claude/reviews/log.md` (append-only, newest at bottom). Reviewer health
+   is also written to `.claude/reviews/reviewer-status.md` (overwritten each
+   run — always shows the latest OK/FAIL state with timestamp and commit hash).
+   Both files are gitignored and local-only.
+
+**Report-back routine (SOP §2.4 alignment):**
+
+The self-review sub-agent fires post-commit as a slow fire-and-forget
+process. A given cycle's review may not exist when the coding agent first
+reports back. The sweep is therefore a catch-up, not a real-time read. On
+each report-back the coding agent must:
+
+1. Read `.claude/reviews/reviewer-status.md` — one line, immediately tells
+   you whether the reviewer is alive. Report its status (OK or FAIL + the
+   commit hash and timestamp shown there).
+2. Read any **new** entries in `.claude/reviews/log.md` since the last
+   surfaced review (scan from the bottom; entries are append-only).
+3. Surface in the report:
+   - The verdict(s) of any newly-completed reviews.
+   - Any Concerns tagged `[Medium]` or `[High]`, quoted verbatim.
+   - Reviewer health: OK or FAIL.
+
+If `reviewer-status.md` is missing or shows FAIL, flag it explicitly — a
+silent dead reviewer is a process defect, not a clean build. Do not skip
+this sweep or defer it to "when I remember"; it is part of every report-back.
 
 **The commit-routing rule:**
 
