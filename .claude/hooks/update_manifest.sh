@@ -165,6 +165,28 @@ HEADER
   done < <(find "$REPO_ROOT/spec" -type f -name "*.md" -print0 2>/dev/null | sort -z)
   echo ""
 
+  # ---- Process docs (root) -------------------------------------------------
+  echo "## Process docs (root)"
+  echo ""
+  # Curated: root-level governance/tracking docs with the role each plays (the
+  # question each answers), per SOP §4. Static list — add a line here when a
+  # new process doc is introduced. Missing files are skipped by the -f guard.
+  while IFS= read -r line; do
+    file="${line%%|*}"
+    role="${line#*|}"
+    [ -f "$REPO_ROOT/$file" ] && echo "- $file — $role"
+  done <<'DOCS'
+BUILD_ROADMAP.md|phased build plan: current phase, boundaries, review gates
+SOP.md|build-phase operating procedure: roles, build loop, spec-change tiers, loop-closure
+BUILD_ALIGNMENT.md|owed work from decisions already made (build-behind-spec, doc-behind-decision)
+OPEN_DECISIONS.md|decisions deliberately deferred, each with a reactivation trigger
+DECISION_LOG.md|settled, receipted decisions (commits + authoritative spec statement)
+DEVIATIONS.md|where the build diverged from spec, and why (stubbed, then filled)
+FINDINGS_LOG.md|test- or use-surfaced bugs, friction, and findings
+TESTS_BACKLOG.md|deferred test coverage
+DOCS
+  echo ""
+
   # ---- .claude/hooks/ ------------------------------------------------------
   echo "## .claude/hooks/"
   echo ""
