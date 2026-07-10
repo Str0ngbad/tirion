@@ -144,8 +144,11 @@ happened.)
 2. `BUILD_ROADMAP.md` — current phase, boundaries, review gates.
 3. `project_tracker.md` — built-vs-spec status.
 4. `OPEN_DECISIONS.md` — deferred decisions and triggers.
-5. The spec section(s) for the surface in question.
-6. Recent `DEVIATIONS.md` / `FINDINGS_LOG.md` entries touching that surface.
+5. `BUILD_ALIGNMENT.md` — the owed-work ledger. Check for build-behind-spec or
+   doc-behind-decision items affecting the surface being started; a surface may
+   carry work owed from a prior window.
+6. The spec section(s) for the surface in question.
+7. Recent `DEVIATIONS.md` / `FINDINGS_LOG.md` entries touching that surface.
 
 **Describe-back gate.** Orientation is complete only when the agent can state,
 in its own words: where the project currently stands, and the general shape plus
