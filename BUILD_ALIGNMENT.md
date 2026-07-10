@@ -57,18 +57,6 @@ Not-yet-built mechanisms from the SOP that require code/hook work:
 
 ---
 
-### manifest hook coverage gap — root-level process docs
-
-- **Owed:** `update_manifest.sh` does not index root-level docs: `BUILD_ROADMAP.md`,
-  `DEVIATIONS.md`, `FINDINGS_LOG.md`, `BUILD_ALIGNMENT.md`, `OPEN_DECISIONS.md`, `SOP.md`,
-  `TESTS_BACKLOG.md`. The session-open ritual points Code at exactly these files, but they
-  are invisible to the manifest. Extend `update_manifest.sh` to include a "Process docs"
-  section listing each root-level process doc with a one-line description of its role.
-- **Provenance:** 2026-07-09 session-open ritual design; gap identified during SOP fold.
-- **Nature:** Hook script edit (`update_manifest.sh`); auto-regenerates on next commit after fix.
-
----
-
 ## Doc behind decision (doc owed)
 
 ### Sub-status terminology correction
