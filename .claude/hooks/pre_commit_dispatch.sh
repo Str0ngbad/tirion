@@ -1,0 +1,107 @@
+#!/bin/bash
+# pre_commit_dispatch.sh — PreToolUse gate dispatcher.
+# Reads stdin once, extracts the pending git commit command, and runs
+# pre-commit gates. Exit 2 = block; exit 0 = allow.
+#
+# Gates housed here (never add a second PreToolUse Bash entry in settings.json
+# — that starves stdin exactly as the PostToolUse dispatcher's header documents):
+#   gate_deviation_stubs  — warns on open DEVIATIONS stubs; blocks on phase-close
+#   gate_phase_close      — blocks phase-close if PHASE_CHECKS.md PASS is absent
+#
+# Exit-code discipline: 2 = block; 0 = allow. NEVER exit 1. Fall-through = 0.
+# This hook fires on EVERY Bash call; fast-path to exit 0 for non-commit commands.
+#
+# Test overrides (for isolation):
+#   DEVIATIONS_FILE=<path>    override the DEVIATIONS.md path
+#   PHASE_CHECKS_FILE=<path>  override the PHASE_CHECKS.md path
+
+set -uo pipefail
+
+REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+DEVIATIONS="${DEVIATIONS_FILE:-${REPO_ROOT}/DEVIATIONS.md}"
+PHASE_CHECKS="${PHASE_CHECKS_FILE:-${REPO_ROOT}/PHASE_CHECKS.md}"
+
+STDIN=$(cat)
+COMMAND=$(echo "$STDIN" | jq -r '.tool_input.command' 2>/dev/null || echo "")
+
+# Fast-path: only gate on git commit commands
+if ! echo "$COMMAND" | grep -q 'git commit'; then
+  exit 0
+fi
+
+# Detect Phase-Close: <n> trailer anywhere in the command string
+IS_PHASE_CLOSE=false
+PHASE_NUM=""
+if echo "$COMMAND" | grep -qE 'Phase-Close:[[:space:]]*[0-9]'; then
+  IS_PHASE_CLOSE=true
+  PHASE_NUM=$(echo "$COMMAND" \
+    | grep -oE 'Phase-Close:[[:space:]]*[0-9]+' \
+    | grep -oE '[0-9]+$' \
+    | head -1)
+fi
+
+BLOCK_REASONS=""
+
+# ---- Gate 1: deviation-stub closure ----------------------------------------
+# Open stubs carry exactly: **Status:** Captured (rationale TBD)
+# Non-phase-close: non-blocking warning to stderr.
+# Phase-close: blocking (exit 2), listing open stub titles.
+gate_deviation_stubs() {
+  if [ ! -f "$DEVIATIONS" ]; then
+    return 0
+  fi
+
+  # Walk file; collect the ## section header preceding each open Status line.
+  local open_titles=""
+  local current_header=""
+  while IFS= read -r line; do
+    case "$line" in
+      "## "*)
+        current_header="${line#\#\# }"
+        ;;
+      "**Status:** Captured (rationale TBD)")
+        open_titles="${open_titles}    • ${current_header}\n"
+        ;;
+    esac
+  done < "$DEVIATIONS"
+
+  if [ -z "$open_titles" ]; then
+    return 0
+  fi
+
+  if [ "$IS_PHASE_CLOSE" = "true" ]; then
+    BLOCK_REASONS="${BLOCK_REASONS}[Gate 1] Open DEVIATIONS stubs must be filled before phase close:\n${open_titles}"
+  else
+    printf "[pre-commit] Open DEVIATIONS stubs — fill before the phase-close commit:\n%b" \
+      "$open_titles" >&2
+  fi
+}
+
+# ---- Gate 2: phase-close downstream-state assertion ------------------------
+# Only active when Phase-Close: <n> trailer is present.
+# Requires a PASS line in PHASE_CHECKS.md matching the phase number.
+gate_phase_close() {
+  if [ "$IS_PHASE_CLOSE" != "true" ]; then
+    return 0
+  fi
+  if [ ! -f "$PHASE_CHECKS" ]; then
+    BLOCK_REASONS="${BLOCK_REASONS}[Gate 2] Phase-Close: ${PHASE_NUM} — PHASE_CHECKS.md not found. Record a downstream-state assertion PASS before closing the phase.\n"
+    return 0
+  fi
+  local pass_line
+  pass_line=$(grep -E "^Phase[[:space:]]+${PHASE_NUM}[^0-9].*PASS" "$PHASE_CHECKS" \
+    2>/dev/null || true)
+  if [ -z "$pass_line" ]; then
+    BLOCK_REASONS="${BLOCK_REASONS}[Gate 2] Phase-Close: ${PHASE_NUM} — no PASS line found for phase ${PHASE_NUM} in PHASE_CHECKS.md. Run the downstream-state assertion and record PASS before closing.\n"
+  fi
+}
+
+gate_deviation_stubs
+gate_phase_close
+
+if [ -n "$BLOCK_REASONS" ]; then
+  printf "%b" "$BLOCK_REASONS" >&2
+  exit 2
+fi
+
+exit 0
