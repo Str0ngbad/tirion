@@ -255,10 +255,7 @@ Blocked) are unchanged.
 with `stagedAt IS NULL` (handoff not yet acknowledged). Ready-derivation fires
 at Complete regardless of `stagedAt`.
 
-**Build note:** The canonical field name is `stagedAt`. The current build names
-this field `distributedAt` on `WorkOrderStep` (see `prisma/schema.prisma`);
-a rename to `stagedAt` is pending in the build track. `stagedAt` is the term
-of record here.
+**Build note:** The field is named `stagedAt` on `WorkOrderStep` (see `prisma/schema.prisma`). `stagedAt` is the term of record.
 
 **Cross-ref:** `spec/state_model.md` — Object 1 Staging (Post-Completion
 Handoff) subsection.

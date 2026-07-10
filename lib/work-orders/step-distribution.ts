@@ -11,17 +11,17 @@ import {
 // to a ProcessType.isDistributable flag rather than a hardcoded exclusion list.
 const NON_DISTRIBUTABLE_CODES = new Set(["PURCHASE", "DISTRIBUTION"]);
 
-// markDistributed acknowledges the physical handoff of a completed handling
+// markStaged acknowledges the physical handoff of a completed handling
 // step's output. It is a pure acknowledgment — it does not change step state,
-// WO status, or any other step's Ready derivation. Completion and distribution
-// are independent events (a receiver checks in a shipment, then distributes
+// WO status, or any other step's Ready derivation. Completion and staging
+// are independent events (a receiver checks in a shipment, then stages
 // each piece separately).
 //
 // See DEVIATIONS.md — Receiving Distribution Popup replaced by this two-state
-// worklist model. distributedAt lives on WorkOrderStep (per-step) because each
-// process distributes independently. Destination recording and downstream
+// worklist model. stagedAt lives on WorkOrderStep (per-step) because each
+// process stages independently. Destination recording and downstream
 // notification are Rev 2.
-export async function markDistributed(
+export async function markStaged(
   workOrderStepId: number,
   actingUserId: number
 ): Promise<void> {
@@ -38,13 +38,13 @@ export async function markDistributed(
       throw new StepNotDistributableError(step.processType.processCode);
     }
 
-    // Guard 2: step must be Complete — nothing to distribute otherwise.
+    // Guard 2: step must be Complete — nothing to stage otherwise.
     if (step.state !== "Complete") {
       throw new StepNotCompleteError(workOrderStepId);
     }
 
-    // Guard 3: idempotency guard — reject a double-distribution.
-    if (step.distributedAt !== null) {
+    // Guard 3: idempotency guard — reject a double-stage.
+    if (step.stagedAt !== null) {
       throw new StepAlreadyDistributedError(workOrderStepId);
     }
 
@@ -53,13 +53,13 @@ export async function markDistributed(
     await tx.workOrderStep.update({
       where: { workOrderStepId },
       data: {
-        distributedAt: now,
-        distributedByUserId: actingUserId,
+        stagedAt: now,
+        stagedByUserId: actingUserId,
       },
     });
 
     const auditAction = await tx.auditAction.findUniqueOrThrow({
-      where: { actionName: "StepDistributed" },
+      where: { actionName: "StepStaged" },
     });
 
     await tx.auditLog.create({
@@ -68,8 +68,8 @@ export async function markDistributed(
         entityId: workOrderStepId,
         auditActionId: auditAction.auditActionId,
         changedByUserId: actingUserId,
-        previousValue: { distributedAt: null },
-        newValue: { distributedAt: now },
+        previousValue: { stagedAt: null },
+        newValue: { stagedAt: now },
       },
     });
   });

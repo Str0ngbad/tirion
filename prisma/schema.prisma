@@ -265,15 +265,15 @@ model WorkOrderStep {
   completedQty           Decimal?
   scrapQty               Decimal?
   notes                  String?
-  distributedAt          DateTime?  // null = not yet distributed; stamped by markDistributed for handling steps
-  distributedByUserId    Int?       // user who acknowledged physical handoff
+  stagedAt               DateTime?  // null = not yet staged; stamped by markStaged for handling steps
+  stagedByUserId         Int?       // user who acknowledged physical handoff
 
   // Relations
   workOrder        WorkOrder             @relation(fields: [workOrderId], references: [workOrderId])
   processType      ProcessType           @relation(fields: [processTypeId], references: [processTypeId])
   subStatus        ProcessTypeSubStatus? @relation(fields: [subStatusId], references: [processTypeSubStatusId])
   assignedUser     User?                 @relation("StepAssignedTo", fields: [assignedUserId], references: [userId])
-  distributedBy    User?                 @relation("StepDistributedBy", fields: [distributedByUserId], references: [userId])
+  stagedBy         User?                 @relation("StepStagedBy", fields: [stagedByUserId], references: [userId])
   stepNotes        WorkOrderStepNote[]
 }
 
@@ -460,7 +460,7 @@ model User {
   // Relations
   assignedProcessTypes UserProcessTypeAssignment[]
   assignedSteps        WorkOrderStep[]        @relation("StepAssignedTo")
-  distributedSteps     WorkOrderStep[]        @relation("StepDistributedBy")
+  stagedSteps          WorkOrderStep[]        @relation("StepStagedBy")
   blockersCreated      Blocker[]              @relation("BlockerCreator")
   blockersPending      Blocker[]              @relation("BlockerPending")
   blockersResolved     Blocker[]              @relation("BlockerResolver")

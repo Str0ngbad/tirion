@@ -32,7 +32,7 @@ export type ReceivingRowWire = {
   indicators: { type: "red" | "yellow" | "white"; label: string }[];
   receiveStepId: number;
   receiveStepIds: number[];
-  distributedAt: string | null; // ISO
+  stagedAt: string | null; // ISO
 };
 
 export type ReceivingSubStatus = {
@@ -78,7 +78,7 @@ export function useMarkReceived() {
   });
 }
 
-export function useMarkDistributed() {
+export function useMarkStaged() {
   const qc = useQueryClient();
   return useMutation<void, Error, { workOrderId: number; stepId: number; batchId?: number | null }>({
     mutationFn: ({ workOrderId, stepId }) =>

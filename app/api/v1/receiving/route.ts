@@ -28,7 +28,7 @@ export async function GET(_request: NextRequest) {
       lineETA: row.lineETA?.toISOString() ?? null,
       woETA: row.woETA?.toISOString() ?? null,
       dueDate: row.dueDate?.toISOString() ?? null,
-      distributedAt: row.distributedAt?.toISOString() ?? null,
+      stagedAt: row.stagedAt?.toISOString() ?? null,
     }));
 
     return NextResponse.json({

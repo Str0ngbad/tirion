@@ -84,8 +84,8 @@ export type ReceiveProcessData = {
   receiveStepState: string;  // "Waiting" | "Ready" | "Started" | "Complete" | "Blocked"
   subStatusId: number | null;
   subStatusName: string | null;
-  distributedAt: Date | null;
-  distributedByUserId: number | null;
+  stagedAt: Date | null;
+  stagedByUserId: number | null;
   woETA: Date | null;
   supplyOrderId: number | null;
   supplyOrderRef: string | null;

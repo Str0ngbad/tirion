@@ -24,13 +24,9 @@ artifact match the decision.
 
 ---
 
-### distributedAt → stagedAt rename
+### distributedAt → stagedAt rename *(resolved)*
 
-- **Owed:** Rename `WorkOrderStep.distributedAt` → `stagedAt`; `StepDistributed` → `StepStaged`
-  (AuditAction); `markDistributed` → `markStaged`; hooks/UI references.
-- **Decision:** Staged locked as term of record — terminology commit `2bf8320`.
-- **Files:** `prisma/schema.prisma`, distribution/receiving services, audit seed, UI.
-- **Bundle with:** CompletedQty wiring. One cycle, once stock-fulfillment test is cleared.
+- **Status:** Done — migration `20260710000001_rename_distributed_to_staged`. All source, tests, and spec docs reconciled.
 
 ---
 

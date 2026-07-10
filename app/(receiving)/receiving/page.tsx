@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import {
   useReceivingViewData,
   useMarkReceived,
-  useMarkDistributed,
+  useMarkStaged,
   useRecordPartialReceipt,
   useSetException,
   useClearException,
@@ -130,10 +130,10 @@ function LineStatusBadge({ status }: { status: string }) {
 
 // ─── Receipt state cell ───────────────────────────────────────────────────────
 
-function ReceiptStateCell({ row, onMarkReceived, onMarkDistributed }: {
+function ReceiptStateCell({ row, onMarkReceived, onMarkStaged }: {
   row: ReceivingRowWire;
   onMarkReceived: (row: ReceivingRowWire) => void;
-  onMarkDistributed: (row: ReceivingRowWire) => void;
+  onMarkStaged: (row: ReceivingRowWire) => void;
 }) {
   if (row.receiptStatus === "Awaiting receipt") {
     return (
@@ -156,7 +156,7 @@ function ReceiptStateCell({ row, onMarkReceived, onMarkDistributed }: {
           size="sm"
           variant="outline"
           className="h-6 text-xs px-2 border-blue-300 text-blue-600 hover:bg-blue-50 dark:border-blue-700 dark:text-blue-400 dark:hover:bg-blue-950/30"
-          onClick={(e) => { e.stopPropagation(); onMarkDistributed(row); }}
+          onClick={(e) => { e.stopPropagation(); onMarkStaged(row); }}
         >
           Distribute
         </Button>
@@ -415,12 +415,12 @@ function CardSOGroupHeader({ supplyOrderId, supplyOrderRef, rowCount, expanded, 
 
 // ─── Receiving card (card mode) ───────────────────────────────────────────────
 
-function ReceivingCard({ row, isOpen, onRowClick, onMarkReceived, onMarkDistributed }: {
+function ReceivingCard({ row, isOpen, onRowClick, onMarkReceived, onMarkStaged }: {
   row: ReceivingRowWire;
   isOpen: boolean;
   onRowClick: (row: ReceivingRowWire) => void;
   onMarkReceived: (row: ReceivingRowWire) => void;
-  onMarkDistributed: (row: ReceivingRowWire) => void;
+  onMarkStaged: (row: ReceivingRowWire) => void;
 }) {
   return (
     <div
@@ -482,7 +482,7 @@ function ReceivingCard({ row, isOpen, onRowClick, onMarkReceived, onMarkDistribu
         <ReceiptStateCell
           row={row}
           onMarkReceived={onMarkReceived}
-          onMarkDistributed={onMarkDistributed}
+          onMarkStaged={onMarkStaged}
         />
       </div>
     </div>
@@ -498,7 +498,7 @@ type ExceptionFilter = "all" | "exception";
 export default function ReceivingPage() {
   const { data, isLoading, isError } = useReceivingViewData();
   const markReceived = useMarkReceived();
-  const markDistributed = useMarkDistributed();
+  const markStaged = useMarkStaged();
   const recordPartialReceipt = useRecordPartialReceipt();
   const setException = useSetException();
   const clearException = useClearException();
@@ -584,16 +584,16 @@ export default function ReceivingPage() {
     );
   }, [markReceived]);
 
-  const handleMarkDistributed = useCallback((row: ReceivingRowWire) => {
+  const handleMarkStaged = useCallback((row: ReceivingRowWire) => {
     const firstWoId = row.workOrderIds[0]!;
     const stepIds = row.receiveStepIds;
     const promises = stepIds.map((stepId) =>
-      markDistributed.mutateAsync({ workOrderId: firstWoId, stepId, batchId: row.batchId })
+      markStaged.mutateAsync({ workOrderId: firstWoId, stepId, batchId: row.batchId })
     );
     Promise.all(promises)
-      .then(() => toast.success(`Distributed: ${row.partNumber}`))
+      .then(() => toast.success(`Staged: ${row.partNumber}`))
       .catch((err: Error) => toast.error(`Failed: ${err.message}`));
-  }, [markDistributed]);
+  }, [markStaged]);
 
   const handleMarkAllReceived = useCallback((group: SupplyOrderGroup) => {
     const awaitingRows = group.rows.filter((r) => r.receiptStatus === "Awaiting receipt");
@@ -816,7 +816,7 @@ export default function ReceivingPage() {
           <ReceiptStateCell
             row={row}
             onMarkReceived={handleMarkReceived}
-            onMarkDistributed={handleMarkDistributed}
+            onMarkStaged={handleMarkStaged}
           />
         );
       case "subStatus":
@@ -943,7 +943,7 @@ export default function ReceivingPage() {
                     isOpen={openRowId === row.rowId}
                     onRowClick={handleRowClick}
                     onMarkReceived={handleMarkReceived}
-                    onMarkDistributed={handleMarkDistributed}
+                    onMarkStaged={handleMarkStaged}
                   />
                 )}
               />

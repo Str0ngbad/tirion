@@ -15,10 +15,10 @@ const INCOMPLETE_STEP_STATES = new Set(["Waiting", "Ready", "Started", "Blocked"
 const TERMINAL_STEP_STATES = new Set(["Complete", "Skipped"]);
 
 function deriveReceiptStatus(
-  receiveStep: { state: string; distributedAt: Date | null } | undefined
+  receiveStep: { state: string; stagedAt: Date | null } | undefined
 ): import("./types").ReceiptStatus {
   if (!receiveStep) return "Awaiting receipt";
-  if (receiveStep.state === "Complete" && receiveStep.distributedAt !== null) return "Satisfied";
+  if (receiveStep.state === "Complete" && receiveStep.stagedAt !== null) return "Satisfied";
   if (receiveStep.state === "Complete") return "Received, awaiting distribution";
   return "Awaiting receipt";
 }
@@ -38,7 +38,7 @@ export async function getReceivingViewData(): Promise<ReceivingRow[]> {
           processType: { processCode: RECEIVE_CODE },
           OR: [
             { state: { in: ["Waiting", "Ready", "Started", "Blocked"] } },
-            { state: "Complete", distributedAt: null },
+            { state: "Complete", stagedAt: null },
           ],
         },
       },
@@ -139,7 +139,7 @@ export async function getReceivingViewData(): Promise<ReceivingRow[]> {
       receiveStepIds: members
         .map((m) => m.steps.find((s) => s.processType.processCode === RECEIVE_CODE)?.workOrderStepId)
         .filter((id): id is number => id !== undefined),
-      distributedAt: receiveStep?.distributedAt ?? null,
+      stagedAt: receiveStep?.stagedAt ?? null,
     });
   }
 
@@ -186,7 +186,7 @@ export async function getReceivingViewData(): Promise<ReceivingRow[]> {
       indicators: [],
       receiveStepId: receiveStep?.workOrderStepId ?? 0,
       receiveStepIds: receiveStep ? [receiveStep.workOrderStepId] : [],
-      distributedAt: receiveStep?.distributedAt ?? null,
+      stagedAt: receiveStep?.stagedAt ?? null,
     });
   }
 

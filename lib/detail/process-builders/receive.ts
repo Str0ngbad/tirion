@@ -9,8 +9,8 @@ export type ReceiveProcessCtx = {
     state: string;
     subStatusId: number | null;
     subStatus: { subStatusName: string } | null;
-    distributedAt: Date | null;
-    distributedByUserId: number | null;
+    stagedAt: Date | null;
+    stagedByUserId: number | null;
   };
   woETA: Date | null;
   allocations: Array<{
@@ -49,7 +49,7 @@ export function buildReceiveProcess(ctx: ReceiveProcessCtx): ReceiveProcessData 
     : null;
 
   const receiptStatus =
-    receiveStep.state === "Complete" && receiveStep.distributedAt !== null
+    receiveStep.state === "Complete" && receiveStep.stagedAt !== null
       ? "Satisfied" as const
       : receiveStep.state === "Complete"
         ? "Received, awaiting distribution" as const
@@ -60,8 +60,8 @@ export function buildReceiveProcess(ctx: ReceiveProcessCtx): ReceiveProcessData 
     receiveStepState: receiveStep.state,
     subStatusId: receiveStep.subStatusId,
     subStatusName: receiveStep.subStatus?.subStatusName ?? null,
-    distributedAt: receiveStep.distributedAt,
-    distributedByUserId: receiveStep.distributedByUserId,
+    stagedAt: receiveStep.stagedAt,
+    stagedByUserId: receiveStep.stagedByUserId,
     woETA: ctx.woETA,
     supplyOrderId: line?.supplyOrder.supplyOrderId ?? null,
     supplyOrderRef: line?.supplyOrder.trackingRef ?? null,

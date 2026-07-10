@@ -145,8 +145,8 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
           state: receiveStep.state,
           subStatusId: receiveStep.subStatusId,
           subStatus: receiveStep.subStatus ?? null,
-          distributedAt: receiveStep.distributedAt,
-          distributedByUserId: receiveStep.distributedByUserId,
+          stagedAt: receiveStep.stagedAt,
+          stagedByUserId: receiveStep.stagedByUserId,
         },
         woETA: first.eta,
         allocations: batch.memberWOs.flatMap((m) => m.supplyOrderAllocations).map((a) => ({

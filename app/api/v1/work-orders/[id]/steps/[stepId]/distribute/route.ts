@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
-import { markDistributed } from "@/lib/work-orders/step-distribution";
+import { markStaged } from "@/lib/work-orders/step-distribution";
 import {
   StepNotDistributableError,
   StepNotCompleteError,
@@ -25,7 +25,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    await markDistributed(workOrderStepId, userId);
+    await markStaged(workOrderStepId, userId);
     return new NextResponse(null, { status: 204 });
   } catch (err) {
     if (

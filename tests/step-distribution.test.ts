@@ -1,5 +1,5 @@
 /**
- * markDistributed service tests.
+ * markStaged service tests.
  * Uses mocked Prisma to isolate business logic from the database.
  */
 
@@ -15,7 +15,7 @@ vi.mock("@/lib/db/client", () => ({
 }));
 
 import { prisma } from "@/lib/db/client";
-import { markDistributed } from "@/lib/work-orders/step-distribution";
+import { markStaged } from "@/lib/work-orders/step-distribution";
 import {
   StepNotDistributableError,
   StepNotCompleteError,
@@ -29,7 +29,7 @@ function makeStep(overrides: Record<string, unknown> = {}) {
   return {
     workOrderStepId: 10,
     state: "Complete",
-    distributedAt: null,
+    stagedAt: null,
     processType: { processCode: "RECEIVE", processName: "Receive" },
     ...overrides,
   };
@@ -52,21 +52,21 @@ beforeEach(() => {
   mockPrisma.auditLog.create.mockResolvedValue({});
 });
 
-describe("markDistributed", () => {
-  it("stamps distributedAt and writes StepDistributed audit on a completed Receive step", async () => {
+describe("markStaged", () => {
+  it("stamps stagedAt and writes StepStaged audit on a completed Receive step", async () => {
     mockPrisma.workOrderStep.findUniqueOrThrow.mockResolvedValue(makeStep());
 
-    await markDistributed(10, 1);
+    await markStaged(10, 1);
 
     expect(mockPrisma.workOrderStep.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { workOrderStepId: 10 },
-        data: expect.objectContaining({ distributedByUserId: 1 }),
+        data: expect.objectContaining({ stagedByUserId: 1 }),
       })
     );
 
     expect(mockPrisma.auditAction.findUniqueOrThrow).toHaveBeenCalledWith({
-      where: { actionName: "StepDistributed" },
+      where: { actionName: "StepStaged" },
     });
 
     expect(mockPrisma.auditLog.create).toHaveBeenCalledWith(
@@ -81,23 +81,23 @@ describe("markDistributed", () => {
     );
   });
 
-  it("stamps distributedAt and writes StepDistributed audit on a completed Machine step", async () => {
+  it("stamps stagedAt and writes StepStaged audit on a completed Machine step", async () => {
     mockPrisma.workOrderStep.findUniqueOrThrow.mockResolvedValue(
       makeStep({ processType: { processCode: "MACHINE", processName: "Machine" } })
     );
 
-    await markDistributed(10, 2);
+    await markStaged(10, 2);
 
     expect(mockPrisma.workOrderStep.update).toHaveBeenCalled();
     expect(mockPrisma.auditLog.create).toHaveBeenCalled();
   });
 
-  it("stamps distributedAt and writes StepDistributed audit on a completed Assemble step", async () => {
+  it("stamps stagedAt and writes StepStaged audit on a completed Assemble step", async () => {
     mockPrisma.workOrderStep.findUniqueOrThrow.mockResolvedValue(
       makeStep({ processType: { processCode: "ASSEMBLE", processName: "Assemble" } })
     );
 
-    await markDistributed(10, 3);
+    await markStaged(10, 3);
 
     expect(mockPrisma.workOrderStep.update).toHaveBeenCalled();
     expect(mockPrisma.auditLog.create).toHaveBeenCalled();
@@ -108,7 +108,7 @@ describe("markDistributed", () => {
       makeStep({ processType: { processCode: "PURCHASE", processName: "Purchase" } })
     );
 
-    await expect(markDistributed(10, 1)).rejects.toBeInstanceOf(
+    await expect(markStaged(10, 1)).rejects.toBeInstanceOf(
       StepNotDistributableError
     );
     expect(mockPrisma.workOrderStep.update).not.toHaveBeenCalled();
@@ -122,7 +122,7 @@ describe("markDistributed", () => {
       })
     );
 
-    await expect(markDistributed(10, 1)).rejects.toBeInstanceOf(
+    await expect(markStaged(10, 1)).rejects.toBeInstanceOf(
       StepNotDistributableError
     );
     expect(mockPrisma.workOrderStep.update).not.toHaveBeenCalled();
@@ -134,16 +134,16 @@ describe("markDistributed", () => {
       makeStep({ state: "Ready" })
     );
 
-    await expect(markDistributed(10, 1)).rejects.toBeInstanceOf(StepNotCompleteError);
+    await expect(markStaged(10, 1)).rejects.toBeInstanceOf(StepNotCompleteError);
     expect(mockPrisma.workOrderStep.update).not.toHaveBeenCalled();
   });
 
   it("rejects an already-distributed step with StepAlreadyDistributedError", async () => {
     mockPrisma.workOrderStep.findUniqueOrThrow.mockResolvedValue(
-      makeStep({ distributedAt: new Date("2026-01-01T00:00:00Z") })
+      makeStep({ stagedAt: new Date("2026-01-01T00:00:00Z") })
     );
 
-    await expect(markDistributed(10, 1)).rejects.toBeInstanceOf(
+    await expect(markStaged(10, 1)).rejects.toBeInstanceOf(
       StepAlreadyDistributedError
     );
     expect(mockPrisma.workOrderStep.update).not.toHaveBeenCalled();
@@ -152,7 +152,7 @@ describe("markDistributed", () => {
   it("does not change step state, WO status, or any other step's Ready derivation", async () => {
     mockPrisma.workOrderStep.findUniqueOrThrow.mockResolvedValue(makeStep());
 
-    await markDistributed(10, 1);
+    await markStaged(10, 1);
 
     // Only workOrderStep.update is called — no workOrder.update, no updateMany.
     expect(mockPrisma.workOrderStep.update).toHaveBeenCalledTimes(1);
@@ -162,19 +162,19 @@ describe("markDistributed", () => {
   });
 
   // Regression guard for FINDINGS_LOG 2026-07-06 critical finding:
-  // distributedAt/AuditLog write path must be fully atomic — an audit write failure
+  // stagedAt/AuditLog write path must be fully atomic — an audit write failure
   // must propagate out of the $transaction callback (no swallowed catch), which causes
-  // Prisma to roll back the entire transaction including the distributedAt stamp.
+  // Prisma to roll back the entire transaction including the stagedAt stamp.
   // This test confirms there is no silent error-swallowing between the update and the
   // audit create that would allow a partial commit.
-  it("propagates audit-write failure so the transaction rolls back the distributedAt stamp", async () => {
+  it("propagates audit-write failure so the transaction rolls back the stagedAt stamp", async () => {
     mockPrisma.workOrderStep.findUniqueOrThrow.mockResolvedValue(makeStep());
     const auditError = new Error("auditLog.create: simulated DB failure");
     mockPrisma.auditLog.create.mockRejectedValue(auditError);
 
-    // markDistributed must reject — not silently succeed — when the audit write fails.
+    // markStaged must reject — not silently succeed — when the audit write fails.
     // In a real Prisma interactive transaction, this propagation causes a full rollback.
-    await expect(markDistributed(10, 1)).rejects.toThrow("auditLog.create: simulated DB failure");
+    await expect(markStaged(10, 1)).rejects.toThrow("auditLog.create: simulated DB failure");
 
     // The update was called (it runs before the audit write inside the callback),
     // confirming the error path is the post-update audit failure, not an earlier guard.

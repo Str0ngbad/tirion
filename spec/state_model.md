@@ -158,10 +158,7 @@ rows with no `stagedAt` as "received, awaiting distribution"). Once `stagedAt`
 is stamped, the row exits the worklist. This provides management and downstream
 processes with visibility into handoff lag between process steps.
 
-**Field note.** The target field name is `stagedAt`. The current build names
-this field `distributedAt` on `WorkOrderStep` (see schema.prisma); a rename
-to `stagedAt` is tracked in the build track. This document uses `stagedAt` as
-the target name throughout.
+**Field note.** The field is named `stagedAt` on `WorkOrderStep` (see schema.prisma). This document uses `stagedAt` throughout.
 
 **Rev 2 forward note.** The downstream staging-lag indicator — where a next-
 process lens shows a row as Ready but flagged "material still in the prior

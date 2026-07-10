@@ -571,10 +571,10 @@ function ReceivingContent({
           <span className="text-xs">{data.subStatusName}</span>
         </FieldRow>
       )}
-      {data.distributedAt && (
-        <FieldRow label="Distributed">
+      {data.stagedAt && (
+        <FieldRow label="Staged">
           <span className="text-xs text-emerald-600 dark:text-emerald-400">
-            {new Date(data.distributedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
+            {new Date(data.stagedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
           </span>
         </FieldRow>
       )}

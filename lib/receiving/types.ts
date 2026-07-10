@@ -53,10 +53,10 @@ export type ReceivingRow = {
   quantity: Decimal; // WO demand qty (sum for batch)
   routingSteps: RoutingStep[];
   indicators: RowIndicator[];
-  // Distribution tracking — for two-state worklist
+  // Staging tracking — for two-state worklist
   receiveStepId: number;           // workOrderStepId of the Receive step (first member for batch)
-  receiveStepIds: number[];        // all member receive step IDs (for batch distribute)
-  distributedAt: Date | null;      // null = not yet distributed; stamped by markDistributed
+  receiveStepIds: number[];        // all member receive step IDs (for batch stage)
+  stagedAt: Date | null;           // null = not yet staged; stamped by markStaged
 };
 
 export type DistributionEntry = {
