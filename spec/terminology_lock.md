@@ -676,9 +676,9 @@ when the Receive step is Skipped (On Hand path).
 **Receiving Sub-Status:**
 | Sub-Status | Meaning |
 |------------|---------|
-| Expected | ETA known. Shipment on its way |
-| Delayed | ETA passed or updated. Note field captures context |
-| Partial | Some quantity received. Remainder pending (note only in Rev 1) |
+| Partial | Partial shipment received; awaiting remainder |
+| Requested Update | Vendor contacted for shipment status update |
+| Delayed | Vendor confirmed shipment delay |
 
 **Rev 2 note:** Full Receipt workflow with partial receipt management, refused
 quantity tracking, putaway confirmation, and vendor performance activates in
