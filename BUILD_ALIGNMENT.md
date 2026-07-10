@@ -34,29 +34,6 @@ artifact match the decision.
 
 ---
 
-## Process doc owed (2026-07-09 session close)
-
-### SOP [NEW] mechanisms — standing hygiene implementation work
-
-Not-yet-built mechanisms from the SOP that require code/hook work:
-
-1. **Session-open ritual enforcement** — the checklist (reviewer-status, tracker phase, open
-   DEVIATIONS, FINDINGS_LOG) is an SOP obligation but is not yet mechanically enforced; Code
-   must remember to run it.
-2. **Phase-close downstream-state assertion as an enforced gate** — phase close should assert
-   child docs are consistent before the "Done" stamp is accepted; currently advisory only.
-3. **Deviation-stub closure enforcement** — open stubs in DEVIATIONS.md surface in the tracker
-   but nothing blocks a phase-close commit if stubs remain unclosed.
-4. **Test-reconciliation-on-deviation** — when a deviation alters service behavior, a hook or
-   checklist item should prompt "update or add tests"; currently informal.
-5. **Clean-suite baseline** — `sanity.test.ts` fails when `DATABASE_URL` is absent (the test DB
-   connection). It should `skip` cleanly so that suite output of "X failed" retains its signal
-   (a real failure, not an environment artifact). Fix: detect missing env var and `it.skip`.
-- **Provenance:** SOP fold 2026-07-09; [NEW] markers in SOP §1, §3, §4, §5.
-- **Nature:** Mix of hook work (items 1–4) and one-line test fix (item 5).
-
----
-
 ## Doc behind decision (doc owed)
 
 ### Sub-status terminology correction
