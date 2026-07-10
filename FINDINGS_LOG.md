@@ -179,12 +179,14 @@ testing. Entries survive across sessions and context turnover.
 
 ### Test-surfaced findings
 
-- **[BUG] Stock-fulfillment test failing — Open**
-  A test in the stock-fulfillment suite fails; flagged pre-existing during the On Hand cycle
-  (not caused by it). Unknown whether stale (encoding pre-reconciliation behavior our
-  state-model changes invalidated) or a real regression. Diagnose next. Possible relation
-  to the open Prisma interactive-transaction rollback finding (2026-07-06) — both could be
-  transaction-atomicity issues; check together.
+- **[BUG] Stock-fulfillment test failing — Resolved 2026-07-10**
+  A test in the stock-fulfillment suite was flagged as failing (pre-existing before the On
+  Hand cycle; 2026-07-08 log entry). Diagnosed 2026-07-10: **all 21 tests pass green**.
+  Original red cause is UNDETERMINED — could be a transient env/import issue at the time of
+  logging, or silently fixed by the state-model reconciliation commits (750387d, e27090f,
+  f277d7d, 2bf8320, bd0db4d) that landed after the entry was written. Not confirmed which.
+  False-green check passed: 21 `it()` blocks, no `.skip`/`.todo`/`.only`, no gutted
+  assertions. Suite is substantively testing mocked-Prisma business logic. Gate is clear.
 
 - **[FINDING] On Hand audit convention diverges from Stock Fulfillment — Open**
   `markOnHand` writes per-step `StepStateChanged(Skipped)` + keeps `PurchaseOnHand` action;
