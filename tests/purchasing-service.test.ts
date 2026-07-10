@@ -310,10 +310,13 @@ describe("createSupplyOrder", () => {
     expect(result.supplyOrderId).toBe(99);
     expect(result.lineCount).toBe(1);
     expect(result.coveredWoIds).toContain(1);
-    // completeStepAndAdvance called for the Purchase step
+    // completeStepAndAdvance called for the Purchase step with completedQty = WO demand
     expect(mockCompleteStepAndAdvance).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ workOrderStepId: 10 })
+      expect.objectContaining({
+        workOrderStepId: 10,
+        completedQty: new Prisma.Decimal(10),
+      })
     );
   });
 

@@ -741,6 +741,9 @@ export async function createSupplyOrder(
 
           await completeStepAndAdvance(tx, {
             workOrderStepId: purchaseStep.workOrderStepId,
+            // CompletedQty at Purchase = procurement coverage = WO demand quantity.
+            // See spec/state_model.md uniform-CompletedQty rule (HR9 removed).
+            completedQty: wo.quantity,
             actingUserId,
           });
 
