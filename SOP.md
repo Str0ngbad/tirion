@@ -193,7 +193,9 @@ consultant adjudicates anything that comes back wrong):
 - All planned parts of the phase are complete.
 - **Downstream-state assertion:** entities this phase produces are verified (via
   Playwright/DB, on real data) to carry the states/flags the next phase's
-  candidacy/entry logic requires.
+  candidacy/entry logic requires. The PASS result is recorded in `PHASE_CHECKS.md`
+  and the closing commit carries a `Phase-Close: <N>` trailer; the pre-commit gate
+  enforces both. See `CLAUDE.md` for the mechanics. **[XREF]**
 - `OPEN_DECISIONS.md` entries anchored to this phase's close are decided.
 - Roadmap Status table and `project_tracker.md` updated to reflect reality.
 - Tests reconciled to any deviations landed during the phase (a behavior change

@@ -533,12 +533,38 @@ This project uses a Claude Code hook system to automate project maintenance.
 Hooks fire deterministically on every commit — they are not subject to
 your judgment about whether they should run.
 
-The hook system is configured as a single `PostToolUse` entry on the `Bash`
-matcher in `.claude/settings.json`. That entry invokes `.claude/hooks/dispatch.sh`,
-which routes to the four maintenance scripts when the bash command was a
-`git commit`. All other bash commands pass through unaffected.
+The hook system uses two dispatchers registered in `.claude/settings.json`:
 
-**A fifth hook** goes inside `dispatch.sh` as an additional function — never as a separate `PostToolUse` entry. (The dispatcher-vs-multiple-entries rationale is in `dispatch.sh`'s header comment.)
+- **`PreToolUse` / Bash → `pre_commit_dispatch.sh`** — gates every `git commit` before it runs. Fast-paths to exit 0 for all non-commit Bash commands.
+- **`PostToolUse` / Bash → `dispatch.sh`** — runs the four maintenance scripts after every `git commit`.
+
+Both dispatchers read stdin exactly once. **Never add a second entry under the same event + matcher** — two entries each call `cat` on stdin and only the first receives the payload; the second sees empty input and silently never fires. (Full rationale in each dispatcher's header comment.)
+
+**Adding new gates or post-commit hooks:** new pre-commit gates go inside `pre_commit_dispatch.sh` as additional functions; new post-commit maintenance scripts go inside `dispatch.sh`. Never add a new settings entry for either event.
+
+**Pre-commit gates (`.claude/hooks/pre_commit_dispatch.sh`):**
+
+Two gates run before every `git commit`:
+
+1. **Deviation-stub closure** — scans `DEVIATIONS.md` for open stubs (`**Status:** Captured (rationale TBD)`).
+   - Open stubs on a normal commit: non-blocking warning only (lists stub titles, exit 0).
+   - Open stubs on a phase-close commit (`Phase-Close: <N>` trailer present): **blocked** (exit 2) — fill the stubs first.
+
+2. **Phase-close receipt** — active only when a `Phase-Close: <N>` trailer is present.
+   - Checks `PHASE_CHECKS.md` for a PASS line matching phase N.
+   - No PASS line found: **blocked** (exit 2).
+   - PASS line present: gate passes.
+
+**Phase-close protocol (work-time procedure):**
+
+To close a phase:
+1. Run the downstream-state assertion (Playwright / DB query on real data per SOP §3.3).
+2. Write the PASS line to repo-root `PHASE_CHECKS.md`:
+   `Phase <N>: <downstream condition verified>. PASS — <YYYY-MM-DD>.`
+3. Commit that update as a standalone `chore:` commit.
+4. Then make the phase-close commit with a `Phase-Close: <N>` trailer in the message body.
+
+The pre-commit gate blocks the close commit if the PASS line is absent or any deviation stubs are still open.
 
 **Sandbox restriction on `.claude/**` write paths:** allow-rules in `.claude/settings.json` do NOT override the Claude Code sandbox restriction on `.claude/**` paths. A sub-agent cannot write into `.claude/**` even with an explicit allow-rule in settings. Work around this by having the sub-agent write to a repo-root intermediate file and letting the hook shell script (which runs outside the sandbox) do the final move.
 
