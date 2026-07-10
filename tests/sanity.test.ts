@@ -1,13 +1,18 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { prisma } from "@/lib/db/client";
+import type { PrismaClient } from "@prisma/client";
 
-describe("Database connectivity", () => {
+// Top-level import of lib/db/client throws at module init when DATABASE_URL is
+// absent. Lazy-import inside the suite so skipIf can intercept first.
+describe.skipIf(!process.env.DATABASE_URL)("Database connectivity", () => {
+  let prisma: PrismaClient;
+
   beforeAll(async () => {
+    ({ prisma } = await import("@/lib/db/client"));
     await prisma.$connect();
   });
 
   afterAll(async () => {
-    await prisma.$disconnect();
+    await prisma?.$disconnect();
   });
 
   it("can connect to the database and run a trivial query", async () => {
