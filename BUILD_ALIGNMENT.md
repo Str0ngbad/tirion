@@ -36,53 +36,6 @@ artifact match the decision.
 
 ## Process doc owed (2026-07-09 session close)
 
-### CLAUDE.md reconciliation — ADD + SUBTRACT pass
-
-- **Owed:** Focused ADD + SUBTRACT pass on CLAUDE.md to sharpen it and align with SOP.
-  - **ADD** (three things discovered this session):
-    1. Report-back contract per SOP §2.4: every report-back must include files-touched line,
-       source-material-consulted blocking requirement, and STOP triggers.
-    2. `.claude/**` sandbox-sensitive-path fact: allow-rules in settings.json do NOT override
-       the sandbox restriction on `.claude/**` paths — discovered when the review write path
-       needed a shell workaround.
-    3. Self-review write path: `.review-pending.md` → shell append pattern replaces any
-       documented tee-to-log.md path; update CLAUDE.md to reflect the actual working path.
-  - **SUBTRACT:** CLAUDE.md is too long; dilutes Code's attention. Redistribute
-    process/workflow/rationale content that now belongs in SOP.md into the SOP (or delete if
-    stale). CLAUDE.md must retain only what Code needs AT WORK-TIME: conventions, constraints,
-    commit format, report-back contract, environment facts.
-  - **VERIFY:** After the pass, reconcile every SOP [XREF] marker against the resulting
-    CLAUDE.md — the SOP cross-references it for conventions/commit-format/testing; confirm each
-    [XREF] still holds after redistribution.
-- **Provenance:** 2026-07-09 session — SOP fold, sandbox discovery, report-back SOP §2.4.
-- **Nature:** Living doc edit (CLAUDE.md is not a locked spec). No deviation footers.
-- **RATIONALE — why length matters and why this is redistribution, not trimming:**
-  CLAUDE.md is loaded into every Code session's context window. Length is not a style concern —
-  a longer CLAUDE.md dilutes Code's attention span across the file, which makes Code follow its
-  instructions *worse*. The goal is signal density, not word count. The SUBTRACT pass cuts for
-  signal, not brevity.
-  The SOP now exists as the natural relief valve. CLAUDE.md historically bloated because it had
-  nowhere else to put process/workflow/rationale. That content now has a home: SOP.md. So this
-  is a REDISTRIBUTION between CLAUDE.md and SOP.md — content moves to its right home; nothing
-  load-bearing is deleted. The result should be a shorter CLAUDE.md that is *sharper*, not one
-  that loses meaning.
-- **PER-LINE TEST (the executor's decision rule):** For each paragraph/section in CLAUDE.md,
-  ask: "Does Code need this AT WORK-TIME — is it a convention, constraint, commit-format rule,
-  report-back contract, or environment fact that Code applies *while doing the task*?" If yes,
-  it stays in CLAUDE.md. If it is process narrative, workflow rationale, background history, or
-  decision context — it moves to SOP.md (or is deleted if stale and not worth preserving). When
-  in doubt, ask: would a new Code window, mid-task, use this line? If no, it does not belong in
-  CLAUDE.md.
-- **PREREQUISITE — read SOP.md in full before starting this reconciliation.** The task is a
-  redistribution between two documents; executing it without knowing what SOP.md already
-  contains will produce duplication (content that moved now appears in both) or misplacement
-  (content moved to SOP that SOP already covers differently). Read `SOP.md` in full first. Also
-  verify every SOP `[XREF]` marker against the resulting CLAUDE.md as a final step — the SOP
-  cross-references CLAUDE.md for conventions, commit format, and testing standards; each
-  `[XREF]` must still hold after redistribution.
-
----
-
 ### SOP [NEW] mechanisms — standing hygiene implementation work
 
 Not-yet-built mechanisms from the SOP that require code/hook work:
