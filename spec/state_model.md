@@ -397,7 +397,8 @@ Supply Order table and `SupplyOrderLineAllocation` junction table exist in Rev
 Supply Order line satisfying many WOs without batching — plus vendor performance
 tracking. One-state partial receipt (accruing `receivedQty` while the Receive
 step stays incomplete) is Rev 1 behavior; the multi-WO allocation split and
-Supply Order Exception overlay are Rev 2.
+Supply Order Exception overlay are deferred pending OD-1 (a within-Rev-1
+timing decision, anchored to Phase 9 close).
 
 ---
 
@@ -443,18 +444,20 @@ without any receipt event — damage, excessive delay, or other unmodeled cases
 **Staged.** Once the Receive step is Complete, `stagedAt` governs the row's
 exit from the Receiving worklist. See the Staging subsection under Object 1.
 
-**Exception is Rev 2.** Short and overage scenarios do NOT create Supply Order
-Exceptions in Rev 1. The standard HR7 blocker carries the operational stop for
-short receipts; overage routes silently to stock. The white-flag / Purchasing
-resurfacing overlay is deferred to Rev 2.
+**Exception — deferred pending OD-1.** Short and overage scenarios do NOT
+create Supply Order Exceptions in Rev 1. The standard HR7 blocker carries the
+operational stop for short receipts; overage routes silently to stock. The
+white-flag / Purchasing resurfacing overlay is deferred pending OD-1 (a
+within-Rev-1 timing decision, anchored to Phase 9 close).
 
 ### Rev 2 Foundation
 
 Receipt table exists in Rev 1 schema as a reference record. What activates
 in Rev 2 is: full Receipt workflow with structured receipt events, refused
 quantity tracking, putaway confirmation, multi-WO allocation splits, and
-vendor performance tracking. The Supply Order Exception / white-flag /
-Purchasing resurfacing overlay also activates in Rev 2.
+vendor performance tracking. The Supply Order Exception / white-flag / Purchasing resurfacing overlay
+is deferred pending OD-1; if OD-1 defers rather than includes, it carries
+to Rev 2.
 
 ---
 
