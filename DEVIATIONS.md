@@ -2354,3 +2354,45 @@ not yet reconciled. Specifically:
   revised), Cluster 6 (Receiving revised), Hard Rules Summary (HR41-42 appended)
 
 ---
+
+## 2026-07-10 — rename distributedAt→stagedAt to match locked terminology
+
+**Phase:** Phase 7 — Receiving Lens
+**Spec section:** spec/state_model.md, spec/terminology_lock.md
+**Discovered by:** Build track alignment check prior to Receiving surface rebuild.
+**Status:** Resolved
+**Commit:** 7a12299bff78eb6e6cceae338ab36ee46428a226
+
+### What was discovered
+
+`WorkOrderStep.distributedAt` and associated symbols (`distributedByUserId`,
+`markDistributed`, `StepDistributed` AuditAction) used the wrong term. The term of
+record had been locked as `stagedAt` / `markStaged` / `StepStaged` in the spec corpus
+(terminology commit `2bf8320`) but the build had never been updated to match.
+
+### Resolution
+
+Full mechanical rename across 19 files in commit `7a12299`:
+- Prisma schema: `distributedAt → stagedAt`, `distributedByUserId → stagedByUserId`
+- Migration `20260710000001_rename_distributed_to_staged`: RENAME COLUMN (data preserved)
+- AuditAction renamed in-place via UPDATE (integer FK in AuditLog unaffected)
+- All services, types, API routes, hooks, UI components, and test file updated
+- Spec "pending rename" build notes in `state_model.md` and `terminology_lock.md` removed
+
+### Files affected
+
+`prisma/schema.prisma`, `prisma/migrations/20260710000001_rename_distributed_to_staged/migration.sql`,
+`prisma/seed.ts`, `lib/work-orders/step-distribution.ts`, `lib/receiving/service.ts`,
+`lib/receiving/types.ts`, `lib/detail/types.ts`, `lib/detail/process-builders/receive.ts`,
+`lib/detail/wo-detail-service.ts`, `lib/detail/batch-detail-service.ts`,
+`lib/api/receiving.ts`, `app/api/v1/receiving/route.ts`,
+`app/api/v1/work-orders/[id]/steps/[stepId]/distribute/route.ts`,
+`app/(receiving)/receiving/page.tsx`, `components/detail-panel/sections/panel-process-section.tsx`,
+`tests/step-distribution.test.ts`, `spec/state_model.md`, `spec/terminology_lock.md`, `BUILD_ALIGNMENT.md`
+
+### Tests reconciled?
+
+`tests/step-distribution.test.ts` updated to new symbols (`markStaged`, `stagedAt`,
+`StepStaged`). All 8 tests pass. No behavior change — rename only.
+
+---
