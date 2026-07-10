@@ -57,6 +57,10 @@ _To be filled in._
 
 _To be filled in._
 
+### Tests reconciled?
+
+_Update or add tests for the changed behavior, or note why none are needed._
+
 ---
 STUB
 
