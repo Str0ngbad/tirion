@@ -2,405 +2,309 @@
 
 ## Purpose
 
-The Receiving Lens supports the receipt of purchased materials and components
-arriving from vendors. The receiver records what arrived, allocates it to the
-Work Orders that have been waiting for it, surfaces exceptions back to
-Purchasing when arrivals don't match orders, and triggers downstream routing
-for satisfied WOs.
+The Receiving Lens supports receipt of purchased materials and components
+arriving from vendors. The receiver records what physically arrived against
+what was ordered, then hands the material off to the next process.
 
-The Supply Order is the receiver's primary entity. Tirion's other process
-lenses operate on Work Orders directly; receiving operates on Supply Orders
-because that's the natural unit of physical arrival — vendors ship Supply
-Orders, not WOs. The Receiving Lens grid provides WO-level context for
-allocation decisions, but the action surface for satisfaction is the Supply
-Order modal.
+The **Production Row** — a Work Order or Production Batch — is the receiver's
+primary object, consistent with every other execution lens. The **Supply
+Order** is a reference and grouping construct (a truck arriving is a Supply
+Order arriving), but it carries no receiving workflow logic and drives no
+automatic state transitions. This reverses the prior spec's "Supply Order is
+the primary entity" framing: the SO groups and contextualizes; the Receive
+`WorkOrderStep` is the unit of action.
+
+Cross-ref: `state_model.md` Object 5 (Supply Order), Object 6 (Receipt /
+Receive WorkOrderStep).
+
+---
+
+## The 1:1 Constraint (Foundational)
+
+In Rev 1 a Supply Order line maps to exactly **one** Work Order or Production
+Batch (`state_model.md` Object 5, Rev 1 Constraints).
+
+This is a **front-end operational** simplification, not a backend teardown.
+The absence of material handling is the constraint that makes 1:1 the
+operational reality: identical parts across many WOs are absorbed by batching
+(the batch is the singular ordered unit), and raw material feeding many
+different part numbers requires the raw-material handling workflows that Rev 1
+does not have. The Supply Order line encodes what was ordered *for* a specific
+WO or Batch; it is not an allocation pool to be divided at receiving time.
+
+The backend deliberately retains one-to-many structure. The
+`SupplyOrderLineAllocation` junction table exists in the Rev 1 schema and is
+**intentionally preserved** as forward accommodation. In Rev 2, material
+handling activates multi-allocation partial receipt, where a single physical
+entity — one 1"×2"×12' 1018 bar, say — satisfies multiple WOs. Rev 1
+simplifies the *surface* (no allocation-decision UI) while the schema stays
+ready for Rev 2. Because the Rev 1 mapping is already 1:1, there is no
+allocation decision to make at receipt: all of the prior spec's allocation
+machinery — Unallocated-Qty columns, per-line allocation sub-lists,
+receiver-decides-which-WOs-to-satisfy — is removed from the surface, not from
+the schema.
 
 ---
 
 ## Visibility Rules
 
-A Production Row appears in the Receiving Lens when ALL of the following
-are true:
+A Production Row appears in the Receiving Lens when ALL of the following hold:
 
-- WOStatus = `Open`
-- The WO has at least one associated SupplyOrderLineAllocation
-- The WO's Receive WorkOrderStep is Incomplete (not yet Complete or Skipped)
+- The WO's Receive `WorkOrderStep` is not yet Complete or Skipped, **OR** is
+  Complete but `stagedAt IS NULL`
 - Parent Project is Active (not Archived)
 - WO is not Cancelled
 
-A Production Row leaves this lens when:
+A Production Row **stays** in the lens after the Receive step goes Complete,
+as long as `stagedAt` is null — surfaced as "received, awaiting staging." It
+**leaves** the lens when:
 
-- The Receive step is marked Complete (all allocations satisfied), OR
+- `stagedAt` is stamped (physical handoff to the next process acknowledged), OR
 - The WO is Cancelled (terminal — excluded from operational visibility)
 
-Cancelled WOs are excluded from this lens entirely. Their associated
-SupplyOrderLineAllocations may still exist for vendor record keeping but the
-WOs themselves do not surface here.
+This is the general execution-lens **custody pattern**: a row remains on the
+process worklist until the material is handed off downstream, not merely until
+the process step completes. Receiving is the first lens to implement it
+(`state_model.md` Object 1, Staging). The exit gate is Staged, not Received.
 
 ---
 
-## Two Workflow Patterns
+## Two-Gate Lifecycle
 
-The Receiving Lens supports two distinct workflows, both initiated from the
-Supply Order modal accessed via the WO side panel.
+Receiving has two distinct gates:
 
-### Workflow 1: Full-Line Satisfaction (Standard Case)
+- **Gate 1 — Received.** The Receive step transitions to Complete at the moment
+  of receipt, via the standard `WorkOrderStep` state machine. On Complete,
+  `CompletedQty` is written (the accepted arrived quantity), and the next
+  routing step derives Ready per normal HR rules.
+- **Gate 2 — Staged.** `stagedAt` is an orthogonal, nullable timestamp on
+  `WorkOrderStep` — **not** a StepState. It does **not** gate Ready-derivation
+  (the next step is Ready as soon as Receive is Complete, regardless of
+  staging). It is stamped when the receiver acknowledges physical handoff of the
+  material to the next process's staging area.
 
-The most common case: a Supply Order Line arrives in full (or the final
-shipment of a partial sequence completes the line).
+A downstream step may therefore be Ready while the received material is still
+physically in Receiving's hands (not yet Staged). That handoff lag is
+intentional and visible; a Rev 2 downstream indicator will surface it in the
+consuming lens.
 
-1. Receiver selects any WO connected to the arriving line, opens the side
-   panel, navigates to the Supply Order
-2. In the Supply Order modal, receiver clicks "Mark Line Fulfilled" on the
-   relevant Supply Order Line
-3. System satisfies all WOs allocated to that line in one atomic action
-4. One combined Distribution Popup fires showing each satisfied WO and its
-   next routing destination
-5. Receiver physically routes the items per the popup's instructions
-6. Receiver closes the popup; satisfied WOs leave the Receiving Lens
-
-### Workflow 2: Partial Allocation (Exception Case)
-
-When material trickles in across multiple shipments and the receiver must
-manually decide which WOs to satisfy:
-
-1. Receiver records partial qty received on the Supply Order Line via the
-   modal
-2. Recording partial qty does NOT auto-satisfy any WO — the system tracks
-   "received but not yet allocated" material
-3. Receiver navigates back to the Receiving Lens grid for full WO context
-   (due dates, batches, customers, downstream processes) — context the
-   Supply Order modal can't surface
-4. Receiver clicks individual WO rows in the Receiving Lens grid to mark
-   them received (allocates received material to that WO)
-5. Each WO satisfaction triggers an individual Distribution Popup for that WO
-6. When the final shipment arrives, receiver clicks "Mark Line Fulfilled" —
-   any remaining unsatisfied WOs on the line are auto-satisfied with their
-   distribution popups firing in a combined display
+Cross-ref: `state_model.md` Object 1 (Staging subsection); `terminology_lock.md`
+Staged.
 
 ---
 
-## The Supply Order Modal
+## Receive State Machine
 
-The Supply Order modal is the primary surface for receiving actions. Opened
-from the Receiving Process-Specific Section in any WO's side panel.
+Received quantity is entered **at** mark-received — it is a write, not a read
+of a pre-existing value. The receiver reconciles the packing slip against the
+order and records what arrived. Five outcomes (`state_model.md` Object 6):
 
-### Modal Header
+| Outcome | Condition | Receive step | Downstream effect |
+|---|---|---|---|
+| **Full** | received ≥ ordered | → Complete; `CompletedQty` = accepted arrived qty | HR7 passes (`CompletedQty` ≥ Demand). Stage action becomes available |
+| **Partial** | received < ordered; more expected | stays incomplete (Awaiting); sub-status → Partial | `CompletedQty` stays null (written only at completion), keeping HR7 dormant. `SupplyOrderLine.receivedQty` accrues the received-to-date total. Row holds. The WO carries ONE state — never split across received/unreceived portions |
+| **Short** | received < ordered; nothing further coming | → Complete; `CompletedQty` = accepted arrived qty (< Demand) | HR7 fires automatically: `CompletedQty` < Demand creates the standard under-demand Blocker (Object 4). Row holds in Blocked pending resolution — Cleared, WO Split, or Routing Rollback (Demand Adjustment is Rev 2) |
+| **Overage** | received > ordered | → Complete silently; `CompletedQty` = accepted arrived qty (≥ Demand) | HR7 passes. No flag, no blocker. Excess routes to stock at Distribution per existing over-production handling |
+| **Blocked** | — | Blocked reachable without any receipt event | Damage, excessive delay, or other unmodeled cases. No quantity required. Standard blocker creation from Ready/Started |
 
-- Vendor name
-- Supply Order ID
-- Status (Ordered / Partial Received / Closed)
-- Order Date
-- Tracking Reference (if any)
-- Supply Order ETA (line-level ETA propagation source — see ETA Management
-  below)
+On any downward quantity entry (received < ordered), the receiver is **forced
+to choose** Partial (more coming) or Short (nothing further coming) — the
+system cannot infer intent. Partial holds the row incomplete; Short completes
+it into the HR7 blocker path. Receive is not HR7-exempt.
 
-### Lines Section
-
-Each Supply Order Line displayed with:
-
-| Field | Notes |
-|-------|-------|
-| Part / Material | Item being ordered |
-| Ordered Qty | From Supply Order — read-only |
-| Received Qty | Cumulative received-to-date |
-| Allocated Qty | Total received qty that has been allocated to specific WOs |
-| Unallocated Qty | Computed: Received − Allocated. Material physically present but not yet assigned to a WO |
-| Status | Awaiting / Partial Received / Fulfilled |
-| Exception Indicator | Visible if line has an active Exception flag (see Exception Mechanism) |
-| Allocations Sub-list | Per-WO breakdown — see below |
-
-### Per-Line Allocations Sub-list
-
-Under each line, a sub-list shows every WO with an allocation against this
-line:
-
-| Field | Notes |
-|-------|-------|
-| WO ID | The allocated WO |
-| Project + Top-Level Reference | Context for the receiver |
-| Allocated Qty | The WO's portion of the Supply Order Line |
-| Status | Awaiting / Satisfied — visually distinct (e.g., green for Satisfied) |
-| Satisfaction Date | When this WO was satisfied (if applicable) |
-
-### Modal Actions
-
-| Action | Where | When Available | Effect |
-|--------|-------|----------------|--------|
-| Mark Line Fulfilled | Per line | Always (unless line already Fulfilled) | Satisfies all unsatisfied WOs on this line; fires combined Distribution Popup |
-| Record Partial Receipt | Per line | When line not yet Fulfilled | Updates Received Qty without satisfying any WO. Used for partial shipments |
-| Set Line Exception | Per line | Always | Opens Exception modal; flags the line for Purchasing follow-up |
-| Clear Line Exception | Per line | When Exception is set | Opens Clear Exception modal; removes flag with resolution note |
-| Update Line ETA | Per line | Always | Updates Supply Order Line ETA. **Always propagates to all member WO ETAs** (per spec decision; see ETA Management) |
+**Invariant — one state machine, two entry points.** The card and the detail
+panel are two *triggers* into a single mark-received / mark-staged state
+machine, never two independent setters. Editable panel state routes through the
+same flow. Were they independent, a row could reach Received with no quantity
+recorded, or Short without the blocker firing.
 
 ---
 
-## Marking WO Satisfaction from the Lens Grid
+## Card Block Set
 
-When the receiver navigates to the Receiving Lens grid (typically during
-Workflow 2 partial allocation):
+Cards group under their Supply Order (see grouping below). Each card, left to
+right:
 
-### Grid Display
+| Slot | Content |
+|---|---|
+| Leading slot | Empty before receipt. After Received: a **Staged checkbox** — a single-row toggle stamping/clearing `stagedAt`. Not Purchasing's multi-select machinery |
+| Part | Part name / part number |
+| Material | Stock size / spec |
+| Packing-slip block | Vendor part # · ETA — kept for slip reconciliation at the dock |
+| Project block | Line 1: project chip + qty ordered. Line 2: due date + priority. Qty renders as "received/ordered" (e.g. 8/10) only when received ≠ ordered |
+| Next-process chip | The downstream process chip only — no date (ETA does not stack here) |
+| Status region | Awaiting / Received + sub-status · received qty (entered at mark-received) |
+| Indicators | Standard row indicators (see Row Indicators) |
 
-The grid surfaces WOs awaiting receipt with full operational context:
-
-| Column | Notes |
-|--------|-------|
-| WO ID | |
-| Part / Material | What this WO needs |
-| Required Qty | The WO's allocation |
-| Project | Project context |
-| Top-Level Reference | Project structure context |
-| Customer | Pulled from Project metadata |
-| Due Date | Pulled from Project; helps prioritize allocation |
-| Batch | If WO is batched, shows batch ID and member count |
-| Next Process | What this WO does after receiving (helps receiver understand routing) |
-| Supply Order Line | Source line for this WO's allocation |
-| Line Status | Status of the source Supply Order Line (Awaiting / Partial / Fulfilled) |
-| Unallocated Available | Of the Line's received-but-unallocated material, the qty available |
-| Indicators | Row Indicators per `terminology_lock.md` Cluster 9: Red Flag (Blocker), Yellow Flag (Definition Change Flag), White Flag (Supply Order Exception). Display order: Red → Yellow → White |
-| Action | "Mark Received" button — see Action below |
-
-### Mark Received Action
-
-Clicking "Mark Received" on a WO row in the Receiving Lens grid:
-
-1. Marks this WO's allocation as satisfied (allocated qty consumed from the
-   Line's unallocated pool)
-2. Fires the Distribution Popup for this WO showing its next routing
-   destination
-3. Receiver routes the material per the popup
-4. Receiver closes the popup; the WO leaves the Receiving Lens
-
-The system does NOT prevent the receiver from marking WOs received when
-unallocated material is insufficient to cover the WO's allocation. Per
-Tirion's "permissive system, thoughtful manager" principle, all changes are
-auditable but not constrained. If the receiver makes an allocation error,
-the audit trail captures it and downstream processes (or other receivers)
-will surface the issue.
+Dropped relative to the Purchasing card: the Cost block, the Proc-Type block,
+and the SO-create checkbox.
 
 ---
 
-## ETA Management
+## Supply Order Grouping
 
-ETAs exist at two levels:
+Cards group by Supply Order — a truck arriving is a Supply Order arriving, so
+the SO is the natural grouping unit. The SO **group header** carries
+shipment-level facts that do not belong on individual rows:
 
-- **Supply Order Line ETA**: when the line is expected to be received
-- **Per-WO ETA**: when each WO is expected to receive its allocation
+- Supply Order reference
+- **Vendor** (header, not per-row)
+- **Group ETA** — shown on all member rows; editable per-row for
+  partial-shipment divergence
 
-Both are independently editable. Per-WO ETAs are not derived from the
-Supply Order Line ETA — they are separate attributes that may legitimately
-diverge (e.g., a Line ETA of "next Tuesday" but specific WO ETAs of "this
-Friday for WO A, next week for WO B" if material is being released to WOs
-in stages).
-
-### Line ETA Propagation Rule
-
-Per the focused design session decision: **updating the Supply Order Line
-ETA always propagates to all associated member WO ETAs.**
-
-When the receiver updates a Line ETA in the Supply Order modal:
-- All WOs allocated to this line have their ETA updated to match
-- AuditLog entries written for each WO's ETA change
-- The propagation happens atomically with the Line ETA save
-
-If the receiver wants to update individual WO ETAs differently (e.g., one
-WO is expedited beyond the line's general ETA), they edit the WO's ETA
-directly in the WO's side panel or row inline edit. Per-WO edits do not
-propagate up to the Line ETA — the Line ETA remains the receiver's general
-expectation, individual WOs can vary.
-
-### Per-WO ETA Edit Surfaces
-
-- WO row inline edit in the Receiving Lens grid
-- Side panel ETA field
-- Project View row inline edit (managers updating ETAs from the planning
-  surface)
-
-Edits in any surface fire AuditLog entries.
+A lightweight ETA edit on the group header cascades to all non-diverged member
+rows. This is the one surviving responsibility of the removed Supply Order
+modal: the ETA-cascade job moves to the group header.
 
 ---
 
-## Exception Mechanism (Supply Order Line Level)
+## ETA Model
 
-When a Supply Order Line arrives with problems (cut-too-short, damaged,
-wrong item, vendor sent something different than ordered):
+The prior two-level Line-ETA-vs-WO-ETA machinery collapses under the 1:1
+constraint to two lines:
 
-### What the Receiver Does
+- **SO ETA** — the shipment default, shown on all member rows via the group
+  header
+- **Per-row WO ETA** — an editable override; divergence is flagged on the row
 
-1. Does NOT mark the line Received or Fulfilled (would falsify the audit
-   trail with "received what was ordered" when reality differs)
-2. Sets a Line Exception via the Supply Order modal
-3. Creates Blockers on the affected WOs separately (per `blocker_spec.md`)
-   to handle operational consequences
-
-### Set Exception Modal
-
-- Single text field: Exception note (required) — describes what's wrong
-- Confirm / Cancel
-- On confirm:
-  - Line's `hasException` flag set to true
-  - Exception note, creator, timestamp recorded
-  - AuditLog entry written
-  - Visual indicator appears on the line in the modal and on the lens grid
-- After confirm: receiver creates Blockers on affected WOs with operational
-  details
-
-### Clear Exception Modal
-
-Available to anyone (typically Purchasing after resolving with the vendor):
-
-- Single text field: Resolution note (required) — describes what was done
-- Confirm / Cancel
-- On confirm:
-  - Line's `hasException` flag set to false
-  - Resolution note, resolver, resolution timestamp recorded
-  - Original exception note and timestamp preserved in audit trail
-  - AuditLog entry written
-  - Visual indicator removed
-- After confirm: Purchasing typically continues working with vendor (e.g.,
-  updates ETA, places replacement order, etc.) via standard Purchasing Lens
-  workflows
-
-### Exception vs. Blocker Distinction
-
-- **Exception** is procurement-side signal at the Supply Order Line level —
-  flags the line for Purchasing follow-up, doesn't directly block work
-- **Blocker** is operational-side mechanism at the WO level — stops the WO
-  in Blocked state pending resolution
-
-A receiver dealing with a problematic shipment typically creates both: the
-Exception communicates to Purchasing that there's a vendor issue to address;
-the Blockers prevent downstream work on the affected WOs until the issue is
-resolved.
-
-The Receiving spec explicitly does NOT use a "refusal" mechanism. Quality
-problems become Blockers + Line Exceptions, not refused receipts.
+The SO-header ETA edit cascades to non-diverged member rows. Per-row edits do
+**not** propagate back up. (This replaces the prior spec's RV-7 / RV-8
+propagation rules and their supporting machinery.)
 
 ---
 
-## Distribution Popup
+## Detail Panel — Process-Specific Section
 
-After a receipt action satisfies one or more WOs, a popup fires showing the
-next routing destination for each satisfied WO. This pattern is shared with
-the Distribution Lens completion modal (see `distribution_lens_spec.md`).
+The Receiving detail lives in the Process-Specific Section of the shared Detail
+Panel — item 4, rendered between Routing Detail and Dependency Context per
+`detail_panel_spec.md`. The panel is per-row, so the Supply Order identity is
+stated explicitly here (no grouping inside the panel). The section is
+internally organized into three sub-groups:
 
-### Single WO Satisfied (Workflow 2 partial allocation)
+**Sub-group 1 — Supply Order (read-only):**
+SO ID · Vendor · Order date · SO status · SO ETA
 
-Popup shows:
-- WO ID + Part Number
-- Next Routing Step (process type + specific station if assigned)
-- Physical Destination (station / project bay / stock)
-- Confirm / Close
+**Sub-group 2 — Receipt (the workhorse; management's control point):**
 
-### Multiple WOs Satisfied (Workflow 1 line fulfilled)
+- Ordered qty (read-only)
+- Received to-date (read-only) — `SupplyOrderLine.receivedQty`
+- Receipt state (editable — routes through the mark-received state machine,
+  never a naked setter)
+- Receipt sub-status (editable: **Delayed / Partial / Requested Update**)
+- WO ETA (editable; defaults from SO ETA; divergence flagged)
+- Received at (timestamp; read-only once set)
+- Staged state (Awaiting Staged / Staged; editable; appears only once Received.
+  No "Staged by" field — single-operator assumption at this shop's scale)
 
-Combined popup shows:
-- Per-WO list with WO ID, Part Number, Next Routing Step, Physical Destination
-- Grouped by destination station (so receiver can stage the whole shipment
-  efficiently)
-- Confirm All / Close
+**Sub-group 3 — Process Notes:**
+Append-only, timestamped, attributed, scoped to the Receive step.
 
-The popup is a routing aid — it does not require interaction beyond
-acknowledgment. The state changes (WO satisfaction, step advancement) have
-already committed when the popup fires.
-
----
-
-## Side Panel — Process-Specific Section
-
-The shared Detail Panel structure (per `detail_panel_spec.md`) handles
-Header, Status, Routing Detail, Dependency Context, Batch Context, Pending
-Definition Changes, Blocker Section, WO-level Notes, and Actions.
-
-This lens's Process-Specific Section content (rendered between Routing Detail
-and Dependency Context per the shared structure) is intentionally minimal —
-the primary action surface is the Supply Order modal:
-
-| Field | Editability | Notes |
-|-------|-------------|-------|
-| Associated Supply Order | Read-only reference | Click to open Supply Order modal |
-| Supply Order Line(s) | Read-only display | Per allocation: line item, ordered qty, received-to-date, this WO's allocated qty, satisfaction status |
-| Receipt Status | Read-only computed | "Awaiting receipt" / "Satisfied" derived from this WO's allocation state |
-| Putaway Destination | Read-only computed | Where this material routes (next station / project bay / stock) — derived from Part's routing template |
-| Per-WO ETA | Editable per step state and permission | Editable independently of Supply Order Line ETA |
-| Process Sub-Status | Editable per step state and permission | Per ProcessTypeSubStatus seed |
-| Process Notes | Editable, append-only | Free text; timestamped and attributed; newest at top. Scoped to the Receiving step |
-
-### Open Supply Order Action
-
-Click the "Associated Supply Order" link to open the Supply Order modal.
-This is the receiver's primary navigation path from a WO into the Supply
-Order surface where most receiving actions happen.
+The prior spec's separate staging-destination field is dropped as redundant
+with the adjacent Routing Detail section, which already shows the next step and
+its destination. *Watch item:* if Routing Detail does not make the staging
+destination clear enough in practice, a destination line returns to Sub-group 2
+as a deferred concern.
 
 ---
 
-## Receipt Number Tracking
+## Row Indicators
 
-Rev 1 does NOT track structured receipt events. There is no Receipt entity
-in the schema; the slip/invoice reference is not captured as a structured
-field.
+Per `terminology_lock.md` Cluster 9, display order Red → Yellow → White:
 
-This is a deliberate Rev 1 simplification. The audit log captures every
-change to Supply Order Line state (received qty updates, satisfaction
-events, exceptions), which provides the historical record without requiring
-a separate Receipt entity.
+- **Red** — Blocker (includes the HR7 under-demand blocker from a Short receipt)
+- **Yellow** — Definition Change Flag
+- **White** — Supply Order Exception (`hasException`). Structurally defined;
+  operational surfacing in Receiving is **pending OD-1** (see Exception below)
 
-If future revisions need shipment-level grouping (e.g., for vendor
-performance analytics like "Vendor X consistently sends partial shipments"),
-a Receipt entity can be added then. Rev 1 prioritizes simplicity.
+---
+
+## Exception (Deferred, Pending OD-1)
+
+The Supply Order Exception backend — `hasException`, the White row indicator,
+and per-lens applicability — is built and structurally present
+(`terminology_lock.md` Cluster 9). Whether to surface it operationally in Rev 1
+is an open within-Rev-1 timing decision (OD-1), anchored to Phase 9 close, when
+the management views that lean on exception visibility most will exist to inform
+the call. It is **not** a Rev 2 commitment; it is deferred, not absent.
+
+In the Receive state machine, Short and Overage do **not** auto-create
+Exceptions. The standard HR7 blocker carries the operational stop for a Short
+receipt; Overage routes silently to stock. Exception, if surfaced, is a manual
+procurement-side signal distinct from the operational Blocker — not an automatic
+consequence of a quantity mismatch.
+
+> Reconciliation note: `state_model.md` Object 5/6 previously described the
+> white-flag / Purchasing-resurfacing overlay as "Rev 2." That language is stale
+> and is corrected to "deferred pending OD-1" in the same cycle as this fold.
+
+---
+
+## Putaway
+
+Putaway is the physical act of moving received goods to their destination once
+receipt is confirmed. Destination follows routing context
+(`terminology_lock.md` Putaway):
+
+- Parts with further processing steps → the next process station for staging
+- Finished purchased components with no further steps → project staging
+- Excess → stock
+
+**Hard rule:** finished purchased components that require no further processing
+have their Distribution step completed at Putaway. They do not appear in the
+Distribution Lens. For such a row, stamping `stagedAt` (acknowledging the
+handoff to project staging) coincides with that Distribution completion.
 
 ---
 
 ## Material Substitutions
 
-Out of scope for Rev 1. Receivers cannot substitute received material for
-the originally-ordered material. If a vendor ships an alternate spec, the
-receiver creates a Line Exception and Blockers on affected WOs, and a
-manager handles the substitution decision via Definition Change Flag
-workflows or other deliberate primitives.
-
-Material Substitutions in Rev 2 may add a structured substitution mechanism
-in this lens.
+Out of scope for Rev 1. Receivers cannot substitute received material for the
+originally-ordered material. If a vendor ships an alternate spec, the receiver
+creates a Blocker on the affected WO and a manager handles the substitution
+decision via Definition Change Flag workflows or other deliberate primitives.
+(Once Exception surfacing is resolved under OD-1, a Supply Order Exception would
+accompany the Blocker as the procurement-side signal.) A structured
+substitution mechanism is Rev 2.
 
 ---
 
 ## Cancelled WO Handling
 
-If a WO is Cancelled while it has active SupplyOrderLineAllocations:
+If a WO is Cancelled while its Receive step is still open:
 
-- The WO disappears from the Receiving Lens immediately
-- The associated SupplyOrderLineAllocations remain in the system (vendor
-  relationship and historical allocation continue)
-- The Supply Order Line's allocation list shows the Cancelled WO count
-  reduced; remaining allocations unaffected
-- If the Supply Order Line had only the Cancelled WO allocated, it becomes
-  an orphaned line — the buyer must decide whether to cancel the line with
-  the vendor (typically by setting an Exception with note about cancellation)
-  or reallocate to another WO
-
-The Receiving Lens does not automatically cancel Supply Orders or Lines when
-their WOs are Cancelled. That remains a buyer/manager decision via
-Purchasing Lens or Supply Order management.
+- The WO disappears from the Receiving Lens immediately (terminal — excluded
+  from operational visibility)
+- The associated `SupplyOrderLineAllocation` remains in the system for vendor
+  and historical records
+- Under the 1:1 mapping, a Cancelled WO leaves its Supply Order line with no
+  live Production Row. The buyer decides via the Purchasing Lens whether to
+  cancel the line with the vendor or re-purpose it; the Receiving Lens does not
+  auto-cancel Supply Orders or lines
 
 ---
 
-## Definition Change Flag Handling
+## Definition Change Flag Awareness
 
-If an associated WO has an open Definition Change Flag (yellow flag indicator
-visible on the row), the receiver should be aware that the WO's definition
-has been updated since the order was placed.
+If an associated WO carries an open Definition Change Flag (yellow indicator on
+the row), the receiver should be aware the WO's definition changed since the
+order was placed. Receivers do not resolve flags — that is a Manager/Admin
+action — but the indicator is a signal to coordinate with the manager before
+staging, especially where a material-spec or vendor change affects whether the
+arriving material is still appropriate.
 
-The receiver does not resolve flags — that's a Manager/Admin action. But the
-indicator signals that the receiver may want to coordinate with the manager
-before satisfying the WO, especially if the flag indicates a material spec
-change or vendor change that affects whether the arriving material is
-appropriate.
+---
 
-For example: if the flag indicates a material spec change and the received
-material conforms to the OLD spec, the manager may need to decide whether
-to accept it (resolve flag with note about as-built status) or treat it as
-a non-conforming receipt (Set Line Exception + create Blockers).
+## Receipt Tracking (No Receipt Entity in Rev 1)
+
+Rev 1 does not track structured receipt events. There is no active Receipt
+workflow object, and the slip/invoice reference is not captured as a structured
+field. The audit log captures every change to receive state — received-qty
+updates, completion, staging — which provides the historical record without a
+separate Receipt entity.
+
+Shipment-level grouping for vendor analytics (e.g. "Vendor X consistently sends
+partial shipments") is a Rev 2 concern; a Receipt table exists in the Rev 1
+schema as a reference record and activates then.
 
 ---
 
@@ -408,101 +312,82 @@ a non-conforming receipt (Set Line Exception + create Blockers).
 
 | # | Rule |
 |---|------|
-| RV-1 | Supply Order is the receiver's primary entity. Action happens in the Supply Order modal; the lens grid provides WO context for partial-allocation decisions |
-| RV-2 | Marking a Supply Order Line "Fulfilled" satisfies all unsatisfied WOs on that line in one atomic action |
-| RV-3 | Recording partial receipt does NOT auto-satisfy any WO. Receiver must explicitly satisfy WOs from the Receiving Lens grid |
-| RV-4 | The system does NOT prevent allocation of more material than has been received. Auditable, not enforced |
-| RV-5 | Quality problems become Blockers + Line Exceptions. There is no refusal mechanism in Rev 1 |
-| RV-6 | Supply Order Line Exception is procurement-side signal; Blockers are operational-side mechanisms. Both may be used for the same incident |
-| RV-7 | Updating a Supply Order Line ETA always propagates to all member WO ETAs |
-| RV-8 | Per-WO ETA edits do NOT propagate up to the Supply Order Line ETA |
-| RV-9 | Distribution Popup fires after every satisfaction action — single WO popup for partial-allocation satisfaction; combined popup for line-fulfilled satisfaction |
-| RV-10 | Rev 1 does not track structured receipt events. No Receipt entity in schema |
-| RV-11 | Rev 1 does not capture slip / invoice reference as a structured field |
-| RV-12 | Cancelled WOs are excluded from the lens; their allocations remain attached to historical records |
+| RV-1 | The Production Row (WO/Batch) is the receiver's primary object. The Supply Order is reference/grouping and drives no automatic state transitions |
+| RV-2 | A Supply Order line maps to exactly one WO or Batch in Rev 1 (front-end 1:1). The backend `SupplyOrderLineAllocation` is retained for Rev 2 multi-allocation |
+| RV-3 | A row stays in the lens until `stagedAt` is set; it does not exit on Receive-Complete. The exit gate is Staged |
+| RV-4 | `stagedAt` is orthogonal to step state and does not gate Ready-derivation; the next step derives Ready at Receive-Complete regardless of staging |
+| RV-5 | Received qty is entered at mark-received. Any downward entry (received < ordered) forces a Partial / Short choice |
+| RV-6 | Partial holds the row incomplete with `CompletedQty` null (HR7 dormant); `receivedQty` accrues. The WO holds one state |
+| RV-7 | Short completes the step with `CompletedQty` < Demand, firing the standard HR7 under-demand blocker automatically. Receive is not HR7-exempt |
+| RV-8 | Overage completes silently; excess routes to stock at Distribution. No flag, no blocker |
+| RV-9 | The card and detail panel are two entry points into one mark-received / mark-staged state machine, never independent setters |
+| RV-10 | Cards group by Supply Order; the group header carries Vendor and Group ETA. SO-header ETA edits cascade to non-diverged member rows; per-row WO ETA edits do not propagate up |
+| RV-11 | Supply Order Exception is deferred pending OD-1 (Phase 9). Short/Overage do not auto-create Exceptions; HR7 carries the operational stop |
+| RV-12 | Rev 1 tracks no structured Receipt entity; the audit log is the receipt record. Slip/invoice reference is not a structured field |
+| RV-13 | Cancelled WOs are excluded from the lens; their allocations remain attached to historical records |
 
 ---
 
 ## Schema Implications
 
-The schema changes resulting from this spec:
+Most of this surface is already built; this fold is largely reconciling the
+spec to it. Status of each dependency:
 
-**Fields to remove** (per Rev 1 simplification):
-- `Receipt` entity — REMOVE
-- `ReceiptLine` entity — REMOVE
-- Any `slipReference` / `slipNumber` fields — REMOVE
-- Refusal-related fields if any exist on Receipt/ReceiptLine — REMOVE with the entities
-
-**Fields to add** to `SupplyOrderLine`:
-- `hasException Boolean @default(false)` — exception flag
-- `exceptionNote String?` — note describing the exception
-- `exceptionCreatedByUserId Int?` — who flagged it
-- `exceptionCreatedAt DateTime?` — when it was flagged
-- `exceptionResolvedNote String?` — resolution note
-- `exceptionResolvedByUserId Int?` — who cleared it
-- `exceptionResolvedAt DateTime?` — when it was cleared
-- `eta DateTime?` — Supply Order Line ETA (separate from per-WO ETA)
-
-**Fields to add** to `WorkOrder` (or verify already exist):
-- `eta DateTime?` — per-WO ETA, independently editable
-
-**AuditAction additions**:
-- `SupplyOrderLineExceptionSet` — when a receiver flags a line
-- `SupplyOrderLineExceptionCleared` — when someone clears the flag
-- `SupplyOrderLineFulfilled` — when a line is marked fulfilled (satisfies WOs)
-- `SupplyOrderLinePartialReceipt` — when partial receipt is recorded
-- `WOReceiptSatisfied` — when a WO's allocation is satisfied via the lens grid
-- `SupplyOrderLineETAUpdated` — line ETA edit (with cascade effect noted)
-- `WOEtaUpdated` — per-WO ETA edit
+- `WorkOrderStep.stagedAt` — **built** (renamed from `distributedAt`)
+- `SupplyOrderLine.receivedQty` — **built**, accrues received-to-date via
+  `recordPartialReceipt`
+- `SupplyOrderLineAllocation` junction table — **retained** (Rev 2
+  multi-allocation); no Rev 1 surface use
+- `CompletedQty` at `markReceived` — **pending build.** Wiring the
+  accepted-arrived-qty at Receive completion (Full writes it; Short writes it
+  < Demand to fire HR7; Partial leaves it null) is deferred to the Receiving
+  surface rebuild, where the Full/Partial/Short/Overage cases are implemented
+- `hasException` and related exception fields — **built**; operational
+  surfacing deferred (OD-1)
+- Receive `ProcessTypeSubStatus` set — **Partial / Requested Update / Delayed**
+  — already correctly seeded (`prisma/seed.ts`). No seed change needed. The
+  correction is doc-only: `terminology_lock.md` Cluster 6 carried a stale set
+  ("Expected / Delayed / Partial") and is corrected to match the seed
+- `AuditAction` `StepStaged` — **built** (renamed from `StepDistributed`)
 
 ---
 
 ## Design Notes
 
-- The Supply Order modal as primary surface reflects how receiving actually
-  works in shops. A truck arrives, the receiver works through what's on it,
-  and they think in terms of "this Supply Order arrived, here's what was
-  in it" — not "let me update each WO individually." The previous spec's
-  WO-side-panel-only model was wrong; this dual model is right.
+- Making the Production Row primary (not the Supply Order) aligns Receiving with
+  every other execution lens and reflects that the unit of operational action is
+  the Receive step, not the shipment. The SO earns its place as the grouping
+  header — where shipment-level facts (vendor, ETA) actually live — without
+  becoming the action surface.
 
-- The partial allocation workflow's friction (navigate to lens grid for
-  context) is intentional. Partial allocation IS exception-territory; the
-  receiver is making consequential decisions about who gets what. The extra
-  navigation is reasonable cost for the operational context required to
-  decide well.
+- The Staged gate is the load-bearing new idea. Separating "the process is done"
+  (Complete) from "the material has left my hands" (Staged) gives management
+  real handoff-lag visibility and generalizes to every custody-bearing process.
+  Keeping it orthogonal to step state — not a seventh StepState — is what lets
+  Ready-derivation proceed normally while the row still shows on the worklist.
 
-- Trusting the user to allocate correctly (no system enforcement on
-  over-allocation) is consistent with Tirion's "permissive system,
-  thoughtful manager" philosophy. The audit trail captures every decision;
-  if errors occur, they're surfaceable.
+- Received-as-a-write (qty entered at mark-received) with a forced Partial/Short
+  choice is what makes the HR7 wiring honest: the system never guesses whether a
+  short arrival is "more coming" or "that's all," because that judgment changes
+  whether `CompletedQty` is written and whether a blocker fires.
 
-- The Line Exception + Blocker dual mechanism is intentional. They serve
-  different audiences (Purchasing vs. operations) and have different
-  semantics (signal vs. stop). Conflating them would either lose the
-  procurement signal or lose the operational stop.
-
-- ETA propagation defaulting to always-on is a UX convenience. The common
-  case is "all WOs slip together because the Line slipped"; the exception
-  case (per-WO ETA differs) is handled by editing per-WO directly. This
-  avoids the friction of confirming propagation on every Line ETA edit.
-
-- Dropping the Receipt entity is a real simplification. The cost is losing
-  shipment-level grouping for analytics; the benefit is a much simpler
-  schema and reasoning model. Rev 1 is right to defer.
-
-- Rev 2 may invert the lens orientation: Supply Orders become the primary
-  rows in the Receiving View with WO navigation when needed. This makes
-  more sense once material handling is built and the Supply Order is fully
-  decoupled from WO satisfaction. For Rev 1, WO-rows-with-Supply-Order-modal
-  works.
+- Collapsing ETA to SO-header-plus-per-row-override removes the prior spec's
+  propagation machinery. Under 1:1 there is no line-to-many-WO fan-out to
+  reconcile, so the two-line rule is sufficient.
 
 ---
 
 ## Rev 2 Wishlist
 
-- **Receipt entity** for shipment-level tracking and vendor performance analytics
-- **Supply-Order-primary view orientation** in the lens (instead of WO-primary)
+- **Multi-allocation partial receipt** — one Supply Order line satisfying many
+  WOs without batching, activated by material handling (schema foundation
+  already present)
+- **Supply Order Exception surfacing** — if OD-1 defers rather than includes,
+  the white-flag / Purchasing-resurfacing overlay lands here
+- **Downstream staging-lag indicator** — a consuming lens showing a row Ready
+  but "material still in the prior process's hands," bundled with the Rev 2
+  indicator subsystem
+- **Receipt entity** for shipment-level tracking and vendor performance
+  analytics
 - **Material substitution mechanism** allowing receivers to record substitutions
-- **Slip / invoice reference capture** as structured field tied to receipt events
-- **Multi-select WO satisfaction** in the Receiving Lens grid for batch allocation
-- **Exception taxonomy** if generic Exception field proves insufficient (categories like Damaged, Wrong Item, Short Quantity, etc.)
+- **Slip / invoice reference capture** as a structured field
