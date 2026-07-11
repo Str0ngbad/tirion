@@ -2396,3 +2396,159 @@ Full mechanical rename across 19 files in commit `7a12299`:
 `StepStaged`). All 8 tests pass. No behavior change — rename only.
 
 ---
+
+## 2026-07-10 — rewrite receiving spec to staged-gate/1:1/HR7-short design
+
+**Phase:** Phase 7 — Receiving Lens
+**Spec section:** spec/receiving_lens_spec.md
+**Discovered by:** Consultant session with the user (2026-07-09 receiving-surface design pass)
+**Status:** Resolved-Spec-Updated
+**Commit:** dab2878e63f5ba061582bb37a8a36eb0fbf12325
+
+### What was discovered
+
+`spec/receiving_lens_spec.md` was fully stale — it described the superseded
+design in its entirety. The prior spec treated the Supply Order as the primary
+entity, required a SO modal for satisfaction, provided two distinct workflow
+patterns (full-line satisfaction and partial allocation across multiple WOs),
+included an active Exception mechanism with Set/Clear modals, and used a
+Distribution Popup as the post-satisfaction handoff surface. None of this
+matched the design that had been built and refined during Phases 5–7.
+
+The session design (2026-07-09) replaced all of this with:
+- Production Row (WO/Batch) as the primary receiver object; SO as grouping/reference
+- 1:1 SO-line-to-WO constraint (front-end operational; schema stays 1:many for Rev 2)
+- Two-gate lifecycle: Received (step Complete) + Staged (stagedAt orthogonal flag)
+- Worklist exit on Staged, not Received — implementing the custody pattern
+- Receive state machine with forced Partial/Short choice on any downward qty
+- HR7 applies at Receive (not exempt); Short auto-creates the blocker
+- SO group header carrying Vendor and Group ETA; ETA collapses to two lines
+- Detail panel in three sub-groups (SO read-only, Receipt workhorse, Process Notes)
+- Exception deferred pending OD-1 (not a Rev 2 commitment)
+
+The session design was captured in `BUILD_ALIGNMENT.md` and never folded into
+the spec. This fold closes that gap.
+
+### Resolution
+
+Full replacement of `spec/receiving_lens_spec.md` with the owner-approved draft.
+All stale sections removed (Distribution Popup, Workflow 1/2 multi-allocation
+model, SO modal, Unallocated Qty columns, active Exception machinery). New
+sections: 1:1 Constraint, Visibility Rules (Staged exit gate), Two-Gate
+Lifecycle, Receive State Machine, Card Block Set, Supply Order Grouping, ETA
+Model, Detail Panel, Row Indicators, Exception (Deferred OD-1), Putaway, Hard
+Rules RV-1 through RV-13, Schema Implications, Design Notes, Rev 2 Wishlist.
+
+Spec now aligns with the built backend (`lib/receiving/service.ts`,
+`WorkOrderStep.stagedAt`, `SupplyOrderLine.receivedQty`, `StepStaged` AuditAction).
+
+### Files affected
+
+- `spec/receiving_lens_spec.md` (full replacement)
+
+### Tests reconciled?
+
+Docs-only change. No behavior change — this fold reconciles the spec to the
+existing build. No new tests required.
+
+---
+
+## 2026-07-10 — SO Exception overlay reclassified Rev2 to deferred-pending-OD-1
+
+**Phase:** Phase 7 — Receiving Lens
+**Spec section:** spec/state_model.md (Object 5 Rev 2 Foundation; Object 6 Exception paragraph and Rev 2 Foundation)
+**Discovered by:** Consultant session with the user (2026-07-09/10 receiving-surface design pass)
+**Status:** Resolved-Spec-Updated
+**Commit:** dcb530fd746e5a0043fc40a66d5715c36db46cc8
+
+### What was discovered
+
+`state_model.md` Object 5 (Rev 2 Foundation) and Object 6 (Exception paragraph
+and Rev 2 Foundation) classified the Supply Order Exception / white-flag /
+Purchasing-resurfacing overlay as "Rev 2" in three places. During the receiving
+spec fold, the receiving spec draft explicitly flagged this language as stale:
+the Exception overlay is a within-Rev-1 timing decision (OD-1), anchored to
+Phase 9 close, not a Rev 2 commitment. The distinction matters: "Rev 2" implies
+the feature is out of scope for Rev 1 entirely; "deferred pending OD-1" means
+it is in scope for Rev 1 but the timing decision is open, to be resolved at Phase
+9 close when the management views that lean on exception visibility most will exist.
+
+The `hasException` field and White row indicator are already built and
+structurally present. The question is operational surfacing, not schema work.
+
+### Resolution
+
+Three targeted annotation changes in `spec/state_model.md`:
+
+1. **Object 5 Rev 2 Foundation** — "multi-WO allocation split and Supply Order
+   Exception overlay are Rev 2" → "deferred pending OD-1 (a within-Rev-1
+   timing decision, anchored to Phase 9 close)"
+
+2. **Object 6 Exception paragraph** — heading "Exception is Rev 2." →
+   "Exception — deferred pending OD-1."; body updated: "deferred to Rev 2" →
+   "deferred pending OD-1 (a within-Rev-1 timing decision, anchored to Phase 9
+   close)"
+
+3. **Object 6 Rev 2 Foundation** — "overlay also activates in Rev 2" →
+   "overlay is deferred pending OD-1; if OD-1 defers rather than includes, it
+   carries to Rev 2"
+
+No state-machine behavior changes. Rev 1 Short/Overage still never auto-create
+Exceptions; HR7 still carries the operational stop for Short receipts.
+
+### Files affected
+
+- `spec/state_model.md` (Object 5 Rev 2 Foundation; Object 6 Exception and Rev 2 Foundation)
+
+### Tests reconciled?
+
+Docs-only change. No behavior change. No new tests required.
+
+---
+
+## 2026-07-10 — Receiving sub-status corrected to seeded set, Expected removed
+
+**Phase:** Phase 7 — Receiving Lens
+**Spec section:** spec/terminology_lock.md (Cluster 6, Receiving sub-status table)
+**Discovered by:** Code comparison during receiving spec fold (seed vs. terminology doc)
+**Status:** Resolved-Spec-Updated
+**Commit:** 827545b1aa31ab43d3824bb0d95ac998f711183a
+
+### What was discovered
+
+`terminology_lock.md` Cluster 6's Receiving Sub-Status table listed three values:
+`Expected`, `Delayed`, `Partial`. The actual `prisma/seed.ts` seeds three different
+values for the RECEIVE `ProcessType`: `Partial`, `Requested Update`, `Delayed`.
+Two discrepancies:
+
+1. **"Expected" is absent from the seed.** It was never seeded — a stale placeholder
+   from the prior receiving design that was removed when the sub-status set was
+   decided but the terminology doc was not updated.
+
+2. **"Requested Update" is absent from the terminology doc.** The seed has it
+   with description "Vendor contacted for shipment status update." The terminology
+   doc never received this addition.
+
+This was also a `BUILD_ALIGNMENT.md` owed item under "CompletedQty-reference sweep"
+(which noted a stale line in Cluster 6).
+
+### Resolution
+
+Replaced the three-row table in terminology_lock.md Cluster 6 Receiving with the
+seeded set, using the seed's own descriptions and display order:
+
+| Partial | Partial shipment received; awaiting remainder |
+| Requested Update | Vendor contacted for shipment status update |
+| Delayed | Vendor confirmed shipment delay |
+
+No seed change — the seed was already correct.
+
+### Files affected
+
+- `spec/terminology_lock.md` (Cluster 6 Receiving Sub-Status table)
+
+### Tests reconciled?
+
+Docs-only change. No behavior change. No new tests required.
+
+---
