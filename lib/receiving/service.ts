@@ -7,8 +7,10 @@ import {
   ReceiveStepNotActiveError,
   SupplyOrderLineNotFoundError,
   SupplyOrderLineNoAllocationError,
+  InvalidReceivingIntentError,
+  BlockerCreationNotAvailableError,
 } from "@/lib/errors/receiving-errors";
-import type { ReceivingRow, MarkReceivedResult, DistributionEntry, LineStatus } from "./types";
+import type { ReceivingRow, LineStatus } from "./types";
 
 const RECEIVE_CODE = "RECEIVE";
 const INCOMPLETE_STEP_STATES = new Set(["Waiting", "Ready", "Started", "Blocked"]);
@@ -218,24 +220,27 @@ function deriveNextProcess(steps: StepWithProcess[], afterCode: string): string 
 
 // ─── markReceived ─────────────────────────────────────────────────────────────
 
-// markReceived satisfies the WO (or entire batch) by completing the Receive
-// step on each member and setting the Supply Order Line receivedQty = orderedQty.
-// Returns Distribution Popup data for the satisfied WOs.
+// markReceived implements the four-branch Receive state machine (spec Object 6):
+//   Full/Overage (receivedQty >= orderedQty): complete each member's Receive step,
+//     write CompletedQty = member.quantity (batch) or receivedQty (standalone).
+//   Partial (receivedQty < orderedQty, intent="Partial"): accrue receivedQty on the
+//     SO line, set Receive step sub-status to Partial. CompletedQty stays null.
+//   Short (receivedQty < orderedQty, intent="Short"): guarded seam — Phase 9.
 //
-// Audit: ONE SupplyOrderLineFulfilled (SupplyOrder-scoped) +
-//   batch-scoped WOReceiptSatisfied when batched, WO-scoped when standalone.
-//   Per-step StepStateChanged is written by completeStepAndAdvance (step audit).
+// See spec/receiving_lens_spec.md Receive State Machine, RV-5/6/7/8.
+// See BLOCKER_SEAMS.md for the Short seam wiring checklist.
 export async function markReceived(
   workOrderId: number,
+  receivedQty: Prisma.Decimal,
+  intent: "Partial" | "Short" | null,
   actingUserId: number
-): Promise<MarkReceivedResult> {
+): Promise<void> {
   const wo = await prisma.workOrder.findUnique({
     where: { workOrderId },
     include: {
-      part: { select: { partNumber: true } },
       project: { select: { status: true } },
       steps: {
-        include: { processType: { select: { processCode: true, processName: true } } },
+        include: { processType: { select: { processCode: true } } },
         orderBy: { stepIndex: "asc" },
       },
       supplyOrderAllocations: {
@@ -256,67 +261,128 @@ export async function markReceived(
   if (!receiveStep) throw new ReceiveStepNotFoundError(workOrderId);
   if (!INCOMPLETE_STEP_STATES.has(receiveStep.state)) throw new ReceiveStepNotActiveError(workOrderId, receiveStep.state);
 
+  const isDownward = receivedQty.lt(line.orderedQty);
+
+  // Validate intent/qty relationship — RV-5
+  if (isDownward && intent === null) {
+    throw new InvalidReceivingIntentError(
+      "intent (Partial or Short) is required when receivedQty < orderedQty"
+    );
+  }
+  if (!isDownward && intent !== null) {
+    throw new InvalidReceivingIntentError(
+      "intent must not be provided when receivedQty >= orderedQty"
+    );
+  }
+
+  // ── Short: guarded seam (Phase 9) ───────────────────────────────────────────
+  if (intent === "Short") {
+    // Phase 9: wire HR7 under-demand blocker — see BLOCKER_SEAMS.md
+    throw new BlockerCreationNotAvailableError(workOrderId);
+  }
+
+  // ── Partial ─────────────────────────────────────────────────────────────────
+  if (intent === "Partial") {
+    const receiveProcess = await prisma.processType.findUniqueOrThrow({
+      where: { processCode: RECEIVE_CODE },
+    });
+    const partialSubStatus = await prisma.processTypeSubStatus.findUniqueOrThrow({
+      where: {
+        processTypeId_subStatusName: {
+          processTypeId: receiveProcess.processTypeId,
+          subStatusName: "Partial",
+        },
+      },
+    });
+    const partialReceiptAction = await prisma.auditAction.findUniqueOrThrow({
+      where: { actionName: "SupplyOrderLinePartialReceipt" },
+    });
+
+    const targetWOs = wo.batchId !== null
+      ? await prisma.workOrder.findMany({
+          where: { batchId: wo.batchId, status: { not: "Cancelled" } },
+          include: {
+            steps: {
+              include: { processType: { select: { processCode: true } } },
+              orderBy: { stepIndex: "asc" },
+            },
+          },
+        })
+      : [wo as typeof wo];
+
+    await prisma.$transaction(async (tx) => {
+      for (const member of targetWOs) {
+        const memberStep = member.steps.find((s) => s.processType.processCode === RECEIVE_CODE);
+        if (!memberStep || TERMINAL_STEP_STATES.has(memberStep.state)) continue;
+        await tx.workOrderStep.update({
+          where: { workOrderStepId: memberStep.workOrderStepId },
+          data: { subStatusId: partialSubStatus.processTypeSubStatusId },
+        });
+      }
+
+      await tx.supplyOrderLine.update({
+        where: { supplyOrderLineId: line.supplyOrderLineId },
+        data: { receivedQty: { increment: receivedQty } },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          entityType: "SupplyOrder",
+          entityId: line.supplyOrderId,
+          auditActionId: partialReceiptAction.auditActionId,
+          changedByUserId: actingUserId,
+          previousValue: { receivedQty: line.receivedQty.toString() },
+          newValue: { receivedQty: `+${receivedQty.toString()}`, supplyOrderLineId: line.supplyOrderLineId },
+        },
+      });
+    });
+    return;
+  }
+
+  // ── Full or Overage ──────────────────────────────────────────────────────────
+  // For batch: each member's CompletedQty = that member's own demand (member.quantity).
+  // For standalone: CompletedQty = receivedQty (the accepted arrived qty).
+  // Both satisfy HR7 (CompletedQty >= Demand). See state_model Object 6.
   const [lineFulfilledAction, woReceiptSatisfiedAction] = await Promise.all([
     prisma.auditAction.findUniqueOrThrow({ where: { actionName: "SupplyOrderLineFulfilled" } }),
     prisma.auditAction.findUniqueOrThrow({ where: { actionName: "WOReceiptSatisfied" } }),
   ]);
 
-  // Resolve target WOs: batch members if batched, otherwise just this WO.
   const targetWOs = wo.batchId !== null
     ? await prisma.workOrder.findMany({
         where: { batchId: wo.batchId, status: { not: "Cancelled" } },
         include: {
-          part: { select: { partNumber: true } },
           steps: {
-            include: { processType: { select: { processCode: true, processName: true } } },
+            include: { processType: { select: { processCode: true } } },
             orderBy: { stepIndex: "asc" },
           },
         },
       })
-    : [wo as typeof wo & { steps: typeof wo.steps }];
+    : [wo as typeof wo];
 
-  const distributionEntries: DistributionEntry[] = [];
-
-  const result = await prisma.$transaction(
+  await prisma.$transaction(
     async (tx) => {
-      // Complete the Receive step on each target WO.
       for (const member of targetWOs) {
-        const memberReceiveStep = member.steps.find((s) => s.processType.processCode === RECEIVE_CODE);
-        if (!memberReceiveStep) continue;
-        if (TERMINAL_STEP_STATES.has(memberReceiveStep.state)) continue;
+        const memberStep = member.steps.find((s) => s.processType.processCode === RECEIVE_CODE);
+        if (!memberStep || TERMINAL_STEP_STATES.has(memberStep.state)) continue;
+
+        const memberCompletedQty = wo.batchId !== null
+          ? member.quantity
+          : receivedQty;
 
         await completeStepAndAdvance(tx, {
-          workOrderStepId: memberReceiveStep.workOrderStepId,
+          workOrderStepId: memberStep.workOrderStepId,
+          completedQty: memberCompletedQty,
+          clearSubStatus: true,
           actingUserId,
-        });
-
-        // Derive distribution entry using step data we have before completing.
-        const nextProcess = deriveNextProcess(member.steps, RECEIVE_CODE);
-        distributionEntries.push({
-          workOrderId: member.workOrderId,
-          partNumber: member.part.partNumber,
-          nextRoutingStep: nextProcess
-            ? (() => {
-                const receiveIdx = memberReceiveStep.stepIndex;
-                const next = member.steps
-                  .filter((s) => s.stepIndex > receiveIdx)
-                  .sort((a, b) => a.stepIndex - b.stepIndex)[0];
-                return next
-                  ? { stepIndex: next.stepIndex, processTypeName: next.processType.processName }
-                  : null;
-              })()
-            : null,
-          putawayDestination: nextProcess ?? "Stock",
         });
       }
 
-      // Mark the Supply Order Line as fully received.
       await tx.supplyOrderLine.update({
         where: { supplyOrderLineId: line.supplyOrderLineId },
-        data: { receivedQty: line.orderedQty },
+        data: { receivedQty },
       });
 
-      // Audit: SupplyOrderLineFulfilled (SupplyOrder-scoped).
       await tx.auditLog.create({
         data: {
           entityType: "SupplyOrder",
@@ -324,11 +390,10 @@ export async function markReceived(
           auditActionId: lineFulfilledAction.auditActionId,
           changedByUserId: actingUserId,
           previousValue: { receivedQty: line.receivedQty.toString() },
-          newValue: { receivedQty: line.orderedQty.toString(), supplyOrderLineId: line.supplyOrderLineId },
+          newValue: { receivedQty: receivedQty.toString(), supplyOrderLineId: line.supplyOrderLineId },
         },
       });
 
-      // Audit: WOReceiptSatisfied — batch-scoped when batched, WO-scoped standalone.
       if (wo.batchId !== null) {
         await tx.auditLog.create({
           data: {
@@ -350,72 +415,9 @@ export async function markReceived(
           },
         });
       }
-
-      return distributionEntries;
     },
     { timeout: 30_000 }
   );
-
-  return { distributionEntries: result };
-}
-
-// ─── recordPartialReceipt ─────────────────────────────────────────────────────
-
-// Records a partial qty received on the Supply Order Line.
-// Does NOT complete the Receive step — this is informational tracking only.
-export async function recordPartialReceipt(
-  workOrderId: number,
-  receivedQty: Prisma.Decimal,
-  actingUserId: number
-): Promise<void> {
-  const wo = await prisma.workOrder.findUnique({
-    where: { workOrderId },
-    include: {
-      project: { select: { status: true } },
-      steps: { include: { processType: { select: { processCode: true } } } },
-      supplyOrderAllocations: {
-        include: {
-          supplyOrderLine: {
-            select: { supplyOrderLineId: true, supplyOrderId: true, orderedQty: true, receivedQty: true },
-          },
-        },
-      },
-    },
-  });
-
-  if (!wo) throw new WONotReceivingCandidateError(workOrderId, "work order not found");
-  if (wo.status !== "Open") throw new WONotReceivingCandidateError(workOrderId, `status is ${wo.status}`);
-
-  const allocation = wo.supplyOrderAllocations[0];
-  if (!allocation) throw new SupplyOrderLineNoAllocationError(workOrderId);
-
-  const line = allocation.supplyOrderLine;
-  const receiveStep = wo.steps.find((s) => s.processType.processCode === RECEIVE_CODE);
-  if (!receiveStep || !INCOMPLETE_STEP_STATES.has(receiveStep.state)) {
-    throw new ReceiveStepNotActiveError(workOrderId, receiveStep?.state ?? "none");
-  }
-
-  const partialAction = await prisma.auditAction.findUniqueOrThrow({
-    where: { actionName: "SupplyOrderLinePartialReceipt" },
-  });
-
-  await prisma.$transaction(async (tx) => {
-    await tx.supplyOrderLine.update({
-      where: { supplyOrderLineId: line.supplyOrderLineId },
-      data: { receivedQty },
-    });
-
-    await tx.auditLog.create({
-      data: {
-        entityType: "SupplyOrder",
-        entityId: line.supplyOrderId,
-        auditActionId: partialAction.auditActionId,
-        changedByUserId: actingUserId,
-        previousValue: { receivedQty: line.receivedQty.toString() },
-        newValue: { receivedQty: receivedQty.toString(), supplyOrderLineId: line.supplyOrderLineId },
-      },
-    });
-  });
 }
 
 // ─── setLineException ─────────────────────────────────────────────────────────

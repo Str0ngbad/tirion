@@ -59,13 +59,3 @@ export type ReceivingRow = {
   stagedAt: Date | null;           // null = not yet staged; stamped by markStaged
 };
 
-export type DistributionEntry = {
-  workOrderId: number;
-  partNumber: string;
-  nextRoutingStep: { stepIndex: number; processTypeName: string } | null;
-  putawayDestination: string; // next process name, or "Stock" if Receive is last step
-};
-
-export type MarkReceivedResult = {
-  distributionEntries: DistributionEntry[];
-};

@@ -308,7 +308,7 @@
 - lib/api/projects.ts — exports: useAddTopLevelItem,useArchiveProject,useBomTree,useCompileProject,useCreateProject,useDeleteProject,useProject,useProjects,useRemoveTopLevelItem,useUpdateProject,useUpdateTopLevelItem,useValidateProject
 - lib/api/purchasing.ts — exports: useCreateSupplyOrder,useMarkOnHand,usePurchasingViewData,useSetVendorOverride,useUpdateSubStatus
 - lib/api/query-client.ts — exports: makeQueryClient
-- lib/api/receiving.ts — exports: useClearException,useMarkDistributed,useMarkReceived,useReceivingViewData,useRecordPartialReceipt,useSetException,useUpdateLineETA,useUpdateWOETA
+- lib/api/receiving.ts — exports: useClearException,useMarkReceived,useMarkStaged,useReceivingViewData,useRecordPartialReceipt,useSetException,useUpdateLineETA,useUpdateWOETA
 - lib/api/routing-templates.ts — exports: useCreateRoutingTemplate,useDeactivateRoutingTemplate,useProcessTypes,useReactivateRoutingTemplate,useRoutingTemplate,useRoutingTemplates,useUpdateRoutingTemplate
 - lib/api/stock-fulfillment.ts — exports: PROJECTS_QUERY_KEY,SF_QUERY_KEY,useFulfillFromStock,usePassThrough,useReconcileStock,useReleaseAll,useReleaseProject,useSfViewData
 - lib/api/users.ts — exports: useCreateUser,useDeactivateUser,useReactivateUser,useUpdateUser,useUser,useUserAuditLog,useUsers
@@ -405,7 +405,7 @@
 - lib/views/types.ts
 - lib/work-orders/notes-service.ts — exports: createStepNote,createWONote,listStepNotes,listWONotes,updateWONote
 - lib/work-orders/step-completion.ts — exports: completeStepAndAdvance,deriveReadyAfterCompletion,transitionWorkOrdersToOpen
-- lib/work-orders/step-distribution.ts — exports: markDistributed
+- lib/work-orders/step-distribution.ts — exports: markStaged
 
 ## components/
 
@@ -438,6 +438,7 @@
 - components/lens/columns-button.tsx — default export
 - components/lens/hide-column-filter-dialog.tsx — default export
 - components/lens/indicator-cell.tsx — exports: IndicatorCell
+- components/lens/lens-card-view.tsx — exports: LensCardView; default export
 - components/lens/lens-grid.tsx — exports: LensGrid; default export
 - components/lens/project-badge.tsx — exports: ProjectBadge
 - components/lens/view-switcher.tsx — default export
@@ -514,6 +515,7 @@
 - prisma/migrations/20260630201035_add_wo_vendor_override/migration.sql — migration SQL
 - prisma/migrations/20260703170815_phase6_notes_audit_index/migration.sql — migration SQL
 - prisma/migrations/20260706190009_add_step_distribution/migration.sql — migration SQL
+- prisma/migrations/20260710000001_rename_distributed_to_staged/migration.sql — migration SQL
 - prisma/migrations/migration_lock.toml
 - prisma/seed.ts
 
@@ -548,9 +550,21 @@
 - spec/terminology_lock.md — Tirion — Terminology Lock
 - spec/wo_split_spec.md — Tirion — WO Split Spec
 
+## Process docs (root)
+
+- BUILD_ROADMAP.md — phased build plan: current phase, boundaries, review gates
+- SOP.md — build-phase operating procedure: roles, build loop, spec-change tiers, loop-closure
+- BUILD_ALIGNMENT.md — owed work from decisions already made (build-behind-spec, doc-behind-decision)
+- OPEN_DECISIONS.md — decisions deliberately deferred, each with a reactivation trigger
+- DECISION_LOG.md — settled, receipted decisions (commits + authoritative spec statement)
+- DEVIATIONS.md — where the build diverged from spec, and why (stubbed, then filled)
+- FINDINGS_LOG.md — test- or use-surfaced bugs, friction, and findings
+- TESTS_BACKLOG.md — deferred test coverage
+
 ## .claude/hooks/
 
 - .claude/hooks/dispatch.sh
+- .claude/hooks/pre_commit_dispatch.sh
 - .claude/hooks/run_review.sh
 - .claude/hooks/update_deviations.sh
 - .claude/hooks/update_manifest.sh

@@ -69,9 +69,12 @@ function invalidateReceivingAndPanel(
 
 export function useMarkReceived() {
   const qc = useQueryClient();
-  return useMutation<void, Error, { workOrderId: number; batchId?: number | null }>({
-    mutationFn: ({ workOrderId }) =>
-      apiFetch(`/api/v1/receiving/wos/${workOrderId}/receive`, { method: "POST" }),
+  return useMutation<void, Error, { workOrderId: number; receivedQty: string; intent?: "Partial" | "Short"; batchId?: number | null }>({
+    mutationFn: ({ workOrderId, receivedQty, intent }) =>
+      apiFetch(`/api/v1/receiving/wos/${workOrderId}/receive`, {
+        method: "POST",
+        body: JSON.stringify({ receivedQty: parseFloat(receivedQty), intent }),
+      }),
     onSuccess: (_, { workOrderId, batchId }) => {
       invalidateReceivingAndPanel(qc, workOrderId, batchId);
     },
@@ -89,19 +92,6 @@ export function useMarkStaged() {
   });
 }
 
-export function useRecordPartialReceipt() {
-  const qc = useQueryClient();
-  return useMutation<void, Error, { workOrderId: number; receivedQty: string; batchId?: number | null }>({
-    mutationFn: ({ workOrderId, receivedQty }) =>
-      apiFetch(`/api/v1/receiving/wos/${workOrderId}/partial-receipt`, {
-        method: "POST",
-        body: JSON.stringify({ receivedQty: parseFloat(receivedQty) }),
-      }),
-    onSuccess: (_, { workOrderId, batchId }) => {
-      invalidateReceivingAndPanel(qc, workOrderId, batchId);
-    },
-  });
-}
 
 export function useSetException() {
   const qc = useQueryClient();

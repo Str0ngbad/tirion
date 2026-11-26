@@ -65,3 +65,26 @@ export class SupplyOrderLineNoAllocationError extends DomainError {
     this.details = { workOrderId };
   }
 }
+
+export class InvalidReceivingIntentError extends DomainError {
+  readonly statusCode = 422;
+  readonly errorCode = "BUSINESS_RULE_VIOLATION";
+  readonly details: Record<string, unknown>;
+
+  constructor(message: string) {
+    super(message);
+    this.details = { constraint: "RV-5" };
+  }
+}
+
+// Phase 9: wire HR7 under-demand blocker — see BLOCKER_SEAMS.md
+export class BlockerCreationNotAvailableError extends DomainError {
+  readonly statusCode = 422;
+  readonly errorCode = "BLOCKER_CREATION_NOT_AVAILABLE";
+  readonly details: Record<string, unknown>;
+
+  constructor(workOrderId: number) {
+    super(`Blocker creation not yet available (Phase 9) for work order ${workOrderId}`);
+    this.details = { workOrderId, seam: "BLOCKER_SEAMS.md" };
+  }
+}

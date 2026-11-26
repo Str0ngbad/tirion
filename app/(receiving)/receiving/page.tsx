@@ -6,7 +6,6 @@ import {
   useReceivingViewData,
   useMarkReceived,
   useMarkStaged,
-  useRecordPartialReceipt,
   useSetException,
   useClearException,
   useUpdateLineETA,
@@ -499,7 +498,6 @@ export default function ReceivingPage() {
   const { data, isLoading, isError } = useReceivingViewData();
   const markReceived = useMarkReceived();
   const markStaged = useMarkStaged();
-  const recordPartialReceipt = useRecordPartialReceipt();
   const setException = useSetException();
   const clearException = useClearException();
   const updateLineETA = useUpdateLineETA();
@@ -574,9 +572,11 @@ export default function ReceivingPage() {
     });
   }, []);
 
+  // Interim: "Mark Received" button sends orderedQty (Full receive).
+  // Cycle 4 will add the qty-entry + Partial/Short intent UI.
   const handleMarkReceived = useCallback((row: ReceivingRowWire) => {
     markReceived.mutate(
-      { workOrderId: row.workOrderIds[0]!, batchId: row.batchId },
+      { workOrderId: row.workOrderIds[0]!, receivedQty: row.orderedQty, batchId: row.batchId },
       {
         onSuccess: () => toast.success(`Marked received: ${row.partNumber}`),
         onError: (err) => toast.error(`Failed: ${err.message}`),
@@ -599,7 +599,7 @@ export default function ReceivingPage() {
     const awaitingRows = group.rows.filter((r) => r.receiptStatus === "Awaiting receipt");
     awaitingRows.forEach((row) => {
       markReceived.mutate(
-        { workOrderId: row.workOrderIds[0]!, batchId: row.batchId },
+        { workOrderId: row.workOrderIds[0]!, receivedQty: row.orderedQty, batchId: row.batchId },
         { onError: (err) => toast.error(`${row.partNumber}: ${err.message}`) }
       );
     });
@@ -607,16 +607,6 @@ export default function ReceivingPage() {
       toast.success(`Marking ${awaitingRows.length} item(s) received…`);
     }
   }, [markReceived]);
-
-  const handlePartialReceipt = useCallback((row: ReceivingRowWire, qty: string) => {
-    recordPartialReceipt.mutate(
-      { workOrderId: row.workOrderIds[0]!, receivedQty: qty, batchId: row.batchId },
-      {
-        onSuccess: () => toast.success(`Partial receipt recorded: ${row.partNumber}`),
-        onError: (err) => toast.error(`Failed: ${err.message}`),
-      }
-    );
-  }, [recordPartialReceipt]);
 
   const handleSetException = useCallback((row: ReceivingRowWire, note: string) => {
     setException.mutate(
@@ -827,7 +817,6 @@ export default function ReceivingPage() {
         return (
           <div className="flex items-center gap-1.5">
             <IndicatorCell indicators={row.indicators} />
-            <PartialReceiptPopover row={row} onSubmit={handlePartialReceipt} />
             <ExceptionPopover row={row} onSet={handleSetException} onClear={handleClearException} />
           </div>
         );
