@@ -461,7 +461,7 @@ model WorkOrder {
   quantity                    Decimal
   priority                    Int?      // global integer; lower number = higher priority; nullable
   dueDate                     DateTime  // denormalized from Project.dueDate; cascades on Project edit
-  eta                         DateTime? // per-WO ETA, independently editable; receives propagated updates from Supply Order Line ETA edits
+  eta                         DateTime? // per-WO ETA; a propagation target for the row's Supply Order Line ETA (cascades to all member WOs on a line ETA edit). Not edited per-member for a batch — a batch carries one ETA. See receiving_lens_spec.md ETA Model.
   status                      WOStatus  @default(Unreleased)
   batchId                     Int?      // FK to ProductionBatch; null if unbatched
   stockFulfillmentReviewedAt  DateTime? // stamped when WO has a Stock Fulfillment decision recorded
