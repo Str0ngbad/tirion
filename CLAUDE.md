@@ -301,6 +301,7 @@ This is the canonical list. The Patterns section refers here rather than restati
 - `409 Conflict` — operation conflicts with **persisted state** (e.g., cancel a non-leaf WO; release an already-released WO). Envelope code: `CONFLICT`.
 - `422 Unprocessable Entity` — request parses clean but violates a **business or state rule** (e.g. WS-1 "demand must be > 0", enforced via Zod `.refine()` or in `/lib`). Envelope code: `BUSINESS_RULE_VIOLATION`; `details` carries the rule ref.
 - `500 Internal Server Error` — unexpected failure (logged; user sees generic message)
+- `501 Not Implemented` — a recognized, well-formed operation the server does not yet support because the capability is deferred to a later phase (e.g. a guarded blocker seam). Envelope code: `NOT_IMPLEMENTED`.
 
 ### Pagination: Cursor-Based
 

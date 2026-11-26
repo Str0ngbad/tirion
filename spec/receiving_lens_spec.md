@@ -99,6 +99,15 @@ Received quantity is entered **at** mark-received — it is a write, not a read
 of a pre-existing value. The receiver reconciles the packing slip against the
 order and records what arrived. Five outcomes (`state_model.md` Object 6):
 
+> **Input semantics — cumulative, not delta.** `receivedQty` is the
+> **cumulative received-to-date** on the Supply Order line, not the qty in
+> this shipment alone. A receiver who previously logged 2 of 5 and is now
+> logging a second shipment of 2 enters **4**, not 2. When the final entry
+> reaches or exceeds `orderedQty`, the Full/Overage branch fires regardless of
+> how many partial entries preceded it. Corrections (a downward revision) are
+> permitted — the system is permissive; responsible use is a manager concern.
+> No monotonicity guard is enforced.
+
 | Outcome | Condition | Receive step | Downstream effect |
 |---|---|---|---|
 | **Full** | received ≥ ordered | → Complete; `CompletedQty` = accepted arrived qty | HR7 passes (`CompletedQty` ≥ Demand). Stage action becomes available |

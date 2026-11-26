@@ -44,3 +44,21 @@ marked resolved and removed.
 - **Why deferred:** Per-review API cost is unknown; until the user is in an active commit
   cadence and can judge whether the cost is acceptable, the free path is the correct default.
   This is a deferred upgrade, not a blocker — the reviewer works now.
+
+---
+
+## OD-3 — Batch overage: how excess routes to stock at Distribution
+
+- **Trigger:** Phase 8 Distribution Lens build.
+- **What's being decided:** For a BATCHED supply line received with overage (received >
+  ordered), each member's Receive step completes with `CompletedQty` = member demand, so
+  there is no per-member over-production signal; the batch-level excess lives only on
+  `SupplyOrderLine.receivedQty`. Decide how Distribution detects and routes that excess
+  to stock.
+- **What's already true:** Standalone overage writes `CompletedQty` = received (> demand),
+  which Distribution's per-step over-production handling catches directly. `markReceived`
+  (cumulative model) writes `member.quantity` per batch member deliberately — the batch
+  is the singular ordered unit.
+- **Why deferred:** Distribution owns over-production→stock routing; decide the batch-excess
+  attribution when that lens is built.
+- **Provenance:** Cycle 1 Receiving rebuild review, 2026-11-26.
