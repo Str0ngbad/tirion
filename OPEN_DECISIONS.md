@@ -18,8 +18,11 @@ marked resolved and removed.
   it further. Not a Rev 2 commitment — a within-Rev-1 timing decision.
 - **What's already true:** `hasException` field, White Flag Row Indicator, and per-lens
   applicability are all speced and structurally present (`terminology_lock.md` Cluster 9).
-  Wiring is unbuilt. White Flag terminology was deliberately left intact during the
-  receiving fold, not stripped — so folding it into Rev 1 is a wiring task, not a re-spec.
+  The Supply Order Line exception SERVICE functions (`setLineException`, `clearLineException`)
+  and their endpoint (`app/api/v1/receiving/lines/[id]/exception`) already exist. The
+  resolution is UI-surfacing only — not a backend build. White Flag terminology was
+  deliberately left intact during the receiving fold, not stripped — so folding it into
+  Rev 1 is a wiring task, not a re-spec.
 - **Why deferred:** By close of Phase 9 the user will have full management-view context
   (Project View built) to judge whether the visibility gap justifies the wiring — a judgment
   that can't be made well before the management surfaces exist. If the need forces itself
