@@ -2638,3 +2638,50 @@ already implement the correct semantics (per-WO eta is a propagation write, not
 exposed as an independent batch-member operation). No new tests needed.
 
 ---
+
+## 2026-11-26 — WorkOrder.eta is a propagation target, not independently editable per-member
+
+**Phase:** Phase 7 — Receiving Lens
+**Spec section:** spec/schema.md
+**Discovered by:** Reviewer flagged (commit f4a5ef5 review) that `schema.prisma` and
+`spec/schema.md` still described `WorkOrder.eta` as "independently editable" after
+the ETA Model section in `receiving_lens_spec.md` was updated to say it is a
+propagation target only.
+**Status:** Resolved — schema comment updated
+**Commit:** 2384e5ac650e39e1803d53ba93d9ee40cc67c3d5
+
+### What was discovered
+
+`schema.prisma` line 219 and `spec/schema.md` line 464 both read:
+> "per-WO ETA, independently editable; receives propagated updates from Supply Order
+> Line ETA edits"
+
+This directly contradicts the ETA Model landed in f4a5ef5, which establishes that
+`WorkOrder.eta` is a propagation target — set by `updateLineETA` cascades — and that
+editing one batch member's ETA in isolation is not an exposed operation. The
+"independently editable" language was left over from the pre-1:1-constraint model
+where individual WOs could diverge from their line.
+
+### Resolution
+
+Comment-only replacement in both files to match the settled ETA model:
+> "per-WO ETA; a propagation target for the row's Supply Order Line ETA (cascades
+> to all member WOs on a line ETA edit). Not edited per-member for a batch — a batch
+> carries one ETA. See receiving_lens_spec.md ETA Model."
+
+`spec/schema.md` lines 861–862 (SupplyOrderLine.eta propagation note) are already
+consistent and left untouched. AuditAction entries (`WOEtaUpdated`) and RD4/RD13
+changelog entries deferred — their disposition depends on the `updateWOETA` decision
+in Cycle 3.
+
+### Files affected
+
+- `prisma/schema.prisma` — `WorkOrder.eta` field comment updated
+- `spec/schema.md` — same comment updated at line 464
+
+### Tests reconciled?
+
+No behavior change. `updateWOETA` service function and its tests are unchanged.
+No new tests needed.
+
+---
