@@ -461,7 +461,10 @@ are not audit-worthy and must not generate per-member AuditLog entries.
 Standalone WO actions remain scoped to the WO or its step (no change).
 
 This rule is established by `setVendorOverride` and `updateSubStatus` in
-`lib/purchasing/service.ts`. Follow it for any future batch-aware operation.
+`lib/purchasing/service.ts`. `stageReceiveForWO` in `lib/receiving/service.ts`
+follows it: a batch stage writes one `ProductionBatch`-scoped entry, with
+per-member `stagedAt` stamps as storage only. Follow it for any future
+batch-aware operation.
 
 ### Transactions
 
