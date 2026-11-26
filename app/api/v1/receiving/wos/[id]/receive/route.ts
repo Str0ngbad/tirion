@@ -2,14 +2,6 @@ import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { markReceived } from "@/lib/receiving/service";
-import {
-  WONotReceivingCandidateError,
-  ReceiveStepNotFoundError,
-  ReceiveStepNotActiveError,
-  SupplyOrderLineNoAllocationError,
-  InvalidReceivingIntentError,
-  BlockerCreationNotAvailableError,
-} from "@/lib/errors/receiving-errors";
 import { requireUser } from "@/lib/api/auth";
 import { handleApiError } from "@/lib/api/errors";
 
@@ -48,19 +40,6 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     );
     return new NextResponse(null, { status: 204 });
   } catch (err) {
-    if (
-      err instanceof WONotReceivingCandidateError ||
-      err instanceof ReceiveStepNotFoundError ||
-      err instanceof ReceiveStepNotActiveError ||
-      err instanceof SupplyOrderLineNoAllocationError ||
-      err instanceof InvalidReceivingIntentError ||
-      err instanceof BlockerCreationNotAvailableError
-    ) {
-      return NextResponse.json(
-        { error: { code: err.errorCode, message: err.message, details: err.details } },
-        { status: err.statusCode }
-      );
-    }
     return handleApiError(err);
   }
 }

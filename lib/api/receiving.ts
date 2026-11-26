@@ -93,6 +93,17 @@ export function useMarkStaged() {
 }
 
 
+export function useStageReceive() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, { workOrderId: number; batchId?: number | null }>({
+    mutationFn: ({ workOrderId }) =>
+      apiFetch(`/api/v1/receiving/wos/${workOrderId}/stage`, { method: "POST" }),
+    onSuccess: (_, { workOrderId, batchId }) => {
+      invalidateReceivingAndPanel(qc, workOrderId, batchId);
+    },
+  });
+}
+
 export function useSetException() {
   const qc = useQueryClient();
   return useMutation<void, Error, { lineId: number; note: string; workOrderId: number; batchId?: number | null }>({

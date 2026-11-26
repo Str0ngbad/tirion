@@ -1,6 +1,8 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
 import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
+import { stampStaged } from "@/lib/work-orders/step-distribution";
+import { StepNotCompleteError } from "@/lib/errors/step-distribution";
 import {
   WONotReceivingCandidateError,
   ReceiveStepNotFoundError,
@@ -576,6 +578,65 @@ export async function updateLineETA(
             newValue: { eta: eta?.toISOString() ?? null, source: "SupplyOrderLinePropagation", supplyOrderLineId },
           },
         });
+      }
+    },
+    { timeout: 30_000 }
+  );
+}
+
+// ─── stageReceiveForWO ────────────────────────────────────────────────────────
+
+// Atomically stages the Receive step(s) for a work order or its batch members.
+// Eligible = step state Complete AND stagedAt null. Already-staged members are
+// skipped (idempotent); members not yet Complete are skipped silently. Throws
+// StepNotCompleteError (409) if no eligible member exists.
+export async function stageReceiveForWO(
+  workOrderId: number,
+  actingUserId: number
+): Promise<void> {
+  const wo = await prisma.workOrder.findUnique({
+    where: { workOrderId },
+    include: {
+      steps: {
+        include: { processType: { select: { processCode: true } } },
+        orderBy: { stepIndex: "asc" },
+      },
+    },
+  });
+
+  if (!wo) throw new WONotReceivingCandidateError(workOrderId, "work order not found");
+
+  // Resolve members: batch → all non-Cancelled members, standalone → just this WO.
+  const members =
+    wo.batchId !== null
+      ? await prisma.workOrder.findMany({
+          where: { batchId: wo.batchId, status: { not: "Cancelled" } },
+          include: {
+            steps: {
+              include: { processType: { select: { processCode: true } } },
+              orderBy: { stepIndex: "asc" },
+            },
+          },
+        })
+      : ([wo] as typeof wo[]);
+
+  // Collect eligible Receive steps: Complete and not yet staged.
+  const eligibleStepIds: number[] = [];
+  for (const member of members) {
+    const step = member.steps.find((s) => s.processType.processCode === RECEIVE_CODE);
+    if (step && step.state === "Complete" && step.stagedAt === null) {
+      eligibleStepIds.push(step.workOrderStepId);
+    }
+  }
+
+  if (eligibleStepIds.length === 0) {
+    throw new StepNotCompleteError(workOrderId);
+  }
+
+  await prisma.$transaction(
+    async (tx) => {
+      for (const stepId of eligibleStepIds) {
+        await stampStaged(tx, stepId, actingUserId);
       }
     },
     { timeout: 30_000 }

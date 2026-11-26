@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
 import {
   StepAlreadyDistributedError,
@@ -10,6 +11,39 @@ import {
 // Rev 2 note: if process types become configurable, this set should migrate
 // to a ProcessType.isDistributable flag rather than a hardcoded exclusion list.
 const NON_DISTRIBUTABLE_CODES = new Set(["PURCHASE", "DISTRIBUTION"]);
+
+// Guard-free core: stamps stagedAt + writes StepStaged audit. Called from both
+// markStaged (single-step, with guards) and stageReceiveForWO (batch, guard-free loop).
+export async function stampStaged(
+  tx: Prisma.TransactionClient,
+  workOrderStepId: number,
+  actingUserId: number
+): Promise<void> {
+  const now = new Date();
+
+  await tx.workOrderStep.update({
+    where: { workOrderStepId },
+    data: {
+      stagedAt: now,
+      stagedByUserId: actingUserId,
+    },
+  });
+
+  const auditAction = await tx.auditAction.findUniqueOrThrow({
+    where: { actionName: "StepStaged" },
+  });
+
+  await tx.auditLog.create({
+    data: {
+      entityType: "WorkOrderStep",
+      entityId: workOrderStepId,
+      auditActionId: auditAction.auditActionId,
+      changedByUserId: actingUserId,
+      previousValue: { stagedAt: null },
+      newValue: { stagedAt: now },
+    },
+  });
+}
 
 // markStaged acknowledges the physical handoff of a completed handling
 // step's output. It is a pure acknowledgment — it does not change step state,
@@ -48,29 +82,6 @@ export async function markStaged(
       throw new StepAlreadyDistributedError(workOrderStepId);
     }
 
-    const now = new Date();
-
-    await tx.workOrderStep.update({
-      where: { workOrderStepId },
-      data: {
-        stagedAt: now,
-        stagedByUserId: actingUserId,
-      },
-    });
-
-    const auditAction = await tx.auditAction.findUniqueOrThrow({
-      where: { actionName: "StepStaged" },
-    });
-
-    await tx.auditLog.create({
-      data: {
-        entityType: "WorkOrderStep",
-        entityId: workOrderStepId,
-        auditActionId: auditAction.auditActionId,
-        changedByUserId: actingUserId,
-        previousValue: { stagedAt: null },
-        newValue: { stagedAt: now },
-      },
-    });
+    await stampStaged(tx, workOrderStepId, actingUserId);
   });
 }
