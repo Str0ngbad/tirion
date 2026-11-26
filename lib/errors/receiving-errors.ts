@@ -79,8 +79,8 @@ export class InvalidReceivingIntentError extends DomainError {
 
 // Phase 9: wire HR7 under-demand blocker — see BLOCKER_SEAMS.md
 export class BlockerCreationNotAvailableError extends DomainError {
-  readonly statusCode = 422;
-  readonly errorCode = "BLOCKER_CREATION_NOT_AVAILABLE";
+  readonly statusCode = 501;
+  readonly errorCode = "NOT_IMPLEMENTED";
   readonly details: Record<string, unknown>;
 
   constructor(workOrderId: number) {

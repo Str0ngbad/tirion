@@ -261,6 +261,7 @@ export async function markReceived(
   if (!receiveStep) throw new ReceiveStepNotFoundError(workOrderId);
   if (!INCOMPLETE_STEP_STATES.has(receiveStep.state)) throw new ReceiveStepNotActiveError(workOrderId, receiveStep.state);
 
+  // receivedQty is the CUMULATIVE received-to-date, not a per-shipment delta.
   const isDownward = receivedQty.lt(line.orderedQty);
 
   // Validate intent/qty relationship — RV-5
@@ -322,7 +323,7 @@ export async function markReceived(
 
       await tx.supplyOrderLine.update({
         where: { supplyOrderLineId: line.supplyOrderLineId },
-        data: { receivedQty: { increment: receivedQty } },
+        data: { receivedQty },
       });
 
       await tx.auditLog.create({
@@ -332,7 +333,7 @@ export async function markReceived(
           auditActionId: partialReceiptAction.auditActionId,
           changedByUserId: actingUserId,
           previousValue: { receivedQty: line.receivedQty.toString() },
-          newValue: { receivedQty: `+${receivedQty.toString()}`, supplyOrderLineId: line.supplyOrderLineId },
+          newValue: { receivedQty: receivedQty.toString(), supplyOrderLineId: line.supplyOrderLineId },
         },
       });
     });

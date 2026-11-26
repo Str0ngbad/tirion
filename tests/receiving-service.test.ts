@@ -248,26 +248,48 @@ describe("markReceived — Partial (received < ordered, intent=Partial)", () => 
     );
   });
 
-  it("accrues receivedQty on the SO line (increment, not set)", async () => {
+  it("SETs receivedQty on the SO line (cumulative total, not delta)", async () => {
     mockPrisma.workOrder.findUnique.mockResolvedValue(MOCK_WO);
 
     await markReceived(1, new Prisma.Decimal(2), "Partial", 99);
 
     expect(mockPrisma.supplyOrderLine.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: { receivedQty: { increment: new Prisma.Decimal(2) } },
+        data: { receivedQty: new Prisma.Decimal(2) },
       })
     );
   });
 
-  it("writes SupplyOrderLinePartialReceipt audit", async () => {
+  it("writes SupplyOrderLinePartialReceipt audit with cumulative receivedQty (no + prefix)", async () => {
     mockPrisma.workOrder.findUnique.mockResolvedValue(MOCK_WO);
 
     await markReceived(1, new Prisma.Decimal(2), "Partial", 99);
 
     expect(mockPrisma.auditLog.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ auditActionId: PARTIAL_ACTION.auditActionId }),
+        data: expect.objectContaining({
+          auditActionId: PARTIAL_ACTION.auditActionId,
+          newValue: expect.objectContaining({ receivedQty: "2" }),
+        }),
+      })
+    );
+  });
+
+  it("SETs cumulative value even when line has prior partial receipts (no accumulation)", async () => {
+    // Prior receipts: line.receivedQty = 2. Caller submits cumulative 4 → line = 4, not 6.
+    const woWithPriorReceipts = {
+      ...MOCK_WO,
+      supplyOrderAllocations: [{
+        supplyOrderLine: { ...MOCK_LINE, receivedQty: new Prisma.Decimal(2), orderedQty: new Prisma.Decimal(5) },
+      }],
+    };
+    mockPrisma.workOrder.findUnique.mockResolvedValue(woWithPriorReceipts);
+
+    await markReceived(1, new Prisma.Decimal(4), "Partial", 99);
+
+    expect(mockPrisma.supplyOrderLine.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { receivedQty: new Prisma.Decimal(4) },
       })
     );
   });
@@ -279,6 +301,54 @@ describe("markReceived — Partial (received < ordered, intent=Partial)", () => 
 
     expect(mockPrisma.workOrder.update).not.toHaveBeenCalled();
     expect(mockPrisma.workOrder.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+// ─── markReceived — split-shipment regression ─────────────────────────────────
+// A line with prior partial receipts (receivedQty = 4, orderedQty = 5) receives
+// a final cumulative entry of 5 → receivedQty >= orderedQty, so the Full branch
+// fires: Receive step completes with completedQty = 5, sub-status cleared.
+
+describe("markReceived — split-shipment completion (regression)", () => {
+  const WO_PRIOR_PARTIAL = {
+    ...MOCK_WO,
+    supplyOrderAllocations: [{
+      supplyOrderLine: {
+        ...MOCK_LINE,
+        orderedQty: new Prisma.Decimal(5),
+        receivedQty: new Prisma.Decimal(4),
+      },
+    }],
+  };
+
+  it("completes the Receive step when cumulative entry reaches orderedQty", async () => {
+    mockPrisma.workOrder.findUnique.mockResolvedValue(WO_PRIOR_PARTIAL);
+
+    await markReceived(1, new Prisma.Decimal(5), null, 99);
+
+    expect(mockCompleteStep).toHaveBeenCalledWith(mockPrisma, expect.objectContaining({
+      workOrderStepId: RECEIVE_STEP.workOrderStepId,
+      completedQty: new Prisma.Decimal(5),
+      clearSubStatus: true,
+    }));
+  });
+
+  it("SETs SO line receivedQty = 5 (not 4 + 5)", async () => {
+    mockPrisma.workOrder.findUnique.mockResolvedValue(WO_PRIOR_PARTIAL);
+
+    await markReceived(1, new Prisma.Decimal(5), null, 99);
+
+    expect(mockPrisma.supplyOrderLine.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { receivedQty: new Prisma.Decimal(5) },
+      })
+    );
+  });
+
+  it("requires no intent when cumulative entry reaches orderedQty", async () => {
+    mockPrisma.workOrder.findUnique.mockResolvedValue(WO_PRIOR_PARTIAL);
+    // No intent — should NOT throw RV-5 because receivedQty (5) >= orderedQty (5)
+    await expect(markReceived(1, new Prisma.Decimal(5), null, 99)).resolves.toBeUndefined();
   });
 });
 
