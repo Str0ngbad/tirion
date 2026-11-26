@@ -2584,3 +2584,57 @@ The original Cycle 1 `markReceived` Partial branch wrote `receivedQty: { increme
 Yes. Partial assertion flipped from increment to SET; audit-format assertion updated; new "SETs cumulative value even when line has prior partial receipts" assertion added; split-shipment completion regression added (prior 4, cumulative 5 → Full fires).
 
 ---
+
+## 2026-11-26 — ETA divergence is per-line; a batch carries one ETA; retire staged-release rationale
+
+**Phase:** Phase 7 — Receiving Lens
+**Spec section:** spec/receiving_lens_spec.md
+**Discovered by:** Cycle 2 fix-up review — batch staging implementation surfaced
+the ambiguity: what does "per-WO ETA" mean when a batch's members must move as a
+singular entity?
+**Status:** Resolved — spec updated
+**Commit:** f4a5ef55b3ffc6548d02bbd5ed0926eeeba55850
+
+### What was discovered
+
+The prior ETA Model section described a "per-row WO ETA" editable override with
+divergence flagging, using language borrowed from a multi-allocation model where
+one Supply Order line could feed multiple unrelated WOs over time. Under the Rev 1
+1:1 constraint (one SO line → one standalone WO or one Batch), that rationale
+evaporates.
+
+Specifically: for a Batch, the prior text implied each member `WorkOrder.eta` could
+diverge independently. But a batch is one Supply Order line fanned out as proportional
+allocations — the line's ETA is the batch's ETA. Per-member ETA divergence would mean
+splitting a singular delivery event, which has no business meaning at this shop scale.
+
+RV-10 also used "non-diverged member rows" — a phrase inherited from the old model
+that conflated SO-header cascade with per-member write behavior.
+
+### Resolution
+
+Replaced the ETA Model section with an approved clarification:
+- ETA divergence is **per-row (per-line)**: different lines in the same shipment can
+  arrive at different times; this is the only divergence Rev 1 models.
+- A Batch carries **one ETA**: `WorkOrder.eta` on batch members is a propagation
+  target only, not an independently editable field. Editing one batch member's ETA
+  in isolation is not an exposed operation.
+- Retired the "staged-release" rationale (material released from one line to multiple
+  unrelated WOs over time) — the 1:1 constraint removes this case entirely.
+- Tightened RV-10: "non-diverged member rows" → "the SO's other rows".
+
+Confirmed does not contradict `state_model.md` Universal Rule 6 (operation scope
+follows the operated-on entity — a batch ETA edit is batch-scoped; per-member
+`WorkOrder.eta` writes are storage mechanics, not independent operations).
+
+### Files affected
+
+- `spec/receiving_lens_spec.md` — ETA Model section replaced; RV-10 tightened
+
+### Tests reconciled?
+
+No behavioral change to existing service code — `updateWOETA` and `updateLineETA`
+already implement the correct semantics (per-WO eta is a propagation write, not
+exposed as an independent batch-member operation). No new tests needed.
+
+---
