@@ -12,15 +12,13 @@ artifact match the decision.
 
 ## Build behind spec (code owed)
 
-### CompletedQty wiring at Purchase and Receive completion
+### CompletedQty wiring at Purchase and Receive completion *(resolved)*
 
-- **Owed:** `createSupplyOrder` (Purchase step) and `markReceived` (Receive step) must write
-  `CompletedQty` on completion. Both leave it null today.
+- **Status:** RESOLVED
+  - Purchase: `createSupplyOrder` writes `completedQty` — commit `76514d1`
+  - Receive: `markReceived` Full/Overage branch writes `completedQty` via `completeStepAndAdvance` — commit `04697e1`
 - **Decision:** CompletedQty is uniform across all steps, HR9 removed — state_model.md commits
   `750387d`, `e27090f`, `f277d7d`; terminology commit `bd0db4d`.
-- **Files:** `lib/purchasing/service.ts` (`createSupplyOrder`), `lib/receiving/service.ts` (`markReceived`)
-- **Bundle with:** `stagedAt` rename (same two services).
-- **Trigger:** Next build cycle touching these services (bundled below). Not phase-gated.
 
 ---
 

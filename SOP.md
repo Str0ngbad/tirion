@@ -284,6 +284,7 @@ Each artifact answers a different question. An item belongs in exactly one.
 | `DEVIATIONS.md` | "Where did the build diverge from spec, and why?" | Spec-divergence records (hook-stubbed, then filled). |
 | `DECISION_LOG.md` | "What did we decide, and what's the receipt?" | Settled, receipted design decisions (commits + authoritative spec statement). Portfolio source material. |
 | `TESTS_BACKLOG.md` | "What test coverage did we defer?" | Deferred test ideas. |
+| `BLOCKER_SEAMS.md` | "What blocker wiring is deferred, and where?" | Guarded blocker seams per lens, each with its Phase 9 trigger. |
 
 **Decision tree — which doc?**
 - Surfaced by running the thing → `FINDINGS_LOG`.
@@ -292,6 +293,7 @@ Each artifact answers a different question. An item belongs in exactly one.
 - A divergence that just landed in a commit → `DEVIATIONS`.
 - A decision now settled with commits/spec to point at → `DECISION_LOG`.
 - A test we chose not to write yet → `TESTS_BACKLOG`.
+- A blocker interaction deferred behind a guarded seam → `BLOCKER_SEAMS`.
 
 > Distinction people trip on: a deferred **decision** (`OPEN_DECISIONS`) is not
 > deferred **work** (`BUILD_ALIGNMENT`). If the resolution is "the owner chooses
