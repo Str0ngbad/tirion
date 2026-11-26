@@ -2552,3 +2552,35 @@ No seed change — the seed was already correct.
 Docs-only change. No behavior change. No new tests required.
 
 ---
+
+## 2026-11-26 — pin receivedQty as cumulative received-to-date, not per-shipment delta
+
+**Phase:** Phase 7 — Receiving Lens
+**Spec section:** spec/receiving_lens_spec.md
+**Discovered by:** Cycle 1 fix-up — Partial branch initially implemented as increment (delta); clarified during test authoring.
+**Status:** Resolved — spec updated, build corrected, tests green.
+**Commit:** a48e39aba3edc004bdeec6449b4321817e58954f (docs); 800ade3 (fix)
+
+### What was discovered
+
+The original Cycle 1 `markReceived` Partial branch wrote `receivedQty: { increment: receivedQty }`, treating the input as a per-shipment delta. The spec's `SupplyOrderLine.receivedQty` language ("accrues the received-to-date total") is ambiguous about whether the caller or the service accumulates. The fix-up clarified: `receivedQty` is the **cumulative** received-to-date total. The caller (UI or API client) owns accumulation; the service writes what it receives as an absolute SET. This is simpler (idempotent, safe to retry, correction-friendly) and matches the Full/Overage branch which already does a SET.
+
+### Resolution
+
+- `markReceived` Partial branch: changed SO line update from `{ increment: receivedQty }` to `{ receivedQty }` (SET).
+- Audit `newValue.receivedQty` changed from `"+<qty>"` to `"<qty>"` (cumulative total, no prefix).
+- Added one-line comment at `isDownward` computation documenting cumulative semantics.
+- `spec/receiving_lens_spec.md` Receive State Machine: added cumulative input-semantics clarification block.
+- Corrections (downward revision) remain permitted — no monotonicity guard added.
+
+### Files affected
+
+- `lib/receiving/service.ts`
+- `spec/receiving_lens_spec.md`
+- `tests/receiving-service.test.ts`
+
+### Tests reconciled?
+
+Yes. Partial assertion flipped from increment to SET; audit-format assertion updated; new "SETs cumulative value even when line has prior partial receipts" assertion added; split-shipment completion regression added (prior 4, cumulative 5 → Full fires).
+
+---
