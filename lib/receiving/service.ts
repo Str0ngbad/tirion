@@ -1,9 +1,10 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
 import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
-import { stampStaged } from "@/lib/work-orders/step-distribution";
-import { StepNotCompleteError } from "@/lib/errors/step-distribution";
+import { stampStaged, stampStagedFields } from "@/lib/work-orders/step-distribution";
 import {
+  WONotFoundError,
+  NothingToStageError,
   WONotReceivingCandidateError,
   ReceiveStepNotFoundError,
   ReceiveStepNotActiveError,
@@ -251,7 +252,7 @@ export async function markReceived(
     },
   });
 
-  if (!wo) throw new WONotReceivingCandidateError(workOrderId, "work order not found");
+  if (!wo) throw new WONotFoundError(workOrderId);
   if (wo.status !== "Open") throw new WONotReceivingCandidateError(workOrderId, `status is ${wo.status}`);
   if (wo.project.status !== "Active") throw new WONotReceivingCandidateError(workOrderId, "project is not Active");
 
@@ -589,7 +590,7 @@ export async function updateLineETA(
 // Atomically stages the Receive step(s) for a work order or its batch members.
 // Eligible = step state Complete AND stagedAt null. Already-staged members are
 // skipped (idempotent); members not yet Complete are skipped silently. Throws
-// StepNotCompleteError (409) if no eligible member exists.
+// NothingToStageError (409) if no eligible member exists.
 export async function stageReceiveForWO(
   workOrderId: number,
   actingUserId: number
@@ -604,7 +605,7 @@ export async function stageReceiveForWO(
     },
   });
 
-  if (!wo) throw new WONotReceivingCandidateError(workOrderId, "work order not found");
+  if (!wo) throw new WONotFoundError(workOrderId);
 
   // Resolve members: batch → all non-Cancelled members, standalone → just this WO.
   const members =
@@ -630,13 +631,37 @@ export async function stageReceiveForWO(
   }
 
   if (eligibleStepIds.length === 0) {
-    throw new StepNotCompleteError(workOrderId);
+    throw new NothingToStageError(workOrderId);
   }
+
+  const isBatch = wo.batchId !== null;
 
   await prisma.$transaction(
     async (tx) => {
-      for (const stepId of eligibleStepIds) {
-        await stampStaged(tx, stepId, actingUserId);
+      const now = new Date();
+      if (isBatch) {
+        // Batch path: stamp each member's step (no per-step audit), then write
+        // ONE ProductionBatch-scoped StepStaged entry. See CLAUDE.md batch audit
+        // scoping rule.
+        for (const stepId of eligibleStepIds) {
+          await stampStagedFields(tx, stepId, actingUserId, now);
+        }
+        const auditAction = await tx.auditAction.findUniqueOrThrow({
+          where: { actionName: "StepStaged" },
+        });
+        await tx.auditLog.create({
+          data: {
+            entityType: "ProductionBatch",
+            entityId: wo.batchId!,
+            auditActionId: auditAction.auditActionId,
+            changedByUserId: actingUserId,
+            previousValue: { stagedCount: 0 },
+            newValue: { stagedCount: eligibleStepIds.length, stagedAt: now },
+          },
+        });
+      } else {
+        // Standalone path: one WorkOrderStep-scoped audit via stampStaged.
+        await stampStaged(tx, eligibleStepIds[0]!, actingUserId);
       }
     },
     { timeout: 30_000 }
@@ -657,7 +682,7 @@ export async function updateWOETA(
     where: { workOrderId },
     select: { workOrderId: true, eta: true },
   });
-  if (!wo) throw new WONotReceivingCandidateError(workOrderId, "work order not found");
+  if (!wo) throw new WONotFoundError(workOrderId);
 
   const woEtaAction = await prisma.auditAction.findUniqueOrThrow({
     where: { actionName: "WOEtaUpdated" },

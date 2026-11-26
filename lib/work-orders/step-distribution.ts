@@ -12,15 +12,15 @@ import {
 // to a ProcessType.isDistributable flag rather than a hardcoded exclusion list.
 const NON_DISTRIBUTABLE_CODES = new Set(["PURCHASE", "DISTRIBUTION"]);
 
-// Guard-free core: stamps stagedAt + writes StepStaged audit. Called from both
-// markStaged (single-step, with guards) and stageReceiveForWO (batch, guard-free loop).
-export async function stampStaged(
+// Stamp-only: sets stagedAt + stagedByUserId on a step, no audit. Used by
+// stageReceiveForWO batch path where the audit is batch-scoped (see CLAUDE.md
+// Batch audit scoping rule).
+export async function stampStagedFields(
   tx: Prisma.TransactionClient,
   workOrderStepId: number,
-  actingUserId: number
+  actingUserId: number,
+  now: Date
 ): Promise<void> {
-  const now = new Date();
-
   await tx.workOrderStep.update({
     where: { workOrderStepId },
     data: {
@@ -28,6 +28,18 @@ export async function stampStaged(
       stagedByUserId: actingUserId,
     },
   });
+}
+
+// Guard-free core: stamps stagedAt + writes one WorkOrderStep-scoped StepStaged audit.
+// Used by markStaged (single-step with guards) and stageReceiveForWO standalone path.
+export async function stampStaged(
+  tx: Prisma.TransactionClient,
+  workOrderStepId: number,
+  actingUserId: number
+): Promise<void> {
+  const now = new Date();
+
+  await stampStagedFields(tx, workOrderStepId, actingUserId, now);
 
   const auditAction = await tx.auditAction.findUniqueOrThrow({
     where: { actionName: "StepStaged" },

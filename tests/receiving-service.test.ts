@@ -35,6 +35,8 @@ import {
 } from "@/lib/receiving/service";
 import { markStaged } from "@/lib/work-orders/step-distribution";
 import {
+  WONotFoundError,
+  NothingToStageError,
   WONotReceivingCandidateError,
   ReceiveStepNotFoundError,
   ReceiveStepNotActiveError,
@@ -471,10 +473,10 @@ describe("markReceived — batch Full cascade", () => {
 // ─── markReceived — error guards ──────────────────────────────────────────────
 
 describe("markReceived — error guards", () => {
-  it("throws WONotReceivingCandidateError when WO not found", async () => {
+  it("throws WONotFoundError when WO not found", async () => {
     mockPrisma.workOrder.findUnique.mockResolvedValue(null);
     await expect(markReceived(99, new Prisma.Decimal(5), null, 1))
-      .rejects.toBeInstanceOf(WONotReceivingCandidateError);
+      .rejects.toBeInstanceOf(WONotFoundError);
   });
 
   it("throws SupplyOrderLineNoAllocationError when WO has no allocation", async () => {
@@ -653,9 +655,9 @@ describe("updateWOETA", () => {
     );
   });
 
-  it("throws WONotReceivingCandidateError for unknown WO", async () => {
+  it("throws WONotFoundError for unknown WO", async () => {
     mockPrisma.workOrder.findUnique.mockResolvedValue(null);
-    await expect(updateWOETA(999, null, 99)).rejects.toBeInstanceOf(WONotReceivingCandidateError);
+    await expect(updateWOETA(999, null, 99)).rejects.toBeInstanceOf(WONotFoundError);
   });
 });
 
@@ -702,25 +704,25 @@ describe("stageReceiveForWO — standalone", () => {
     );
   });
 
-  it("throws StepNotCompleteError when the Receive step is not Complete", async () => {
+  it("throws NothingToStageError when the Receive step is not Complete", async () => {
     mockPrisma.workOrder.findUnique.mockResolvedValue(
       makeWOForStage({ steps: [{ workOrderStepId: 20, stepIndex: 2, state: "Ready", stagedAt: null, processType: { processCode: "RECEIVE" } }] })
     );
 
-    await expect(stageReceiveForWO(1, 99)).rejects.toBeInstanceOf(StepNotCompleteError);
+    await expect(stageReceiveForWO(1, 99)).rejects.toBeInstanceOf(NothingToStageError);
   });
 
-  it("throws StepNotCompleteError when already staged (no eligible members)", async () => {
+  it("throws NothingToStageError when already staged (no eligible members)", async () => {
     mockPrisma.workOrder.findUnique.mockResolvedValue(
       makeWOForStage({ steps: [{ workOrderStepId: 20, stepIndex: 2, state: "Complete", stagedAt: new Date(), processType: { processCode: "RECEIVE" } }] })
     );
 
-    await expect(stageReceiveForWO(1, 99)).rejects.toBeInstanceOf(StepNotCompleteError);
+    await expect(stageReceiveForWO(1, 99)).rejects.toBeInstanceOf(NothingToStageError);
   });
 
-  it("throws WONotReceivingCandidateError when WO not found", async () => {
+  it("throws WONotFoundError when WO not found", async () => {
     mockPrisma.workOrder.findUnique.mockResolvedValue(null);
-    await expect(stageReceiveForWO(99, 1)).rejects.toBeInstanceOf(WONotReceivingCandidateError);
+    await expect(stageReceiveForWO(99, 1)).rejects.toBeInstanceOf(WONotFoundError);
   });
 });
 
@@ -747,10 +749,21 @@ describe("stageReceiveForWO — batch", () => {
 
     await stageReceiveForWO(1, 99);
 
-    // stampStaged called twice — once per member step
+    // stampStagedFields called twice — one per member step (no per-step audit)
     const updateCalls = mockPrisma.workOrderStep.update.mock.calls;
     expect(updateCalls).toHaveLength(2);
     expect(updateCalls.map((c: any[]) => c[0].where.workOrderStepId).sort()).toEqual([10, 20]);
+
+    // ONE ProductionBatch-scoped audit entry, not per-step
+    expect(mockPrisma.auditLog.create).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          entityType: "ProductionBatch",
+          entityId: 5,
+        }),
+      })
+    );
   });
 
   it("skips members already staged, stages the rest", async () => {
@@ -781,13 +794,13 @@ describe("stageReceiveForWO — batch", () => {
     expect(updateCalls[0][0].where.workOrderStepId).toBe(20);
   });
 
-  it("throws StepNotCompleteError when NO member is eligible", async () => {
+  it("throws NothingToStageError when NO member is eligible", async () => {
     mockPrisma.workOrder.findUnique.mockResolvedValue(BATCH_WO);
     mockPrisma.workOrder.findMany.mockResolvedValue([
       makeMember(1, "Ready"),
       makeMember(2, "Waiting"),
     ]);
 
-    await expect(stageReceiveForWO(1, 99)).rejects.toBeInstanceOf(StepNotCompleteError);
+    await expect(stageReceiveForWO(1, 99)).rejects.toBeInstanceOf(NothingToStageError);
   });
 });

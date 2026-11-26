@@ -1,5 +1,27 @@
 import { DomainError } from "@/lib/errors/base";
 
+export class WONotFoundError extends DomainError {
+  readonly statusCode = 404;
+  readonly errorCode = "WORK_ORDER_NOT_FOUND";
+  readonly details: Record<string, unknown>;
+
+  constructor(workOrderId: number) {
+    super(`Work order ${workOrderId} not found`);
+    this.details = { workOrderId };
+  }
+}
+
+export class NothingToStageError extends DomainError {
+  readonly statusCode = 409;
+  readonly errorCode = "NOTHING_TO_STAGE";
+  readonly details: Record<string, unknown>;
+
+  constructor(workOrderId: number) {
+    super(`No eligible Receive steps to stage for work order ${workOrderId} (none Complete, or all already staged)`);
+    this.details = { workOrderId };
+  }
+}
+
 export class WONotReceivingCandidateError extends DomainError {
   readonly statusCode = 409;
   readonly errorCode = "WO_NOT_RECEIVING_CANDIDATE";
