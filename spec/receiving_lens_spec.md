@@ -169,16 +169,36 @@ modal: the ETA-cascade job moves to the group header.
 
 ## ETA Model
 
-The prior two-level Line-ETA-vs-WO-ETA machinery collapses under the 1:1
-constraint to two lines:
+Two levels of ETA, both expressing when material is expected to **arrive**
+(distinct from the WO/project **due date** — when work is needed *out*):
 
-- **SO ETA** — the shipment default, shown on all member rows via the group
-  header
-- **Per-row WO ETA** — an editable override; divergence is flagged on the row
+- **SO-group ETA** (`SupplyOrder.expectedEta`) — the shipment default, shown on
+  the SO group header and inherited by every row under it.
+- **Per-row ETA** (`SupplyOrderLine.eta`) — a row may diverge from the group
+  default. A row is a single Supply Order line, which under the Rev 1 1:1
+  constraint maps to exactly one standalone WO or one Batch. Editing a row's ETA
+  cascades to that line's member Work Order(s) via `WorkOrder.eta`.
 
-The SO-header ETA edit cascades to non-diverged member rows. Per-row edits do
-**not** propagate back up. (This replaces the prior spec's RV-7 / RV-8
-propagation rules and their supporting machinery.)
+**A Batch carries one ETA.** A batch is one Supply Order line fanned out to its
+member WOs as proportional allocations (see Object 5 / `createSupplyOrder`). The
+line's ETA is the batch's ETA and propagates to every member uniformly. Member
+`WorkOrder.eta` is a **propagation target**, not an independently editable field —
+there is no per-member ETA for a batch, because a batch moves through production
+as a singular entity. Editing one batch member's ETA in isolation is not an
+exposed operation.
+
+**What divergence is meaningful.** ETA divergence is **per-row (per-line)**:
+different lines in the same shipment legitimately arrive at different times — one
+expedited, one backordered — while sharing the SO-group default. This is the only
+divergence Rev 1 models, and it needs no batch split because the lines are already
+distinct WOs/Batches.
+
+**Retired rationale.** The prior spec justified per-WO ETA divergence with material
+"released to WOs in stages" from a single line — a multi-allocation concept where
+one line fed several unrelated WOs over time. The 1:1 constraint removes that case.
+The old two-level Line-ETA-vs-WO-ETA propagation machinery (old RV-7/RV-8) reduces
+to: SO-group ETA → per-row ETA (cascades to the row's member WOs); per-row edits do
+not propagate up.
 
 ---
 
@@ -330,7 +350,7 @@ schema as a reference record and activates then.
 | RV-7 | Short completes the step with `CompletedQty` < Demand, firing the standard HR7 under-demand blocker automatically. Receive is not HR7-exempt |
 | RV-8 | Overage completes silently; excess routes to stock at Distribution. No flag, no blocker |
 | RV-9 | The card and detail panel are two entry points into one mark-received / mark-staged state machine, never independent setters |
-| RV-10 | Cards group by Supply Order; the group header carries Vendor and Group ETA. SO-header ETA edits cascade to non-diverged member rows; per-row WO ETA edits do not propagate up |
+| RV-10 | Cards group by Supply Order; the group header carries Vendor and Group ETA. SO-header ETA edits cascade to the SO's other rows; per-row ETA edits do not propagate up |
 | RV-11 | Supply Order Exception is deferred pending OD-1 (Phase 9). Short/Overage do not auto-create Exceptions; HR7 carries the operational stop |
 | RV-12 | Rev 1 tracks no structured Receipt entity; the audit log is the receipt record. Slip/invoice reference is not a structured field |
 | RV-13 | Cancelled WOs are excluded from the lens; their allocations remain attached to historical records |
