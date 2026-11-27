@@ -2685,3 +2685,37 @@ No behavior change. `updateWOETA` service function and its tests are unchanged.
 No new tests needed.
 
 ---
+
+## 2026-11-27 — ETA inheritance model — line/group override, WorkOrder.eta not materialized
+
+**Phase:** Phase 7 — Receiving Lens
+**Spec section:** spec/receiving_lens_spec.md
+**Discovered by:** Cycle 3 implementation — prior spec described WorkOrder.eta as "independently editable" and updateLineETA as cascading to WorkOrder.updateMany.
+**Status:** Resolved — spec and code updated to inheritance model
+**Commit:** 3281d73b4f37c1fc8e22b2e33658f6ee14952203
+
+### What was discovered
+
+The original ETA model cascaded `SupplyOrderLine.eta` edits to all member `WorkOrder.eta` fields in the same transaction, treating `WorkOrder.eta` as a materialized propagation target. This conflicted with the Rev 1 1:1 SO-line-to-WO/Batch constraint (each line maps to exactly one standalone WO or one batch) and introduced unnecessary write amplification. For batches, there is no meaningful per-member ETA — a batch moves as a unit under one line ETA. Additionally, the original design obscured the correct read-time semantics: the effective ETA of a row is the line override if set, falling back to the SO group ETA.
+
+### Resolution
+
+Adopted ETA inheritance model: effective row ETA = `line.eta ?? SupplyOrder.expectedEta`, computed at read. `WorkOrder.eta` is NOT written by the receiving ETA flow — it is reserved for a future downstream per-WO arrival contract (e.g., a machining lens that tracks when a specific WO's material arrived at the machine). `updateLineETA` now sets only `SupplyOrderLine.eta` with no cascade. `updateSupplyOrderGroupETA` sets `SupplyOrder.expectedEta`. `updateWOETA` removed entirely. `WOEtaUpdated` AuditAction retained in seed for historical log references but marked deprecated.
+
+### Files affected
+
+- `lib/receiving/service.ts` — rewritten updateLineETA, new updateSupplyOrderGroupETA, removed updateWOETA
+- `lib/receiving/types.ts` — dropped woETA from ReceivingRow, added SupplyOrderHeader
+- `lib/api/receiving.ts` — new SupplyOrderHeaderWire, useUpdateSupplyOrderETA, removed useUpdateWOETA
+- `app/api/v1/receiving/supply-orders/[id]/eta/route.ts` — new group ETA route
+- `app/api/v1/receiving/wos/[id]/eta/route.ts` — deleted
+- `prisma/seed.ts` — added SupplyOrderETAUpdated, deprecated WOEtaUpdated description
+- `spec/receiving_lens_spec.md` — ETA Model section revised
+- `spec/schema.md` — AuditAction table updated, RD16 added
+- `prisma/schema.prisma` — eta comments updated
+
+### Tests reconciled?
+
+Yes — `tests/receiving-service.test.ts` updated: updateLineETA tests assert no cascade and one SO-scoped audit; updateWOETA tests replaced with updateSupplyOrderGroupETA tests; getReceivingViewData tests added. 48 tests pass.
+
+---
