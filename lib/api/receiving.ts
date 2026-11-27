@@ -19,8 +19,7 @@ export type ReceivingRowWire = {
   orderedQty: string;   // Decimal → string
   receivedQty: string;  // Decimal → string
   lineStatus: "Awaiting" | "PartialReceived" | "Fulfilled";
-  lineETA: string | null;   // ISO
-  woETA: string | null;     // ISO
+  lineETA: string | null;   // ISO; null = inherit groupETA from SupplyOrderHeaderWire
   hasException: boolean;
   exceptionNote: string | null;
   receiptStatus: "Awaiting receipt" | "Received, awaiting distribution" | "Satisfied";
@@ -35,6 +34,13 @@ export type ReceivingRowWire = {
   stagedAt: string | null; // ISO
 };
 
+export type SupplyOrderHeaderWire = {
+  supplyOrderId: number;
+  supplyOrderRef: string | null;
+  vendorName: string;
+  groupETA: string | null; // ISO; effective row ETA = lineETA ?? groupETA
+};
+
 export type ReceivingSubStatus = {
   processTypeSubStatusId: number;
   subStatusName: string;
@@ -42,6 +48,7 @@ export type ReceivingSubStatus = {
 
 export type ReceivingViewResponse = {
   data: ReceivingRowWire[];
+  supplyOrders: SupplyOrderHeaderWire[];
   subStatuses: ReceivingSubStatus[];
 };
 

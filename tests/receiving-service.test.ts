@@ -26,6 +26,7 @@ vi.mock("@/lib/work-orders/step-completion", () => ({
 import { prisma } from "@/lib/db/client";
 import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
 import {
+  getReceivingViewData,
   markReceived,
   stageReceiveForWO,
   setLineException,
@@ -137,6 +138,86 @@ beforeEach(() => {
 
   mockPrisma.processType.findUniqueOrThrow.mockResolvedValue(RECEIVE_PROCESS);
   mockPrisma.processTypeSubStatus.findUniqueOrThrow.mockResolvedValue(PARTIAL_SUBSTATUS);
+});
+
+// ─── getReceivingViewData ─────────────────────────────────────────────────────
+
+function makeViewWO(overrides: Record<string, unknown> = {}) {
+  return {
+    workOrderId: 1,
+    status: "Open",
+    batchId: null,
+    priority: null,
+    dueDate: null,
+    quantity: new Prisma.Decimal(5),
+    part: { partId: 1, partNumber: "P-001", partName: "Part One" },
+    project: { projectId: 10, projectNumber: "P10", color: null },
+    steps: [
+      { workOrderStepId: 10, stepIndex: 1, state: "Complete", stagedAt: null, processType: { processCode: "PURCHASE", processName: "Purchase" } },
+      { workOrderStepId: 20, stepIndex: 2, state: "Ready", stagedAt: null, processType: { processCode: "RECEIVE", processName: "Receive" } },
+      { workOrderStepId: 30, stepIndex: 3, state: "Waiting", stagedAt: null, processType: { processCode: "MACHINE", processName: "Machine" } },
+    ],
+    supplyOrderAllocations: [
+      {
+        supplyOrderLine: {
+          supplyOrderLineId: 100,
+          supplyOrderId: 10,
+          orderedQty: new Prisma.Decimal(5),
+          receivedQty: new Prisma.Decimal(0),
+          eta: null,
+          hasException: false,
+          exceptionNote: null,
+          supplyOrder: {
+            supplyOrderId: 10,
+            trackingRef: "SO-100",
+            expectedEta: new Date("2026-03-01"),
+            vendor: { vendorName: "Acme Metals" },
+          },
+        },
+      },
+    ],
+    ...overrides,
+  };
+}
+
+describe("getReceivingViewData", () => {
+  it("returns rows and distinct supplyOrders headers", async () => {
+    mockPrisma.workOrder.findMany.mockResolvedValue([makeViewWO()]);
+
+    const result = await getReceivingViewData();
+
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0]!.rowId).toBe("WO-1");
+    expect(result.rows[0]!.lineETA).toBeNull();
+
+    expect(result.supplyOrders).toHaveLength(1);
+    expect(result.supplyOrders[0]!.supplyOrderId).toBe(10);
+    expect(result.supplyOrders[0]!.vendorName).toBe("Acme Metals");
+    expect(result.supplyOrders[0]!.groupETA).toEqual(new Date("2026-03-01"));
+  });
+
+  it("deduplicates SO headers when batch and standalone share the same SO", async () => {
+    const batchMember1 = makeViewWO({ workOrderId: 1, batchId: 5 });
+    const batchMember2 = { ...makeViewWO({ workOrderId: 2, batchId: 5 }), supplyOrderAllocations: batchMember1.supplyOrderAllocations };
+    mockPrisma.workOrder.findMany.mockResolvedValue([batchMember1, batchMember2]);
+
+    const result = await getReceivingViewData();
+
+    // One batch row, one SO header
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0]!.rowType).toBe("Batch");
+    expect(result.supplyOrders).toHaveLength(1);
+    expect(result.supplyOrders[0]!.vendorName).toBe("Acme Metals");
+  });
+
+  it("returns empty rows and supplyOrders when no WOs match", async () => {
+    mockPrisma.workOrder.findMany.mockResolvedValue([]);
+
+    const result = await getReceivingViewData();
+
+    expect(result.rows).toHaveLength(0);
+    expect(result.supplyOrders).toHaveLength(0);
+  });
 });
 
 // ─── markReceived — Full (received = ordered) ─────────────────────────────────

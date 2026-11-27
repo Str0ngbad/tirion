@@ -5,7 +5,7 @@ import { prisma } from "@/lib/db/client";
 
 export async function GET(_request: NextRequest) {
   try {
-    const [rows, receiveProcessType] = await Promise.all([
+    const [viewData, receiveProcessType] = await Promise.all([
       getReceivingViewData(),
       prisma.processType.findUnique({
         where: { processCode: "RECEIVE" },
@@ -20,19 +20,24 @@ export async function GET(_request: NextRequest) {
     ]);
 
     // Serialize Decimal/Date fields for JSON wire format
-    const serializedRows = rows.map((row) => ({
+    const serializedRows = viewData.rows.map((row) => ({
       ...row,
       orderedQty: row.orderedQty.toString(),
       receivedQty: row.receivedQty.toString(),
       quantity: row.quantity.toString(),
       lineETA: row.lineETA?.toISOString() ?? null,
-      woETA: row.woETA?.toISOString() ?? null,
       dueDate: row.dueDate?.toISOString() ?? null,
       stagedAt: row.stagedAt?.toISOString() ?? null,
     }));
 
+    const serializedSOs = viewData.supplyOrders.map((so) => ({
+      ...so,
+      groupETA: so.groupETA?.toISOString() ?? null,
+    }));
+
     return NextResponse.json({
       data: serializedRows,
+      supplyOrders: serializedSOs,
       subStatuses: receiveProcessType?.subStatuses ?? [],
     });
   } catch (err) {

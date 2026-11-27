@@ -17,6 +17,15 @@ export type LineStatus = "Awaiting" | "PartialReceived" | "Fulfilled";
 
 export type ReceiptStatus = "Awaiting receipt" | "Received, awaiting distribution" | "Satisfied";
 
+// SO group header — one per distinct Supply Order across the rows.
+// groupETA = SupplyOrder.expectedEta; a row's effective ETA = lineETA ?? groupETA.
+export type SupplyOrderHeader = {
+  supplyOrderId: number;
+  supplyOrderRef: string | null;
+  vendorName: string;
+  groupETA: Date | null;
+};
+
 export type ReceivingRow = {
   rowId: string; // "WO-{workOrderId}" | "B-{batchId}" — unique identity key
   rowType: "WO" | "Batch";
@@ -37,9 +46,9 @@ export type ReceivingRow = {
   orderedQty: Decimal;
   receivedQty: Decimal;
   lineStatus: LineStatus;
+  // Per-row ETA override; null = inherit the SO group ETA.
+  // Effective ETA = lineETA ?? SupplyOrderHeader.groupETA (computed at read).
   lineETA: Date | null;
-  // Per-WO ETA (independently editable)
-  woETA: Date | null;
   // Exception
   hasException: boolean;
   exceptionNote: string | null;

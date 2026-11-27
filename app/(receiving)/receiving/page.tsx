@@ -9,7 +9,6 @@ import {
   useSetException,
   useClearException,
   useUpdateLineETA,
-  useUpdateWOETA,
   type ReceivingRowWire,
 } from "@/lib/api/receiving";
 import {
@@ -60,7 +59,6 @@ const RCV_COLUMNS: LensColumnMeta[] = [
   { id: "receivedQty",  label: "Received",     width: 68,  align: "right",  sortable: false, filterable: false, dataType: "numeric" },
   { id: "lineStatus",   label: "Line Status",  width: 110, align: "left",   sortable: false, filterable: false, dataType: "text"    },
   { id: "lineETA",      label: "Line ETA",     width: 90,  align: "left",   sortable: false, filterable: false, dataType: "text"    },
-  { id: "woETA",        label: "WO ETA",       width: 90,  align: "left",   sortable: false, filterable: false, dataType: "text"    },
   { id: "nextProcess",  label: "Next Process", width: 120, align: "left",   sortable: false, filterable: false, dataType: "text"    },
   { id: "receiptState", label: "State",        width: 140, align: "left",   sortable: false, filterable: false, dataType: "text"    },
   { id: "subStatus",    label: "Sub-Status",   width: 120, align: "left",   sortable: false, filterable: false, dataType: "text"    },
@@ -78,7 +76,7 @@ const DEFAULT_VISIBLE = new Set<string>(
 );
 
 // Cells that stop row-click propagation (popovers, checkboxes)
-const INLINE_EDIT_COLS = new Set(["select", "lineETA", "woETA", "receiptState", "indicators"]);
+const INLINE_EDIT_COLS = new Set(["select", "lineETA", "receiptState", "indicators"]);
 
 // ─── Grouping by Supply Order ─────────────────────────────────────────────────
 
@@ -501,7 +499,6 @@ export default function ReceivingPage() {
   const setException = useSetException();
   const clearException = useClearException();
   const updateLineETA = useUpdateLineETA();
-  const updateWOETA = useUpdateWOETA();
 
   const [viewMode, setViewMode] = useState<ViewMode>("Card");
   const [search, setSearch] = useState("");
@@ -637,16 +634,6 @@ export default function ReceivingPage() {
       }
     );
   }, [updateLineETA]);
-
-  const handleWOETA = useCallback((row: ReceivingRowWire, iso: string | null) => {
-    updateWOETA.mutate(
-      { workOrderId: row.workOrderIds[0]!, eta: iso, batchId: row.batchId },
-      {
-        onSuccess: () => toast.success("WO ETA updated"),
-        onError: (err) => toast.error(`Failed: ${err.message}`),
-      }
-    );
-  }, [updateWOETA]);
 
   const toggleCol = useCallback((col: string) => {
     setVisibleCols((prev) => {
@@ -789,14 +776,6 @@ export default function ReceivingPage() {
             label="Line ETA"
             currentISO={row.lineETA}
             onSave={(iso) => handleLineETA(row, iso)}
-          />
-        );
-      case "woETA":
-        return (
-          <ETAPopover
-            label="WO ETA"
-            currentISO={row.woETA}
-            onSave={(iso) => handleWOETA(row, iso)}
           />
         );
       case "nextProcess":

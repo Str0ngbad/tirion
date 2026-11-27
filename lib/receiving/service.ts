@@ -13,7 +13,7 @@ import {
   InvalidReceivingIntentError,
   BlockerCreationNotAvailableError,
 } from "@/lib/errors/receiving-errors";
-import type { ReceivingRow, LineStatus } from "./types";
+import type { ReceivingRow, SupplyOrderHeader, LineStatus } from "./types";
 
 const RECEIVE_CODE = "RECEIVE";
 const INCOMPLETE_STEP_STATES = new Set(["Waiting", "Ready", "Started", "Blocked"]);
@@ -30,7 +30,12 @@ function deriveReceiptStatus(
 
 // ─── getReceivingViewData ─────────────────────────────────────────────────────
 
-export async function getReceivingViewData(): Promise<ReceivingRow[]> {
+export type ReceivingViewData = {
+  rows: ReceivingRow[];
+  supplyOrders: SupplyOrderHeader[];
+};
+
+export async function getReceivingViewData(): Promise<ReceivingViewData> {
   // Fetch Open WOs in Active projects where Receive step is incomplete OR
   // received-but-not-distributed (two-state worklist), and the WO has at least
   // one SupplyOrderLineAllocation.
@@ -61,7 +66,14 @@ export async function getReceivingViewData(): Promise<ReceivingRow[]> {
         include: {
           supplyOrderLine: {
             include: {
-              supplyOrder: { select: { supplyOrderId: true, trackingRef: true } },
+              supplyOrder: {
+              select: {
+                supplyOrderId: true,
+                trackingRef: true,
+                expectedEta: true,
+                vendor: { select: { vendorName: true } },
+              },
+            },
             },
           },
         },
@@ -70,9 +82,10 @@ export async function getReceivingViewData(): Promise<ReceivingRow[]> {
     orderBy: [{ batchId: "asc" }, { workOrderId: "asc" }],
   });
 
-  if (wos.length === 0) return [];
+  if (wos.length === 0) return { rows: [], supplyOrders: [] };
 
   const rows: ReceivingRow[] = [];
+  const soHeaderMap = new Map<number, SupplyOrderHeader>();
   const batchGroups = new Map<number, typeof wos>();
   const standalone: typeof wos = [];
 
@@ -110,6 +123,15 @@ export async function getReceivingViewData(): Promise<ReceivingRow[]> {
       null as Date | null
     );
 
+    if (!soHeaderMap.has(so.supplyOrderId)) {
+      soHeaderMap.set(so.supplyOrderId, {
+        supplyOrderId: so.supplyOrderId,
+        supplyOrderRef: so.trackingRef ?? null,
+        vendorName: so.vendor.vendorName,
+        groupETA: so.expectedEta ?? null,
+      });
+    }
+
     rows.push({
       rowId: `B-${batchId}`,
       rowType: "Batch",
@@ -127,7 +149,6 @@ export async function getReceivingViewData(): Promise<ReceivingRow[]> {
       receivedQty: line.receivedQty,
       lineStatus: deriveLineStatus(line),
       lineETA: line.eta ?? null,
-      woETA: first.eta ?? null,
       hasException: line.hasException,
       exceptionNote: line.exceptionNote ?? null,
       receiptStatus,
@@ -159,6 +180,15 @@ export async function getReceivingViewData(): Promise<ReceivingRow[]> {
     const receiveStep = wo.steps.find((s) => s.processType.processCode === RECEIVE_CODE);
     const receiptStatus = deriveReceiptStatus(receiveStep);
 
+    if (!soHeaderMap.has(so.supplyOrderId)) {
+      soHeaderMap.set(so.supplyOrderId, {
+        supplyOrderId: so.supplyOrderId,
+        supplyOrderRef: so.trackingRef ?? null,
+        vendorName: so.vendor.vendorName,
+        groupETA: so.expectedEta ?? null,
+      });
+    }
+
     rows.push({
       rowId: `WO-${wo.workOrderId}`,
       rowType: "WO",
@@ -176,7 +206,6 @@ export async function getReceivingViewData(): Promise<ReceivingRow[]> {
       receivedQty: line.receivedQty,
       lineStatus: deriveLineStatus(line),
       lineETA: line.eta ?? null,
-      woETA: wo.eta ?? null,
       hasException: line.hasException,
       exceptionNote: line.exceptionNote ?? null,
       receiptStatus,
@@ -195,7 +224,7 @@ export async function getReceivingViewData(): Promise<ReceivingRow[]> {
     });
   }
 
-  return rows;
+  return { rows, supplyOrders: Array.from(soHeaderMap.values()) };
 }
 
 type LineFields = { orderedQty: Prisma.Decimal; receivedQty: Prisma.Decimal };
