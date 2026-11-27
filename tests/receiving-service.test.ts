@@ -10,6 +10,7 @@ vi.mock("@/lib/db/client", () => ({
   prisma: {
     workOrder: { findUnique: vi.fn(), findMany: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     workOrderStep: { update: vi.fn(), updateMany: vi.fn(), findMany: vi.fn(), findUniqueOrThrow: vi.fn() },
+    supplyOrder: { findUnique: vi.fn(), update: vi.fn() },
     supplyOrderLine: { findUnique: vi.fn(), update: vi.fn() },
     processType: { findUniqueOrThrow: vi.fn() },
     processTypeSubStatus: { findUniqueOrThrow: vi.fn() },
@@ -32,7 +33,7 @@ import {
   setLineException,
   clearLineException,
   updateLineETA,
-  updateWOETA,
+  updateSupplyOrderGroupETA,
 } from "@/lib/receiving/service";
 import { markStaged } from "@/lib/work-orders/step-distribution";
 import {
@@ -41,6 +42,7 @@ import {
   WONotReceivingCandidateError,
   ReceiveStepNotFoundError,
   ReceiveStepNotActiveError,
+  SupplyOrderNotFoundError,
   SupplyOrderLineNotFoundError,
   SupplyOrderLineNoAllocationError,
   InvalidReceivingIntentError,
@@ -100,7 +102,7 @@ const PARTIAL_ACTION = { auditActionId: 3 };
 const EXCEPTION_SET_ACTION = { auditActionId: 4 };
 const EXCEPTION_CLEARED_ACTION = { auditActionId: 5 };
 const LINE_ETA_ACTION = { auditActionId: 6 };
-const WO_ETA_ACTION = { auditActionId: 7 };
+const SO_ETA_ACTION = { auditActionId: 9 };
 const STEP_STAGED_ACTION = { auditActionId: 8 };
 
 const RECEIVE_PROCESS = { processTypeId: 3 };
@@ -127,7 +129,7 @@ beforeEach(() => {
         SupplyOrderLineExceptionSet: EXCEPTION_SET_ACTION,
         SupplyOrderLineExceptionCleared: EXCEPTION_CLEARED_ACTION,
         SupplyOrderLineETAUpdated: LINE_ETA_ACTION,
-        WOEtaUpdated: WO_ETA_ACTION,
+        SupplyOrderETAUpdated: SO_ETA_ACTION,
         StepStaged: STEP_STAGED_ACTION,
       };
       const action = map[where.actionName];
@@ -698,19 +700,38 @@ describe("updateLineETA", () => {
       supplyOrderLineId: 100,
       supplyOrderId: 10,
       eta: null,
-      allocations: [{ workOrderId: 1 }, { workOrderId: 2 }],
     });
   });
 
-  it("propagates ETA to all allocated WOs", async () => {
+  it("sets line.eta, writes exactly one SO-scoped audit, writes NOTHING to WorkOrder.eta", async () => {
     const eta = new Date("2026-02-01");
     await updateLineETA(100, eta, 99);
 
-    expect(mockPrisma.workOrder.updateMany).toHaveBeenCalledWith(
+    expect(mockPrisma.supplyOrderLine.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { supplyOrderLineId: 100 }, data: { eta } })
+    );
+    // No cascade to WorkOrder.eta
+    expect(mockPrisma.workOrder.updateMany).not.toHaveBeenCalled();
+    expect(mockPrisma.workOrder.update).not.toHaveBeenCalled();
+    // Exactly one SO-scoped audit
+    expect(mockPrisma.auditLog.create).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.auditLog.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { workOrderId: { in: [1, 2] } },
-        data: { eta },
+        data: expect.objectContaining({ entityType: "SupplyOrder", entityId: 10 }),
       })
+    );
+  });
+
+  it("sets line.eta to null to clear the override", async () => {
+    mockPrisma.supplyOrderLine.findUnique.mockResolvedValue({
+      supplyOrderLineId: 100,
+      supplyOrderId: 10,
+      eta: new Date("2026-02-01"),
+    });
+    await updateLineETA(100, null, 99);
+
+    expect(mockPrisma.supplyOrderLine.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { eta: null } })
     );
   });
 
@@ -720,25 +741,38 @@ describe("updateLineETA", () => {
   });
 });
 
-// ─── updateWOETA ──────────────────────────────────────────────────────────────
+// ─── updateSupplyOrderGroupETA ────────────────────────────────────────────────
 
-describe("updateWOETA", () => {
+describe("updateSupplyOrderGroupETA", () => {
   beforeEach(() => {
-    mockPrisma.workOrder.findUnique.mockResolvedValue({ workOrderId: 1, eta: null });
+    mockPrisma.supplyOrder.findUnique.mockResolvedValue({
+      supplyOrderId: 10,
+      expectedEta: null,
+    });
   });
 
-  it("sets ETA on the work order", async () => {
-    const eta = new Date("2026-03-01");
-    await updateWOETA(1, eta, 99);
+  it("sets expectedEta, writes one SO-scoped audit, zero cascade writes", async () => {
+    const eta = new Date("2026-04-01");
+    await updateSupplyOrderGroupETA(10, eta, 99);
 
-    expect(mockPrisma.workOrder.update).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { eta } })
+    expect(mockPrisma.supplyOrder.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { supplyOrderId: 10 }, data: { expectedEta: eta } })
+    );
+    // No cascade to lines or WOs
+    expect(mockPrisma.supplyOrderLine.update).not.toHaveBeenCalled();
+    expect(mockPrisma.workOrder.updateMany).not.toHaveBeenCalled();
+    // Exactly one SO-scoped audit
+    expect(mockPrisma.auditLog.create).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ entityType: "SupplyOrder", entityId: 10 }),
+      })
     );
   });
 
-  it("throws WONotFoundError for unknown WO", async () => {
-    mockPrisma.workOrder.findUnique.mockResolvedValue(null);
-    await expect(updateWOETA(999, null, 99)).rejects.toBeInstanceOf(WONotFoundError);
+  it("throws SupplyOrderNotFoundError for unknown SO", async () => {
+    mockPrisma.supplyOrder.findUnique.mockResolvedValue(null);
+    await expect(updateSupplyOrderGroupETA(999, null, 99)).rejects.toBeInstanceOf(SupplyOrderNotFoundError);
   });
 });
 

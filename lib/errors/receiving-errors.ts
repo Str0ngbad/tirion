@@ -55,6 +55,17 @@ export class ReceiveStepNotActiveError extends DomainError {
   }
 }
 
+export class SupplyOrderNotFoundError extends DomainError {
+  readonly statusCode = 404;
+  readonly errorCode = "SUPPLY_ORDER_NOT_FOUND";
+  readonly details: Record<string, unknown>;
+
+  constructor(supplyOrderId: number) {
+    super(`Supply order ${supplyOrderId} not found`);
+    this.details = { supplyOrderId };
+  }
+}
+
 export class SupplyOrderLineNotFoundError extends DomainError {
   readonly statusCode = 404;
   readonly errorCode = "SUPPLY_ORDER_LINE_NOT_FOUND";

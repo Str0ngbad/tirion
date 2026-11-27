@@ -153,12 +153,12 @@ export function useUpdateLineETA() {
   });
 }
 
-export function useUpdateWOETA() {
+export function useUpdateSupplyOrderETA() {
   const qc = useQueryClient();
-  return useMutation<void, Error, { workOrderId: number; eta: string | null; batchId?: number | null }>({
-    mutationFn: ({ workOrderId, eta }) =>
-      apiFetch(`/api/v1/receiving/wos/${workOrderId}/eta`, {
-        method: "PATCH",
+  return useMutation<void, Error, { supplyOrderId: number; eta: string | null; workOrderId: number; batchId?: number | null }>({
+    mutationFn: ({ supplyOrderId, eta }) =>
+      apiFetch(`/api/v1/receiving/supply-orders/${supplyOrderId}/eta`, {
+        method: "POST",
         body: JSON.stringify({ eta }),
       }),
     onSuccess: (_, { workOrderId, batchId }) => {

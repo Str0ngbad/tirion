@@ -8,6 +8,7 @@ import {
   WONotReceivingCandidateError,
   ReceiveStepNotFoundError,
   ReceiveStepNotActiveError,
+  SupplyOrderNotFoundError,
   SupplyOrderLineNotFoundError,
   SupplyOrderLineNoAllocationError,
   InvalidReceivingIntentError,
@@ -543,12 +544,10 @@ export async function clearLineException(
 
 // ─── updateLineETA ────────────────────────────────────────────────────────────
 
-// Updates the Supply Order Line ETA and propagates it to all allocated WOs.
-//
-// Audit: ONE SupplyOrderLineETAUpdated (SupplyOrder-scoped) + ONE WOEtaUpdated
-// per affected WO. Per-WO entries are correct here because per-WO ETA is
-// independently meaningful state — a WO may diverge from the line ETA later.
-// See state_model.md Universal Rule 6 and the refined audit-scope rule.
+// Sets the per-row Supply Order Line ETA override. eta=null clears the override
+// (the row inherits the SO group ETA at read). No cascade to WorkOrder.eta —
+// under inheritance, effective ETA = line.eta ?? SupplyOrder.expectedEta.
+// Audit: ONE SupplyOrder-scoped SupplyOrderLineETAUpdated entry.
 export async function updateLineETA(
   supplyOrderLineId: number,
   eta: Date | null,
@@ -556,36 +555,21 @@ export async function updateLineETA(
 ): Promise<void> {
   const line = await prisma.supplyOrderLine.findUnique({
     where: { supplyOrderLineId },
-    include: {
-      allocations: { select: { workOrderId: true } },
-    },
+    select: { supplyOrderLineId: true, supplyOrderId: true, eta: true },
   });
   if (!line) throw new SupplyOrderLineNotFoundError(supplyOrderLineId);
 
-  const [lineEtaAction, woEtaAction] = await Promise.all([
-    prisma.auditAction.findUniqueOrThrow({ where: { actionName: "SupplyOrderLineETAUpdated" } }),
-    prisma.auditAction.findUniqueOrThrow({ where: { actionName: "WOEtaUpdated" } }),
-  ]);
-
-  const allocatedWoIds = line.allocations.map((a) => a.workOrderId);
+  const lineEtaAction = await prisma.auditAction.findUniqueOrThrow({
+    where: { actionName: "SupplyOrderLineETAUpdated" },
+  });
 
   await prisma.$transaction(
     async (tx) => {
-      // Update the line ETA.
       await tx.supplyOrderLine.update({
         where: { supplyOrderLineId },
         data: { eta },
       });
 
-      // Propagate to all allocated WOs.
-      if (allocatedWoIds.length > 0) {
-        await tx.workOrder.updateMany({
-          where: { workOrderId: { in: allocatedWoIds } },
-          data: { eta },
-        });
-      }
-
-      // SupplyOrder-scoped audit entry for the line ETA operation.
       await tx.auditLog.create({
         data: {
           entityType: "SupplyOrder",
@@ -593,25 +577,52 @@ export async function updateLineETA(
           auditActionId: lineEtaAction.auditActionId,
           changedByUserId: actingUserId,
           previousValue: { eta: line.eta?.toISOString() ?? null },
-          newValue: { eta: eta?.toISOString() ?? null, supplyOrderLineId, affectedWoCount: allocatedWoIds.length },
+          newValue: { eta: eta?.toISOString() ?? null, supplyOrderLineId },
         },
       });
-
-      // Per-WO audit entries — each WO's ETA is independently meaningful state.
-      for (const woId of allocatedWoIds) {
-        await tx.auditLog.create({
-          data: {
-            entityType: "WorkOrder",
-            entityId: woId,
-            auditActionId: woEtaAction.auditActionId,
-            changedByUserId: actingUserId,
-            newValue: { eta: eta?.toISOString() ?? null, source: "SupplyOrderLinePropagation", supplyOrderLineId },
-          },
-        });
-      }
     },
     { timeout: 30_000 }
   );
+}
+
+// ─── updateSupplyOrderGroupETA ────────────────────────────────────────────────
+
+// Sets the SO group ETA (SupplyOrder.expectedEta). Rows with line.eta null
+// inherit this at read; rows with line.eta set (overrides) are untouched.
+// No cascade writes — inheritance is computed at read.
+// Audit: ONE SupplyOrder-scoped SupplyOrderETAUpdated entry.
+export async function updateSupplyOrderGroupETA(
+  supplyOrderId: number,
+  eta: Date | null,
+  actingUserId: number
+): Promise<void> {
+  const so = await prisma.supplyOrder.findUnique({
+    where: { supplyOrderId },
+    select: { supplyOrderId: true, expectedEta: true },
+  });
+  if (!so) throw new SupplyOrderNotFoundError(supplyOrderId);
+
+  const soEtaAction = await prisma.auditAction.findUniqueOrThrow({
+    where: { actionName: "SupplyOrderETAUpdated" },
+  });
+
+  await prisma.$transaction(async (tx) => {
+    await tx.supplyOrder.update({
+      where: { supplyOrderId },
+      data: { expectedEta: eta },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        entityType: "SupplyOrder",
+        entityId: supplyOrderId,
+        auditActionId: soEtaAction.auditActionId,
+        changedByUserId: actingUserId,
+        previousValue: { expectedEta: so.expectedEta?.toISOString() ?? null },
+        newValue: { expectedEta: eta?.toISOString() ?? null },
+      },
+    });
+  });
 }
 
 // ─── stageReceiveForWO ────────────────────────────────────────────────────────
@@ -697,41 +708,3 @@ export async function stageReceiveForWO(
   );
 }
 
-// ─── updateWOETA ──────────────────────────────────────────────────────────────
-
-// Updates the per-WO ETA. Does NOT propagate up to the Supply Order Line ETA
-// (asymmetric by design — line ETA is the receiver's general expectation;
-// individual WOs may diverge).
-export async function updateWOETA(
-  workOrderId: number,
-  eta: Date | null,
-  actingUserId: number
-): Promise<void> {
-  const wo = await prisma.workOrder.findUnique({
-    where: { workOrderId },
-    select: { workOrderId: true, eta: true },
-  });
-  if (!wo) throw new WONotFoundError(workOrderId);
-
-  const woEtaAction = await prisma.auditAction.findUniqueOrThrow({
-    where: { actionName: "WOEtaUpdated" },
-  });
-
-  await prisma.$transaction(async (tx) => {
-    await tx.workOrder.update({
-      where: { workOrderId },
-      data: { eta },
-    });
-
-    await tx.auditLog.create({
-      data: {
-        entityType: "WorkOrder",
-        entityId: workOrderId,
-        auditActionId: woEtaAction.auditActionId,
-        changedByUserId: actingUserId,
-        previousValue: { eta: wo.eta?.toISOString() ?? null },
-        newValue: { eta: eta?.toISOString() ?? null },
-      },
-    });
-  });
-}

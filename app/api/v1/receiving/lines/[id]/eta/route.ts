@@ -1,7 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { updateLineETA } from "@/lib/receiving/service";
-import { SupplyOrderLineNotFoundError } from "@/lib/errors/receiving-errors";
 import { requireUser } from "@/lib/api/auth";
 import { handleApiError } from "@/lib/api/errors";
 
@@ -35,12 +34,6 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     await updateLineETA(supplyOrderLineId, eta, userId);
     return new NextResponse(null, { status: 204 });
   } catch (err) {
-    if (err instanceof SupplyOrderLineNotFoundError) {
-      return NextResponse.json(
-        { error: { code: err.errorCode, message: err.message, details: err.details } },
-        { status: err.statusCode }
-      );
-    }
     return handleApiError(err);
   }
 }

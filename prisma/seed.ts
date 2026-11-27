@@ -164,7 +164,8 @@ async function seedAuditActions() {
     { actionName: "SupplyOrderLinePartialReceipt", category: "SupplyOrder", description: "Partial qty received recorded on a Supply Order Line (does not satisfy WOs)" },
     { actionName: "SupplyOrderLineExceptionSet", category: "SupplyOrder", description: "Exception flagged on a Supply Order Line by receiver" },
     { actionName: "SupplyOrderLineExceptionCleared", category: "SupplyOrder", description: "Exception cleared on a Supply Order Line (typically by Purchasing after vendor resolution)" },
-    { actionName: "SupplyOrderLineETAUpdated", category: "SupplyOrder", description: "Supply Order Line ETA edited — propagates to all member WO ETAs in same transaction" },
+    { actionName: "SupplyOrderLineETAUpdated", category: "SupplyOrder", description: "Supply Order Line ETA set as per-row override (null = clear override, row inherits group ETA)" },
+    { actionName: "SupplyOrderETAUpdated", category: "SupplyOrder", description: "Supply Order group ETA (expectedEta) updated; non-diverged rows inherit at read" },
 
     // Definition (12)
     { actionName: "PartCreated", category: "Definition", description: "New Part record created" },
@@ -360,7 +361,7 @@ async function verify() {
   console.log("\nVerification:");
   console.log(`  ProcessTypes:           ${processTypeCount} (expected = 9)`);
   console.log(`  ProcessTypeSubStatuses: ${subStatusCount} (expected = 16)`);
-  console.log(`  AuditActions:           ${auditActionCount} (expected = 101)`);
+  console.log(`  AuditActions:           ${auditActionCount} (expected = 102)`);
   console.log(`  ProcurementCategories:  ${procurementCategoryCount} (expected = 4)`);
   console.log(`  Views:                  ${viewCount} (expected = 5)`);
   console.log(`  Admin user present:     ${userCount === 1 ? "yes" : "NO — check seed"}`);

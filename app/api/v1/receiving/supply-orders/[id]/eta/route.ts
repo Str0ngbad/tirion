@@ -1,7 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { updateWOETA } from "@/lib/receiving/service";
-import { WONotReceivingCandidateError } from "@/lib/errors/receiving-errors";
+import { updateSupplyOrderGroupETA } from "@/lib/receiving/service";
 import { requireUser } from "@/lib/api/auth";
 import { handleApiError } from "@/lib/api/errors";
 
@@ -11,14 +10,14 @@ const BodySchema = z.object({
   eta: z.string().datetime().nullable(),
 });
 
-export async function PATCH(request: NextRequest, { params }: RouteParams) {
+export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
     const userId = await requireUser(request);
     const { id } = await params;
-    const workOrderId = parseInt(id, 10);
-    if (isNaN(workOrderId)) {
+    const supplyOrderId = parseInt(id, 10);
+    if (isNaN(supplyOrderId)) {
       return NextResponse.json(
-        { error: { code: "INVALID_ID", message: "Invalid work order ID" } },
+        { error: { code: "INVALID_ID", message: "Invalid supply order ID" } },
         { status: 400 }
       );
     }
@@ -32,15 +31,9 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     }
 
     const eta = body.data.eta !== null ? new Date(body.data.eta) : null;
-    await updateWOETA(workOrderId, eta, userId);
+    await updateSupplyOrderGroupETA(supplyOrderId, eta, userId);
     return new NextResponse(null, { status: 204 });
   } catch (err) {
-    if (err instanceof WONotReceivingCandidateError) {
-      return NextResponse.json(
-        { error: { code: err.errorCode, message: err.message, details: err.details } },
-        { status: err.statusCode }
-      );
-    }
     return handleApiError(err);
   }
 }
