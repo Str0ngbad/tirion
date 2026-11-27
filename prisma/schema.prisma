@@ -216,7 +216,7 @@ model WorkOrder {
   quantity                    Decimal
   priority                    Int?      // global integer; lower number = higher priority; nullable
   dueDate                     DateTime? // denormalized from Project.dueDate; cascades on Project edit; null when project has no due date
-  eta                         DateTime? // per-WO ETA; a propagation target for the row's Supply Order Line ETA (cascades to all member WOs on a line ETA edit). Not edited per-member for a batch — a batch carries one ETA. See receiving_lens_spec.md ETA Model.
+  eta                         DateTime? // per-WO ETA field. NOT written by the receiving ETA flow (which uses line/group inheritance — effective ETA = line.eta ?? SupplyOrder.expectedEta). Reserved for a future downstream per-WO arrival contract. See receiving_lens_spec.md ETA Model.
   status                      WOStatus  @default(Unreleased)
   batchId                     Int?      // FK to ProductionBatch; null if unbatched
   // Buyer-set vendor override. Lives on WorkOrder (not ProductionBatch) because it is
@@ -419,7 +419,7 @@ model SupplyOrderLine {
   receivedQty          Decimal   @default(0)
   unitCost             Decimal?
   notes                String?
-  eta                  DateTime? // Supply Order Line ETA — propagates to member WOs on edit
+  eta                  DateTime? // Supply Order Line ETA override; null = row inherits SupplyOrder.expectedEta at read
 
   // Exception fields — populated when receiver flags an issue with this line
   hasException             Boolean   @default(false)

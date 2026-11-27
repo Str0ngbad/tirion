@@ -461,7 +461,7 @@ model WorkOrder {
   quantity                    Decimal
   priority                    Int?      // global integer; lower number = higher priority; nullable
   dueDate                     DateTime  // denormalized from Project.dueDate; cascades on Project edit
-  eta                         DateTime? // per-WO ETA; a propagation target for the row's Supply Order Line ETA (cascades to all member WOs on a line ETA edit). Not edited per-member for a batch — a batch carries one ETA. See receiving_lens_spec.md ETA Model.
+  eta                         DateTime? // per-WO ETA field. NOT written by the receiving ETA flow (which uses line/group inheritance — effective ETA = line.eta ?? SupplyOrder.expectedEta). Reserved for a future downstream per-WO arrival contract. See receiving_lens_spec.md ETA Model.
   status                      WOStatus  @default(Unreleased)
   batchId                     Int?      // FK to ProductionBatch; null if unbatched
   stockFulfillmentReviewedAt  DateTime? // stamped when WO has a Stock Fulfillment decision recorded
@@ -1037,9 +1037,10 @@ model AuditAction {
 | SupplyOrderLinePartialReceipt | SupplyOrder | Partial qty received recorded on a Supply Order Line (does not satisfy WOs) |
 | SupplyOrderLineExceptionSet | SupplyOrder | Exception flagged on a Supply Order Line by receiver |
 | SupplyOrderLineExceptionCleared | SupplyOrder | Exception cleared on a Supply Order Line (typically by Purchasing after vendor resolution) |
-| SupplyOrderLineETAUpdated | SupplyOrder | Supply Order Line ETA edited — propagates to all member WO ETAs in same transaction |
+| SupplyOrderLineETAUpdated | SupplyOrder | Supply Order Line ETA set as per-row override (null = clear override, row inherits group ETA) |
+| SupplyOrderETAUpdated | SupplyOrder | Supply Order group ETA (expectedEta) updated; non-diverged rows inherit at read |
 | WOReceiptSatisfied | WO | WO's Supply Order allocation marked satisfied via Receiving Lens grid (manual allocation during partial receipt) |
-| WOEtaUpdated | WO | Per-WO ETA edited (independent of Supply Order Line ETA propagation) |
+| WOEtaUpdated | WO | ~~DEPRECATED (Cycle 3)~~ Per-WO ETA edited — superseded by ETA inheritance model; retained for historical log references only |
 | InventoryAdjusted | Stock | Direct inventory adjustment (Distribution Lens, Parts Master) |
 | PartCreated | Definition | New Part record created |
 | PartUpdated | Definition | Part definition field edited |
@@ -1290,8 +1291,9 @@ fields.
 | RD13 | `WorkOrder.eta` DateTime? added | Receiving spec — per-WO ETA, independently editable |
 | RD14 | AuditAction seed: `ReceiptCreated` and `ReceiptLineRecorded` REMOVED | Receiving design session |
 | RD15 | AuditAction seed: 7 new action types added for receiving operations (`SupplyOrderLineFulfilled`, `SupplyOrderLinePartialReceipt`, `SupplyOrderLineExceptionSet`, `SupplyOrderLineExceptionCleared`, `SupplyOrderLineETAUpdated`, `WOReceiptSatisfied`, `WOEtaUpdated`) | Receiving spec |
+| RD16 | ETA inheritance model (Cycle 3): `SupplyOrderETAUpdated` AuditAction added; `WOEtaUpdated` deprecated; `WorkOrder.eta` NOT written by receiving ETA flow — reserved for future downstream per-WO arrival contract; effective ETA = `line.eta ?? SupplyOrder.expectedEta` computed at read | Receiving Cycle 3 |
 
-Total Receiving Design Session: 15 changes applied. Schema now reflects all
+Total Receiving Design Session: 16 changes applied. Schema now reflects all
 locked decisions through Stage 5, Stage 6, Stage 7, the post-Stage-7
 reconciliation, and the Receiving design session.
 

@@ -177,15 +177,16 @@ Two levels of ETA, both expressing when material is expected to **arrive**
 - **Per-row ETA** (`SupplyOrderLine.eta`) — a row may diverge from the group
   default. A row is a single Supply Order line, which under the Rev 1 1:1
   constraint maps to exactly one standalone WO or one Batch. Editing a row's ETA
-  cascades to that line's member Work Order(s) via `WorkOrder.eta`.
+  sets `SupplyOrderLine.eta` as an override; a row with no override (`line.eta`
+  null) inherits the SO-group ETA. A row's effective ETA is
+  `line.eta ?? SupplyOrder.expectedEta`, computed at read — it is not materialized
+  onto member WOs.
 
 **A Batch carries one ETA.** A batch is one Supply Order line fanned out to its
 member WOs as proportional allocations (see Object 5 / `createSupplyOrder`). The
-line's ETA is the batch's ETA and propagates to every member uniformly. Member
-`WorkOrder.eta` is a **propagation target**, not an independently editable field —
-there is no per-member ETA for a batch, because a batch moves through production
-as a singular entity. Editing one batch member's ETA in isolation is not an
-exposed operation.
+line's ETA is the batch's ETA. `WorkOrder.eta` is **NOT written** by the receiving
+ETA flow; it is reserved for a future downstream per-WO arrival contract. Editing
+one batch member's ETA in isolation is not an exposed operation.
 
 **What divergence is meaningful.** ETA divergence is **per-row (per-line)**:
 different lines in the same shipment legitimately arrive at different times — one
