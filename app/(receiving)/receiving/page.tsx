@@ -269,14 +269,14 @@ function ReceiptStateCell({ row, onMarkReceived, onMarkStaged }: {
           className="h-6 text-xs px-2 border-blue-300 text-blue-600 hover:bg-blue-50 dark:border-blue-700 dark:text-blue-400 dark:hover:bg-blue-950/30"
           onClick={(e) => { e.stopPropagation(); onMarkStaged(row); }}
         >
-          Distribute
+          Stage
         </Button>
       </div>
     );
   }
   return (
     <span className="inline-flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
-      <CheckCircle2 className="h-3 w-3" /> Distributed
+      <CheckCircle2 className="h-3 w-3" /> Staged
     </span>
   );
 }
@@ -557,7 +557,7 @@ function ReceivingCard({ row, soHeader, isOpen, onRowClick, onMarkReceived, onMa
             checked={row.stagedAt !== null}
             onCheckedChange={() => { if (!row.stagedAt) onMarkStaged(row); }}
             className="h-3.5 w-3.5"
-            title={row.stagedAt ? "Distributed" : "Mark distributed"}
+            title={row.stagedAt ? "Staged" : "Mark staged"}
           />
         ) : (
           <span className="h-3.5 w-3.5" />
@@ -744,8 +744,11 @@ export default function ReceivingPage() {
       {
         onSuccess: () => toast.success(`Received: ${row.partNumber}`),
         onError: (err) => {
-          // Short seam returns 501 until Phase 9 — surface gracefully
-          if (err.message.includes("501") || err.message.toLowerCase().includes("not implemented")) {
+          // Short seam returns 501 (code: NOT_IMPLEMENTED) until Phase 9
+          const isNotImplemented =
+            (err as { code?: string }).code === "NOT_IMPLEMENTED" ||
+            err.message.includes("NOT_IMPLEMENTED");
+          if (isNotImplemented) {
             toast.info("Short receipt is not yet available. Use Partial for now.");
           } else {
             toast.error(`Failed: ${err.message}`);
@@ -762,7 +765,7 @@ export default function ReceivingPage() {
       markStaged.mutateAsync({ workOrderId: firstWoId, stepId, batchId: row.batchId })
     );
     Promise.all(promises)
-      .then(() => toast.success(`Distributed: ${row.partNumber}`))
+      .then(() => toast.success(`Staged: ${row.partNumber}`))
       .catch((err: Error) => toast.error(`Failed: ${err.message}`));
   }, [markStaged]);
 
