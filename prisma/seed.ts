@@ -113,7 +113,7 @@ async function seedAuditActions() {
     { actionName: "WOQuantityAdjusted", category: "WO", description: "WO quantity field updated (used for split commits and other quantity edits)" },
     { actionName: "WOCancelled", category: "WO", description: "Cancel primitive applied to leaf WO" },
     { actionName: "WOReceiptSatisfied", category: "WO", description: "WO's Supply Order allocation marked satisfied via Receiving Lens grid (manual allocation during partial receipt)" },
-    { actionName: "WOEtaUpdated", category: "WO", description: "Per-WO ETA edited (independent of Supply Order Line ETA propagation)" },
+    { actionName: "WOEtaUpdated", category: "WO", description: "DEPRECATED (Cycle 3) — per-WO ETA edit superseded by ETA inheritance model; row retained for historical AuditLog references only" },
     { actionName: "RoutingResetByFlagResolution", category: "WO", description: "All WO steps regenerated from current routing template via Accept Change resolution" },
     { actionName: "WOAttributeUpdatedByFlagResolution", category: "WO", description: "WO field updated to current Library value via Accept Change resolution" },
     { actionName: "BOMComponentAddedViaFlagResolution", category: "WO", description: "New child WO subtree generated under parent Assembly via Component Added Accept Change resolution" },

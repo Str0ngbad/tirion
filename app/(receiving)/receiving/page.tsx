@@ -6,10 +6,10 @@ import {
   useReceivingViewData,
   useMarkReceived,
   useMarkStaged,
-  useSetException,
-  useClearException,
   useUpdateLineETA,
+  useUpdateSupplyOrderETA,
   type ReceivingRowWire,
+  type SupplyOrderHeaderWire,
 } from "@/lib/api/receiving";
 import {
   DetailPanel,
@@ -43,6 +43,7 @@ import {
   Package,
   LayoutList,
   Table as TableIcon,
+  Calendar,
 } from "lucide-react";
 import { LensCardView } from "@/components/lens/lens-card-view";
 
@@ -58,24 +59,22 @@ const RCV_COLUMNS: LensColumnMeta[] = [
   { id: "orderedQty",   label: "Ordered",      width: 68,  align: "right",  sortable: false, filterable: false, dataType: "numeric" },
   { id: "receivedQty",  label: "Received",     width: 68,  align: "right",  sortable: false, filterable: false, dataType: "numeric" },
   { id: "lineStatus",   label: "Line Status",  width: 110, align: "left",   sortable: false, filterable: false, dataType: "text"    },
-  { id: "lineETA",      label: "Line ETA",     width: 90,  align: "left",   sortable: false, filterable: false, dataType: "text"    },
+  { id: "lineETA",      label: "ETA",          width: 90,  align: "left",   sortable: false, filterable: false, dataType: "text"    },
   { id: "nextProcess",  label: "Next Process", width: 120, align: "left",   sortable: false, filterable: false, dataType: "text"    },
-  { id: "receiptState", label: "State",        width: 140, align: "left",   sortable: false, filterable: false, dataType: "text"    },
+  { id: "receiptState", label: "State",        width: 160, align: "left",   sortable: false, filterable: false, dataType: "text"    },
   { id: "subStatus",    label: "Sub-Status",   width: 120, align: "left",   sortable: false, filterable: false, dataType: "text"    },
   { id: "soRef",        label: "SO Ref",       width: 90,  align: "left",   sortable: false, filterable: false, dataType: "text"    },
-  { id: "indicators",   label: "",             width: 60,  align: "left",   sortable: false, filterable: false, dataType: "text",    noDrag: true, noMenu: true },
+  { id: "indicators",   label: "",             width: 44,  align: "left",   sortable: false, filterable: false, dataType: "text",    noDrag: true, noMenu: true },
 ];
 
-// Columns not shown by default (not "select" / "indicators" — those are always shown)
 const HIDDEN_BY_DEFAULT = new Set(["batch", "subStatus", "soRef"]);
-// Columns excluded from the column picker (always visible, can't be toggled)
 const PICKER_EXCLUDED = new Set(["select", "indicators"]);
 
 const DEFAULT_VISIBLE = new Set<string>(
   RCV_COLUMNS.filter((c) => !HIDDEN_BY_DEFAULT.has(c.id)).map((c) => c.id)
 );
 
-// Cells that stop row-click propagation (popovers, checkboxes)
+// Columns where row-click is suppressed (popovers, checkboxes, actions)
 const INLINE_EDIT_COLS = new Set(["select", "lineETA", "receiptState", "indicators"]);
 
 // ─── Grouping by Supply Order ─────────────────────────────────────────────────
@@ -125,30 +124,145 @@ function LineStatusBadge({ status }: { status: string }) {
   );
 }
 
+// ─── Cumulative receive popover ───────────────────────────────────────────────
+// Two-phase: first enter cumulative qty; if < ordered, forced Partial/Short choice.
+// Short is NOT wired (Phase 9 seam) — presented disabled with explanatory note.
+
+function ReceivePopover({ row, onSubmit }: {
+  row: ReceivingRowWire;
+  onSubmit: (qty: string, intent: "Partial" | "Short" | null) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [phase, setPhase] = useState<"entry" | "choice">("entry");
+  const [qty, setQty] = useState("");
+  const [pendingQty, setPendingQty] = useState("");
+
+  const ordered = parseFloat(row.orderedQty);
+  const entered = parseFloat(qty || "0");
+
+  function handleOpen(o: boolean) {
+    setOpen(o);
+    if (!o) { setPhase("entry"); setQty(""); }
+  }
+
+  function handleNext() {
+    if (!qty || entered <= 0) return;
+    if (entered >= ordered) {
+      onSubmit(qty, null);
+      handleOpen(false);
+    } else {
+      setPendingQty(qty);
+      setPhase("choice");
+    }
+  }
+
+  function handlePartial() {
+    onSubmit(pendingQty, "Partial");
+    handleOpen(false);
+  }
+
+  return (
+    <Popover open={open} onOpenChange={handleOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-6 text-xs px-2 gap-1"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <Package className="h-3 w-3" />
+          Mark Received
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent side="bottom" align="start" className="p-3 w-60" onClick={(e) => e.stopPropagation()}>
+        {phase === "entry" ? (
+          <>
+            <p className="text-xs font-medium mb-1">Record receipt</p>
+            <p className="text-[11px] text-muted-foreground mb-2 leading-snug">
+              Enter <strong>cumulative</strong> received-to-date (not this shipment alone).
+              <br />Ordered: {parseFloat(row.orderedQty)}
+              {parseFloat(row.receivedQty) > 0 && ` · Previously: ${parseFloat(row.receivedQty)}`}
+            </p>
+            <Input
+              type="number"
+              min="0"
+              step="0.001"
+              value={qty}
+              onChange={(e) => setQty(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && handleNext()}
+              placeholder="Cumulative received qty"
+              className="h-7 text-xs mb-2"
+              autoFocus
+              onClick={(e) => e.stopPropagation()}
+            />
+            <div className="flex gap-1.5 justify-end">
+              <Button variant="ghost" size="sm" className="h-6 text-xs px-2"
+                onClick={(e) => { e.stopPropagation(); handleOpen(false); }}>
+                Cancel
+              </Button>
+              <Button size="sm" className="h-6 text-xs px-2"
+                disabled={!qty || entered <= 0}
+                onClick={(e) => { e.stopPropagation(); handleNext(); }}>
+                {entered >= ordered && entered > 0 ? "Receive (Full)" : "Next →"}
+              </Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="text-xs font-medium mb-1">
+              Received {parseFloat(pendingQty)} of {parseFloat(row.orderedQty)}
+            </p>
+            <p className="text-[11px] text-muted-foreground mb-3">Is more material still coming?</p>
+            <div className="flex flex-col gap-1.5">
+              <Button size="sm" className="h-7 text-xs justify-start"
+                onClick={(e) => { e.stopPropagation(); handlePartial(); }}>
+                Partial — more coming
+              </Button>
+              <Button size="sm" variant="outline"
+                className="h-7 text-xs justify-start opacity-50 cursor-not-allowed"
+                disabled
+                onClick={(e) => e.stopPropagation()}>
+                Short — nothing further coming
+              </Button>
+              <p className="text-[10px] text-muted-foreground/60 mt-0.5">
+                Short receipt available in a later phase.
+              </p>
+            </div>
+            <div className="flex justify-start mt-2">
+              <Button variant="ghost" size="sm" className="h-6 text-xs px-2"
+                onClick={(e) => { e.stopPropagation(); setPhase("entry"); }}>
+                ← Back
+              </Button>
+            </div>
+          </>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 // ─── Receipt state cell ───────────────────────────────────────────────────────
 
 function ReceiptStateCell({ row, onMarkReceived, onMarkStaged }: {
   row: ReceivingRowWire;
-  onMarkReceived: (row: ReceivingRowWire) => void;
+  onMarkReceived: (row: ReceivingRowWire, qty: string, intent: "Partial" | "Short" | null) => void;
   onMarkStaged: (row: ReceivingRowWire) => void;
 }) {
   if (row.receiptStatus === "Awaiting receipt") {
     return (
-      <Button
-        size="sm"
-        variant="outline"
-        className="h-6 text-xs px-2 gap-1"
-        onClick={(e) => { e.stopPropagation(); onMarkReceived(row); }}
-      >
-        <Package className="h-3 w-3" />
-        Mark Received
-      </Button>
+      <ReceivePopover
+        row={row}
+        onSubmit={(qty, intent) => onMarkReceived(row, qty, intent)}
+      />
     );
   }
   if (row.receiptStatus === "Received, awaiting distribution") {
     return (
       <div className="flex items-center gap-1.5">
         <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
+        <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium mr-1">
+          Received
+        </span>
         <Button
           size="sm"
           variant="outline"
@@ -167,20 +281,23 @@ function ReceiptStateCell({ row, onMarkReceived, onMarkStaged }: {
   );
 }
 
-// ─── Partial receipt popover ──────────────────────────────────────────────────
+// ─── ETA edit popover ─────────────────────────────────────────────────────────
 
-function PartialReceiptPopover({ row, onSubmit }: {
-  row: ReceivingRowWire;
-  onSubmit: (row: ReceivingRowWire, qty: string) => void;
+function ETAPopover({ label, currentISO, inheritedISO, onSave }: {
+  label: string;
+  currentISO: string | null;
+  inheritedISO: string | null;   // group ETA when no row override
+  onSave: (iso: string | null) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [qty, setQty] = useState("");
+  const [val, setVal] = useState(currentISO ? currentISO.slice(0, 10) : "");
 
-  function handleSubmit() {
-    if (!qty || parseFloat(qty) <= 0) return;
-    onSubmit(row, qty);
+  const effectiveISO = currentISO ?? inheritedISO;
+  const isDiverged = currentISO !== null;
+
+  function handleSave() {
+    onSave(val ? new Date(val).toISOString() : null);
     setOpen(false);
-    setQty("");
   }
 
   return (
@@ -188,102 +305,69 @@ function PartialReceiptPopover({ row, onSubmit }: {
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="text-[10px] text-blue-500 hover:underline underline-offset-2"
+          className="flex items-center gap-1 text-xs hover:underline underline-offset-2 tabular-nums"
           onClick={(e) => e.stopPropagation()}
         >
-          Partial
+          {effectiveISO
+            ? <span className={isDiverged ? "font-medium" : ""}>{formatDate(effectiveISO)}</span>
+            : <span className="text-muted-foreground/40">—</span>}
+          {isDiverged && (
+            <span
+              title="Row ETA overrides group ETA"
+              className="inline-block h-1.5 w-1.5 rounded-full bg-blue-400 shrink-0"
+            />
+          )}
         </button>
       </PopoverTrigger>
-      <PopoverContent side="bottom" align="start" className="p-3 w-52" onClick={(e) => e.stopPropagation()}>
-        <p className="text-xs font-medium mb-2">Record partial receipt</p>
-        <p className="text-[11px] text-muted-foreground mb-2">Ordered: {row.orderedQty} · Received: {row.receivedQty}</p>
+      <PopoverContent side="bottom" align="start" className="p-3 w-56" onClick={(e) => e.stopPropagation()}>
+        <p className="text-xs font-medium mb-1">{label}</p>
+        {inheritedISO && !isDiverged && (
+          <p className="text-[11px] text-muted-foreground mb-2">
+            Inheriting group ETA: {formatDate(inheritedISO)}. Set a date to override.
+          </p>
+        )}
+        {isDiverged && (
+          <p className="text-[11px] text-muted-foreground mb-2">
+            Row override active. Clear to re-inherit group ETA{inheritedISO ? ` (${formatDate(inheritedISO)})` : ""}.
+          </p>
+        )}
         <Input
-          type="number"
-          min="0"
-          step="0.001"
-          value={qty}
-          onChange={(e) => setQty(e.target.value)}
-          placeholder="Received qty"
+          type="date"
+          value={val}
+          onChange={(e) => setVal(e.target.value)}
           className="h-7 text-xs mb-2"
           onClick={(e) => e.stopPropagation()}
         />
         <div className="flex gap-1.5 justify-end">
-          <Button variant="ghost" size="sm" className="h-6 text-xs px-2" onClick={(e) => { e.stopPropagation(); setOpen(false); }}>Cancel</Button>
-          <Button size="sm" className="h-6 text-xs px-2" onClick={(e) => { e.stopPropagation(); handleSubmit(); }} disabled={!qty || parseFloat(qty) <= 0}>Save</Button>
-        </div>
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-// ─── Exception popover ────────────────────────────────────────────────────────
-
-function ExceptionPopover({ row, onSet, onClear }: {
-  row: ReceivingRowWire;
-  onSet: (row: ReceivingRowWire, note: string) => void;
-  onClear: (row: ReceivingRowWire, resolutionNote: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [note, setNote] = useState("");
-
-  function handleSet() {
-    if (!note.trim()) return;
-    onSet(row, note.trim());
-    setOpen(false);
-    setNote("");
-  }
-
-  function handleClear() {
-    onClear(row, note.trim() || "Resolved");
-    setOpen(false);
-    setNote("");
-  }
-
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          className={`text-[10px] hover:underline underline-offset-2 ${row.hasException ? "text-amber-500" : "text-muted-foreground/60"}`}
-          onClick={(e) => e.stopPropagation()}
-        >
-          {row.hasException ? "Exception" : "Set exception"}
-        </button>
-      </PopoverTrigger>
-      <PopoverContent side="bottom" align="start" className="p-3 w-60" onClick={(e) => e.stopPropagation()}>
-        <p className="text-xs font-medium mb-2">
-          {row.hasException ? "Clear exception" : "Set exception"}
-        </p>
-        {row.hasException && row.exceptionNote && (
-          <p className="text-[11px] bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800 rounded p-1.5 mb-2 text-amber-700 dark:text-amber-300">
-            {row.exceptionNote}
-          </p>
-        )}
-        <textarea
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          placeholder={row.hasException ? "Resolution note (optional)" : "Exception note (required)"}
-          rows={2}
-          className="w-full text-xs border border-border/60 rounded px-2 py-1.5 bg-background resize-none focus:outline-none focus:ring-1 focus:ring-ring placeholder:text-muted-foreground/40 mb-2"
-          onClick={(e) => e.stopPropagation()}
-        />
-        <div className="flex gap-1.5 justify-end">
-          <Button variant="ghost" size="sm" className="h-6 text-xs px-2" onClick={(e) => { e.stopPropagation(); setOpen(false); }}>Cancel</Button>
-          {row.hasException ? (
-            <Button size="sm" className="h-6 text-xs px-2" onClick={(e) => { e.stopPropagation(); handleClear(); }}>Clear</Button>
-          ) : (
-            <Button size="sm" className="h-6 text-xs px-2" onClick={(e) => { e.stopPropagation(); handleSet(); }} disabled={!note.trim()}>Set</Button>
+          {isDiverged && (
+            <Button variant="ghost" size="sm" className="h-6 text-xs px-2 text-destructive"
+              onClick={(e) => { e.stopPropagation(); setVal(""); onSave(null); setOpen(false); }}>
+              Clear override
+            </Button>
           )}
+          {val && (
+            <Button variant="ghost" size="sm" className="h-6 text-xs px-2 text-destructive"
+              onClick={(e) => { e.stopPropagation(); setVal(""); onSave(null); setOpen(false); }}>
+              Clear
+            </Button>
+          )}
+          <Button variant="ghost" size="sm" className="h-6 text-xs px-2"
+            onClick={(e) => { e.stopPropagation(); setOpen(false); }}>
+            Cancel
+          </Button>
+          <Button size="sm" className="h-6 text-xs px-2"
+            onClick={(e) => { e.stopPropagation(); handleSave(); }}>
+            Save
+          </Button>
         </div>
       </PopoverContent>
     </Popover>
   );
 }
 
-// ─── ETA edit popover ─────────────────────────────────────────────────────────
+// ─── Group ETA popover (for SO group header) ──────────────────────────────────
 
-function ETAPopover({ label, currentISO, onSave }: {
-  label: string;
+function GroupETAPopover({ currentISO, onSave }: {
   currentISO: string | null;
   onSave: (iso: string | null) => void;
 }) {
@@ -300,14 +384,16 @@ function ETAPopover({ label, currentISO, onSave }: {
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="text-xs hover:underline underline-offset-2 tabular-nums"
+          className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground transition-colors"
           onClick={(e) => e.stopPropagation()}
+          title="Edit group ETA"
         >
-          {currentISO ? formatDate(currentISO) : <span className="text-muted-foreground/40">—</span>}
+          <Calendar className="h-3 w-3 shrink-0" />
+          {currentISO ? formatDate(currentISO) : <span className="opacity-50">Group ETA</span>}
         </button>
       </PopoverTrigger>
       <PopoverContent side="bottom" align="start" className="p-3 w-52" onClick={(e) => e.stopPropagation()}>
-        <p className="text-xs font-medium mb-2">{label}</p>
+        <p className="text-xs font-medium mb-2">Group ETA (all rows in this SO)</p>
         <Input
           type="date"
           value={val}
@@ -316,11 +402,20 @@ function ETAPopover({ label, currentISO, onSave }: {
           onClick={(e) => e.stopPropagation()}
         />
         <div className="flex gap-1.5 justify-end">
-          {val && (
-            <Button variant="ghost" size="sm" className="h-6 text-xs px-2 text-destructive" onClick={(e) => { e.stopPropagation(); setVal(""); onSave(null); setOpen(false); }}>Clear</Button>
+          {currentISO && (
+            <Button variant="ghost" size="sm" className="h-6 text-xs px-2 text-destructive"
+              onClick={(e) => { e.stopPropagation(); setVal(""); onSave(null); setOpen(false); }}>
+              Clear
+            </Button>
           )}
-          <Button variant="ghost" size="sm" className="h-6 text-xs px-2" onClick={(e) => { e.stopPropagation(); setOpen(false); }}>Cancel</Button>
-          <Button size="sm" className="h-6 text-xs px-2" onClick={(e) => { e.stopPropagation(); handleSave(); }}>Save</Button>
+          <Button variant="ghost" size="sm" className="h-6 text-xs px-2"
+            onClick={(e) => { e.stopPropagation(); setOpen(false); }}>
+            Cancel
+          </Button>
+          <Button size="sm" className="h-6 text-xs px-2"
+            onClick={(e) => { e.stopPropagation(); handleSave(); }}>
+            Save
+          </Button>
         </div>
       </PopoverContent>
     </Popover>
@@ -363,11 +458,13 @@ function ColumnPicker({ visibleCols, onToggle }: {
   );
 }
 
-// ─── Card SO group header (card mode) ────────────────────────────────────────
+// ─── Card SO group header ────────────────────────────────────────────────────
 
-function CardSOGroupHeader({ supplyOrderId, supplyOrderRef, rowCount, expanded, onToggle, triState, onCheckChange, awaitingCount, onMarkAllReceived }: {
+function CardSOGroupHeader({ supplyOrderId, supplyOrderRef, vendorName, groupETA, rowCount, expanded, onToggle, triState, onCheckChange, awaitingCount, onMarkAllReceived, onGroupETASave }: {
   supplyOrderId: number;
   supplyOrderRef: string | null;
+  vendorName: string;
+  groupETA: string | null;
   rowCount: number;
   expanded: boolean;
   onToggle: () => void;
@@ -375,10 +472,11 @@ function CardSOGroupHeader({ supplyOrderId, supplyOrderRef, rowCount, expanded, 
   onCheckChange: (checked: boolean) => void;
   awaitingCount: number;
   onMarkAllReceived: () => void;
+  onGroupETASave: (iso: string | null) => void;
 }) {
   return (
-    <div className="w-full flex items-center py-1.5 px-1 border-b border-border/60 mb-2 mt-1">
-      <div onClick={(e) => e.stopPropagation()} className="mr-2 shrink-0">
+    <div className="w-full flex items-center py-1.5 px-1 border-b border-border/60 mb-2 mt-1 gap-2">
+      <div onClick={(e) => e.stopPropagation()} className="shrink-0">
         <Checkbox
           checked={triState}
           onCheckedChange={(checked) => onCheckChange(checked === true)}
@@ -394,13 +492,17 @@ function CardSOGroupHeader({ supplyOrderId, supplyOrderRef, rowCount, expanded, 
         {supplyOrderRef && (
           <span className="text-muted-foreground font-normal truncate">{supplyOrderRef}</span>
         )}
+        <span className="text-muted-foreground font-normal shrink-0 truncate max-w-[120px]">{vendorName}</span>
         <span className="text-muted-foreground font-normal shrink-0">({rowCount})</span>
       </button>
+      <div onClick={(e) => e.stopPropagation()} className="shrink-0">
+        <GroupETAPopover currentISO={groupETA} onSave={onGroupETASave} />
+      </div>
       {awaitingCount > 0 && (
         <Button
           size="sm"
           variant="outline"
-          className="h-5 text-[10px] px-1.5 shrink-0 ml-2"
+          className="h-5 text-[10px] px-1.5 shrink-0"
           onClick={(e) => { e.stopPropagation(); onMarkAllReceived(); }}
         >
           Mark All Received
@@ -410,15 +512,30 @@ function CardSOGroupHeader({ supplyOrderId, supplyOrderRef, rowCount, expanded, 
   );
 }
 
-// ─── Receiving card (card mode) ───────────────────────────────────────────────
+// ─── Receiving card (card mode) — aligned to spec Card Block Set ─────────────
 
-function ReceivingCard({ row, isOpen, onRowClick, onMarkReceived, onMarkStaged }: {
+function ReceivingCard({ row, soHeader, isOpen, onRowClick, onMarkReceived, onMarkStaged, onLineETASave }: {
   row: ReceivingRowWire;
+  soHeader: SupplyOrderHeaderWire | undefined;
   isOpen: boolean;
   onRowClick: (row: ReceivingRowWire) => void;
-  onMarkReceived: (row: ReceivingRowWire) => void;
+  onMarkReceived: (row: ReceivingRowWire, qty: string, intent: "Partial" | "Short" | null) => void;
   onMarkStaged: (row: ReceivingRowWire) => void;
+  onLineETASave: (row: ReceivingRowWire, iso: string | null) => void;
 }) {
+  const effectiveETA = row.lineETA ?? soHeader?.groupETA ?? null;
+  const isDiverged = row.lineETA !== null;
+
+  // Received qty display: show "received/ordered" only when different
+  const orderedNum = parseFloat(row.orderedQty);
+  const receivedNum = parseFloat(row.receivedQty);
+  const qtyDiffers = receivedNum !== orderedNum;
+
+  // Red + Yellow indicators only (OD-1: white/exception deferred)
+  const visibleIndicators = row.indicators.filter((i) => i.type === "red" || i.type === "yellow");
+
+  const isReceived = row.receiptStatus !== "Awaiting receipt";
+
   return (
     <div
       className={[
@@ -429,51 +546,92 @@ function ReceivingCard({ row, isOpen, onRowClick, onMarkReceived, onMarkStaged }
       ].join(" ")}
       onClick={(e) => { e.stopPropagation(); onRowClick(row); }}
     >
-      {/* Part identity */}
-      <div className="flex-1 min-w-0 flex flex-col justify-center py-2.5 px-2.5">
-        <span className="text-xs font-semibold leading-tight truncate" onMouseEnter={setTitleIfTruncated}>{row.partName}</span>
-        <div className="flex items-center gap-1.5 mt-0.5">
-          <span className="text-[11px] font-mono text-muted-foreground leading-tight truncate" onMouseEnter={setTitleIfTruncated}>{row.partNumber}</span>
-          {row.rowType === "Batch"
-            ? <span className="text-[10px] text-muted-foreground font-medium shrink-0">Batch:{row.workOrderIds.length}</span>
-            : <ProjectBadge projectNumbers={row.projectNumbers} projectColors={row.projectColors} />}
-        </div>
-      </div>
-
-      {/* Ordered / Received qty — 88px */}
-      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-2" style={{ width: 88 }}>
-        <div className="flex items-center gap-1 leading-tight">
-          <span className="text-[10px] text-muted-foreground w-6 shrink-0">Ord</span>
-          <span className="text-xs tabular-nums">{parseFloat(row.orderedQty)}</span>
-        </div>
-        <div className="flex items-center gap-1 leading-tight mt-0.5">
-          <span className="text-[10px] text-muted-foreground w-6 shrink-0">Rcv</span>
-          <span className="text-xs tabular-nums">{parseFloat(row.receivedQty)}</span>
-        </div>
-      </div>
-
-      {/* Line status + ETA + exception — 140px */}
-      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-2" style={{ width: 140 }}>
-        <div className="leading-tight"><LineStatusBadge status={row.lineStatus} /></div>
-        <div className="flex items-center gap-2 mt-1 leading-tight">
-          {row.lineETA && (
-            <span className="text-[10px] text-muted-foreground truncate">ETA {formatDate(row.lineETA)}</span>
-          )}
-          {row.hasException && (
-            <span className="text-[10px] text-amber-500 font-medium shrink-0">⚠ Exc</span>
-          )}
-        </div>
-        {row.nextProcess && (
-          <span className="text-[10px] text-muted-foreground/70 leading-tight truncate mt-0.5" onMouseEnter={setTitleIfTruncated}>
-            → {row.nextProcess}
-          </span>
+      {/* Leading slot — Staged checkbox (post-Received only) */}
+      <div
+        className="shrink-0 flex items-center justify-center border-r border-border/40"
+        style={{ width: 32 }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {isReceived ? (
+          <Checkbox
+            checked={row.stagedAt !== null}
+            onCheckedChange={() => { if (!row.stagedAt) onMarkStaged(row); }}
+            className="h-3.5 w-3.5"
+            title={row.stagedAt ? "Distributed" : "Mark distributed"}
+          />
+        ) : (
+          <span className="h-3.5 w-3.5" />
         )}
       </div>
 
-      {/* Receipt state (two-state indicator + action) — 168px */}
+      {/* Part + Material block */}
+      <div className="flex-1 min-w-0 flex flex-col justify-center py-2.5 px-2.5">
+        <span className="text-xs font-semibold leading-tight truncate" onMouseEnter={setTitleIfTruncated}>{row.partName}</span>
+        <div className="flex items-center gap-1.5 mt-0.5">
+          <span className="text-[11px] font-mono text-muted-foreground leading-tight">{row.partNumber}</span>
+        </div>
+        {/* Material (stock size / spec) — not yet in wire; shows — */}
+        <span className="text-[10px] text-muted-foreground/50 leading-tight mt-0.5">—</span>
+      </div>
+
+      {/* Packing-slip block: vendor part # · ETA */}
+      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-2" style={{ width: 110 }}>
+        {/* Vendor part # — not yet in wire */}
+        <span className="text-[10px] text-muted-foreground leading-tight">—</span>
+        {/* Effective ETA with diverged indicator */}
+        <div
+          className="flex items-center gap-1 mt-0.5 leading-tight"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <ETAPopover
+            label="Row ETA"
+            currentISO={row.lineETA}
+            inheritedISO={soHeader?.groupETA ?? null}
+            onSave={(iso) => onLineETASave(row, iso)}
+          />
+        </div>
+      </div>
+
+      {/* Project block */}
+      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-2" style={{ width: 110 }}>
+        {row.rowType === "Batch"
+          ? <span className="text-[10px] text-muted-foreground">Batch ×{row.workOrderIds.length}</span>
+          : <ProjectBadge projectNumbers={row.projectNumbers} projectColors={row.projectColors} />}
+        {qtyDiffers ? (
+          <span className="text-[11px] tabular-nums leading-tight mt-0.5">
+            {receivedNum}<span className="text-muted-foreground">/{orderedNum}</span>
+          </span>
+        ) : (
+          <span className="text-[11px] tabular-nums leading-tight mt-0.5 text-muted-foreground">
+            {orderedNum}
+          </span>
+        )}
+        <div className="flex items-center gap-1.5 mt-0.5 leading-tight">
+          {row.dueDate && (
+            <span className="text-[10px] text-muted-foreground">{formatDate(row.dueDate)}</span>
+          )}
+          {row.priority !== null && (
+            <span className="text-[10px] text-muted-foreground">P{row.priority}</span>
+          )}
+        </div>
+      </div>
+
+      {/* Next-process chip */}
+      {row.nextProcess && (
+        <div className="shrink-0 flex items-center border-l border-border/40 px-2" style={{ width: 90 }}>
+          <span
+            className="text-[10px] bg-muted text-muted-foreground rounded px-1.5 py-0.5 truncate"
+            onMouseEnter={setTitleIfTruncated}
+          >
+            {row.nextProcess}
+          </span>
+        </div>
+      )}
+
+      {/* Status region */}
       <div
-        className="shrink-0 flex items-center py-2.5 border-l border-border/40 px-2"
-        style={{ width: 168 }}
+        className="shrink-0 flex items-center border-l border-border/40 px-2"
+        style={{ width: 160 }}
         onClick={(e) => e.stopPropagation()}
       >
         <ReceiptStateCell
@@ -482,6 +640,13 @@ function ReceivingCard({ row, isOpen, onRowClick, onMarkReceived, onMarkStaged }
           onMarkStaged={onMarkStaged}
         />
       </div>
+
+      {/* Indicators (Red + Yellow only; White/exception deferred per OD-1) */}
+      {visibleIndicators.length > 0 && (
+        <div className="shrink-0 flex items-center border-l border-border/40 px-2" style={{ width: 36 }}>
+          <IndicatorCell indicators={visibleIndicators} />
+        </div>
+      )}
     </div>
   );
 }
@@ -490,20 +655,17 @@ function ReceivingCard({ row, isOpen, onRowClick, onMarkReceived, onMarkStaged }
 
 type ViewMode = "Card" | "Grid";
 type StatusFilter = "all" | "awaiting" | "pending-distribution";
-type ExceptionFilter = "all" | "exception";
 
 export default function ReceivingPage() {
   const { data, isLoading, isError } = useReceivingViewData();
   const markReceived = useMarkReceived();
   const markStaged = useMarkStaged();
-  const setException = useSetException();
-  const clearException = useClearException();
   const updateLineETA = useUpdateLineETA();
+  const updateSOETA = useUpdateSupplyOrderETA();
 
   const [viewMode, setViewMode] = useState<ViewMode>("Card");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  const [exceptionFilter, setExceptionFilter] = useState<ExceptionFilter>("all");
   const [selectedRowIds, setSelectedRowIds] = useState<Set<string>>(new Set());
   const [openRowId, setOpenRowId] = useState<string | null>(null);
   const [visibleCols, setVisibleCols] = useState<Set<string>>(DEFAULT_VISIBLE);
@@ -512,6 +674,13 @@ export default function ReceivingPage() {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   const rows = data?.data ?? [];
+  const soHeaders = data?.supplyOrders ?? [];
+
+  // SO header lookup by supplyOrderId
+  const soHeaderMap = useMemo(
+    () => new Map(soHeaders.map((h) => [h.supplyOrderId, h])),
+    [soHeaders]
+  );
 
   const filteredRows = useMemo(() => {
     let result = rows;
@@ -527,21 +696,16 @@ export default function ReceivingPage() {
     } else if (statusFilter === "pending-distribution") {
       result = result.filter((r) => r.receiptStatus === "Received, awaiting distribution");
     }
-    if (exceptionFilter === "exception") {
-      result = result.filter((r) => r.hasException);
-    }
     return result;
-  }, [rows, search, statusFilter, exceptionFilter]);
+  }, [rows, search, statusFilter]);
 
   const soGroups = useMemo(() => groupRows(filteredRows), [filteredRows]);
 
-  // Visible columns sorted by current column order (select and indicators always included).
   const visibleColumns = useMemo(() => {
     const visible = RCV_COLUMNS.filter((c) => visibleCols.has(c.id));
     return [...visible].sort((a, b) => columnOrder.indexOf(a.id) - columnOrder.indexOf(b.id));
   }, [visibleCols, columnOrder]);
 
-  // Derive the selected entity for the detail panel
   const openRow = rows.find((r) => r.rowId === openRowId);
   const panelEntity: DetailPanelEntity | null = openRow
     ? openRow.rowType === "Batch" && openRow.batchId !== null
@@ -569,14 +733,24 @@ export default function ReceivingPage() {
     });
   }, []);
 
-  // Interim: "Mark Received" button sends orderedQty (Full receive).
-  // Cycle 4 will add the qty-entry + Partial/Short intent UI.
-  const handleMarkReceived = useCallback((row: ReceivingRowWire) => {
+  const handleMarkReceived = useCallback((row: ReceivingRowWire, qty: string, intent: "Partial" | "Short" | null) => {
     markReceived.mutate(
-      { workOrderId: row.workOrderIds[0]!, receivedQty: row.orderedQty, batchId: row.batchId },
       {
-        onSuccess: () => toast.success(`Marked received: ${row.partNumber}`),
-        onError: (err) => toast.error(`Failed: ${err.message}`),
+        workOrderId: row.workOrderIds[0]!,
+        receivedQty: qty,
+        intent: intent ?? undefined,
+        batchId: row.batchId,
+      },
+      {
+        onSuccess: () => toast.success(`Received: ${row.partNumber}`),
+        onError: (err) => {
+          // Short seam returns 501 until Phase 9 — surface gracefully
+          if (err.message.includes("501") || err.message.toLowerCase().includes("not implemented")) {
+            toast.info("Short receipt is not yet available. Use Partial for now.");
+          } else {
+            toast.error(`Failed: ${err.message}`);
+          }
+        },
       }
     );
   }, [markReceived]);
@@ -588,10 +762,11 @@ export default function ReceivingPage() {
       markStaged.mutateAsync({ workOrderId: firstWoId, stepId, batchId: row.batchId })
     );
     Promise.all(promises)
-      .then(() => toast.success(`Staged: ${row.partNumber}`))
+      .then(() => toast.success(`Distributed: ${row.partNumber}`))
       .catch((err: Error) => toast.error(`Failed: ${err.message}`));
   }, [markStaged]);
 
+  // Bulk full-receive for all awaiting rows in a group
   const handleMarkAllReceived = useCallback((group: SupplyOrderGroup) => {
     const awaitingRows = group.rows.filter((r) => r.receiptStatus === "Awaiting receipt");
     awaitingRows.forEach((row) => {
@@ -605,35 +780,28 @@ export default function ReceivingPage() {
     }
   }, [markReceived]);
 
-  const handleSetException = useCallback((row: ReceivingRowWire, note: string) => {
-    setException.mutate(
-      { lineId: row.supplyOrderLineId, note, workOrderId: row.workOrderIds[0]!, batchId: row.batchId },
-      {
-        onSuccess: () => toast.success("Exception set"),
-        onError: (err) => toast.error(`Failed: ${err.message}`),
-      }
-    );
-  }, [setException]);
-
-  const handleClearException = useCallback((row: ReceivingRowWire, resolutionNote: string) => {
-    clearException.mutate(
-      { lineId: row.supplyOrderLineId, resolutionNote, workOrderId: row.workOrderIds[0]!, batchId: row.batchId },
-      {
-        onSuccess: () => toast.success("Exception cleared"),
-        onError: (err) => toast.error(`Failed: ${err.message}`),
-      }
-    );
-  }, [clearException]);
-
   const handleLineETA = useCallback((row: ReceivingRowWire, iso: string | null) => {
     updateLineETA.mutate(
       { lineId: row.supplyOrderLineId, eta: iso, workOrderId: row.workOrderIds[0]!, batchId: row.batchId },
       {
-        onSuccess: () => toast.success("Line ETA updated"),
+        onSuccess: () => toast.success(iso ? "Line ETA updated" : "Line ETA cleared — inheriting group"),
         onError: (err) => toast.error(`Failed: ${err.message}`),
       }
     );
   }, [updateLineETA]);
+
+  const handleGroupETA = useCallback((supplyOrderId: number, iso: string | null) => {
+    // For the group ETA we need any row's workOrderId for invalidation purposes
+    const anyRow = rows.find((r) => r.supplyOrderId === supplyOrderId);
+    if (!anyRow) return;
+    updateSOETA.mutate(
+      { supplyOrderId, eta: iso, workOrderId: anyRow.workOrderIds[0]!, batchId: anyRow.batchId },
+      {
+        onSuccess: () => toast.success(iso ? "Group ETA updated" : "Group ETA cleared"),
+        onError: (err) => toast.error(`Failed: ${err.message}`),
+      }
+    );
+  }, [updateSOETA, rows]);
 
   const toggleCol = useCallback((col: string) => {
     setVisibleCols((prev) => {
@@ -643,9 +811,7 @@ export default function ReceivingPage() {
     });
   }, []);
 
-  // ─── LensGrid group config ──────────────────────────────────────────────────
-  // Rebuild when soGroups or selectedRowIds changes (group header checkboxes
-  // reflect current selection state via closure).
+  // ─── LensGrid groups ────────────────────────────────────────────────────────
 
   const lensGroups = useMemo<LensGroup<ReceivingRowWire>[]>(
     () =>
@@ -657,6 +823,7 @@ export default function ReceivingPage() {
           : selectedCount === allRowIds.length ? true
           : "indeterminate";
         const awaitingCount = g.rows.filter((r) => r.receiptStatus === "Awaiting receipt").length;
+        const soHeader = soHeaderMap.get(g.supplyOrderId);
 
         return {
           key: g.supplyOrderId,
@@ -682,8 +849,19 @@ export default function ReceivingPage() {
                 {g.supplyOrderRef && (
                   <span className="text-muted-foreground font-normal truncate">{g.supplyOrderRef}</span>
                 )}
+                {soHeader && (
+                  <span className="text-muted-foreground font-normal truncate">{soHeader.vendorName}</span>
+                )}
                 <span className="text-muted-foreground font-normal shrink-0">({groupRows.length} rows)</span>
               </button>
+              {soHeader && (
+                <div onClick={(e) => e.stopPropagation()}>
+                  <GroupETAPopover
+                    currentISO={soHeader.groupETA}
+                    onSave={(iso) => handleGroupETA(g.supplyOrderId, iso)}
+                  />
+                </div>
+              )}
               {awaitingCount > 0 && (
                 <Button
                   size="sm"
@@ -698,10 +876,10 @@ export default function ReceivingPage() {
           ),
         };
       }),
-    [soGroups, selectedRowIds, handleGroupSelect, handleMarkAllReceived]
+    [soGroups, selectedRowIds, soHeaderMap, handleGroupSelect, handleMarkAllReceived, handleGroupETA]
   );
 
-  // ─── Card-mode groups (1-level SO grouping; LensCardView owns collapse) ────
+  // ─── Card-mode groups ───────────────────────────────────────────────────────
 
   const cardLensGroups = useMemo<LensGroup<ReceivingRowWire>[]>(
     () =>
@@ -713,15 +891,17 @@ export default function ReceivingPage() {
           : selectedCount === allRowIds.length ? true
           : "indeterminate";
         const awaitingCount = g.rows.filter((r) => r.receiptStatus === "Awaiting receipt").length;
+        const soHeader = soHeaderMap.get(g.supplyOrderId);
 
         return {
           key: g.supplyOrderId,
           rows: g.rows,
-          // No `expanded` prop — LensCardView owns collapse via internal expandedGroups state
           renderHeader: (_rows, expanded, onToggle) => (
             <CardSOGroupHeader
               supplyOrderId={g.supplyOrderId}
               supplyOrderRef={g.supplyOrderRef}
+              vendorName={soHeader?.vendorName ?? ""}
+              groupETA={soHeader?.groupETA ?? null}
               rowCount={g.rows.length}
               expanded={expanded}
               onToggle={onToggle}
@@ -729,16 +909,18 @@ export default function ReceivingPage() {
               onCheckChange={(checked) => handleGroupSelect(allRowIds, checked)}
               awaitingCount={awaitingCount}
               onMarkAllReceived={() => handleMarkAllReceived(g)}
+              onGroupETASave={(iso) => handleGroupETA(g.supplyOrderId, iso)}
             />
           ),
         };
       }),
-    [soGroups, selectedRowIds, handleGroupSelect, handleMarkAllReceived]
+    [soGroups, selectedRowIds, soHeaderMap, handleGroupSelect, handleMarkAllReceived, handleGroupETA]
   );
 
   // ─── Cell renderer ──────────────────────────────────────────────────────────
 
   function renderReceivingCell(row: ReceivingRowWire, columnId: string): React.ReactNode {
+    const soHeader = soHeaderMap.get(row.supplyOrderId);
     switch (columnId) {
       case "select":
         return (
@@ -773,8 +955,9 @@ export default function ReceivingPage() {
       case "lineETA":
         return (
           <ETAPopover
-            label="Line ETA"
+            label="Row ETA"
             currentISO={row.lineETA}
+            inheritedISO={soHeader?.groupETA ?? null}
             onSave={(iso) => handleLineETA(row, iso)}
           />
         );
@@ -793,11 +976,11 @@ export default function ReceivingPage() {
       case "soRef":
         return row.supplyOrderRef ?? <span className="text-muted-foreground/30">—</span>;
       case "indicators":
+        // Red + Yellow only; White (exception) deferred per OD-1
         return (
-          <div className="flex items-center gap-1.5">
-            <IndicatorCell indicators={row.indicators} />
-            <ExceptionPopover row={row} onSet={handleSetException} onClear={handleClearException} />
-          </div>
+          <IndicatorCell
+            indicators={row.indicators.filter((i) => i.type === "red" || i.type === "yellow")}
+          />
         );
       default:
         return null;
@@ -808,9 +991,8 @@ export default function ReceivingPage() {
 
   return (
     <div className="flex h-screen overflow-hidden bg-background" onClick={() => setOpenRowId(null)}>
-      {/* Main content */}
       <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
-        {/* Toolbar — BOUNDARY 1: must not grow taller than baseline */}
+        {/* Toolbar */}
         <div className="flex items-center gap-2 px-4 py-2.5 border-b border-border shrink-0 flex-wrap">
           <h1 className="text-sm font-semibold mr-2">Receiving</h1>
 
@@ -849,19 +1031,6 @@ export default function ReceivingPage() {
               <DropdownMenuItem onSelect={() => setStatusFilter("all")} className="text-xs">All statuses</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setStatusFilter("awaiting")} className="text-xs">Awaiting receipt</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setStatusFilter("pending-distribution")} className="text-xs">Received, awaiting distribution</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm" className="h-8 text-xs gap-1">
-                {exceptionFilter === "all" ? "All" : "Has exception"}
-                <ChevronDown className="h-3.5 w-3.5" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start">
-              <DropdownMenuItem onSelect={() => setExceptionFilter("all")} className="text-xs">All</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => setExceptionFilter("exception")} className="text-xs">Has exception</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
 
@@ -908,10 +1077,12 @@ export default function ReceivingPage() {
                 renderCard={(row) => (
                   <ReceivingCard
                     row={row}
+                    soHeader={soHeaderMap.get(row.supplyOrderId)}
                     isOpen={openRowId === row.rowId}
                     onRowClick={handleRowClick}
                     onMarkReceived={handleMarkReceived}
                     onMarkStaged={handleMarkStaged}
+                    onLineETASave={handleLineETA}
                   />
                 )}
               />
