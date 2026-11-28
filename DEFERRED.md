@@ -9,6 +9,19 @@ Entries are ordered most recent first.
 
 ---
 
+## WO-Level Delay Awareness (PM Downstream-Impact Signal)
+
+**Held for:** Phase 9 / Rev 1.5+
+**Raised:** 2026-11-28, Receiving sub-status model revision
+
+WO-level delay awareness — a receiving-side signal flagging WOs whose orders are running late, for PM downstream-impact awareness. Deliberately deferred from the Receiving sub-status model, which covers only partial-receipt reasons (Split Shipment / Backordered / Contact Vendor).
+
+**Rationale:** Lateness is self-evident from an overdue ETA and resolves into one of two things: a new ETA (rescheduled) or a Blocker (escalated). A date-relative "Delayed" sub-status flag goes stale the moment the order is rescheduled — it carries no information the ETA field doesn't already communicate, and it conflates late-order awareness with partial-receipt disposition, which are distinct concerns. Owner decision, 2026-11-28.
+
+**Where it belongs:** Management views / Blocker escalation (Phase 9). The signal would be computed from ETA vs. today, surfaced to the PM's project view as a late-supply indicator, and resolved by updating the ETA or creating a Blocker — not by setting a sub-status on the Receive step.
+
+---
+
 ## Persistent Issue-Resolution Helper
 
 **Held for:** Rev 1.5+

@@ -2756,3 +2756,30 @@ Late-order awareness is explicitly excluded from the sub-status model. An overdu
 Docs-only change this cycle. The seed (`Partial / Requested Update / Delayed`) and schema will be updated in step 2. No test changes needed until the seed is replaced.
 
 ---
+
+## 2026-11-28 — Partial captures a reason + note (Split Shipment/Backordered/Contact Vendor)
+
+**Phase:** Phase 7 — Receiving Lens
+**Spec section:** spec/receiving_lens_spec.md
+**Discovered by:** Companion to 908868c (terminology Cluster 6 revision) — same owner decision; spec surface reconciled in this commit.
+**Status:** Resolved — spec updated; card/panel/state-machine sections reconciled to partial-reasons model; seed/schema/code deferred to step 2.
+**Commit:** 6437beecca6739defc6a8f83bfe10ba85ebe4e7b
+
+### What was discovered
+
+The `receiving_lens_spec.md` still referenced the prior sub-status vocabulary (Delayed / Partial / Requested Update) in four locations: the Card Block Set status region, the Receive State Machine Partial row, the Detail Panel Receipt sub-group, and the Schema Implications sub-status note. These needed reconciliation to the partial-reasons model established in Cluster 6 (see 908868c).
+
+### Resolution
+
+All four locations updated. The Detail Panel Receipt sub-group changes from an editable "Delayed / Partial / Requested Update" field to a read-only display of reason + note (editable from the grid, not the panel — consistent with the panel's read-heavy role for receipt fields). RV-6 updated to note reason capture and grid editability. Schema Implications updated to reflect the new seed values and to explicitly exclude delay/late-order awareness from the sub-status model.
+
+### Files affected
+
+- `spec/receiving_lens_spec.md` — Card Block Set, Receive State Machine, Detail Panel, RV-6, Schema Implications
+- `DEVIATIONS.md` — stub for 908868c filled (this commit also appended automatically)
+
+### Tests reconciled?
+
+Docs-only. No test changes until seed/schema/code updated in step 2.
+
+---
