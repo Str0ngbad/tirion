@@ -16,7 +16,7 @@ export function ProjectBadge({ projectNumbers, projectColors }: {
       : { backgroundColor: "#6b7280", color: "#fff" };
     return (
       <span
-        className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium leading-none tabular-nums whitespace-nowrap shrink-0"
+        className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium leading-none tabular-nums whitespace-nowrap shrink-0 w-fit"
         style={style}
       >
         {pn}

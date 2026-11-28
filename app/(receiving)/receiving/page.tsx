@@ -49,6 +49,8 @@ import {
   Pencil,
 } from "lucide-react";
 import { LensCardView } from "@/components/lens/lens-card-view";
+import ProcessTypeChip from "@/components/process-type-chip";
+import type { ProcessTypeKey } from "@/lib/process-types";
 
 // ─── Column definitions ───────────────────────────────────────────────────────
 
@@ -113,7 +115,7 @@ function groupRows(rows: ReceivingRowWire[]): SupplyOrderGroup[] {
 
 const LINE_STATUS_CLS: Record<string, string> = {
   Awaiting:        "bg-muted text-muted-foreground",
-  PartialReceived: "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300",
+  PartialReceived: "bg-amber-50 text-amber-700 dark:bg-amber-400/10 dark:text-amber-300",
   Fulfilled:       "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300",
 };
 
@@ -391,7 +393,7 @@ function PartialBadge({
         <button
           type="button"
           title={row.subStatusNote ? `${row.subStatus} · ${row.subStatusNote}` : (row.subStatus ?? undefined)}
-          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium leading-none whitespace-nowrap bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300 hover:bg-amber-200 dark:hover:bg-amber-800/40 transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium leading-none whitespace-nowrap bg-amber-50 text-amber-700 dark:bg-amber-400/10 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-400/20 transition-colors cursor-pointer"
           onClick={(e) => { e.stopPropagation(); setOpen(true); }}
         >
           Partial
@@ -753,24 +755,6 @@ function ReceivingCard({ row, soHeader, isOpen, onRowClick, onMarkReceived, onMa
       ].join(" ")}
       onClick={(e) => { e.stopPropagation(); onRowClick(row); }}
     >
-      {/* Leading slot — Staged checkbox (post-Received only) */}
-      <div
-        className="shrink-0 flex items-center justify-center border-r border-border/40"
-        style={{ width: 32 }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {isReceived ? (
-          <Checkbox
-            checked={row.stagedAt !== null}
-            onCheckedChange={() => { if (!row.stagedAt) onMarkStaged(row); }}
-            className="h-3.5 w-3.5"
-            title={row.stagedAt ? "Staged" : "Mark staged"}
-          />
-        ) : (
-          <span className="h-3.5 w-3.5" />
-        )}
-      </div>
-
       {/* Part + Material block */}
       <div className="flex-1 min-w-0 flex flex-col justify-center py-2.5 px-2.5">
         <span className="text-xs font-semibold leading-tight truncate" onMouseEnter={setTitleIfTruncated}>{row.partName}</span>
@@ -801,20 +785,24 @@ function ReceivingCard({ row, soHeader, isOpen, onRowClick, onMarkReceived, onMa
         </div>
       </div>
 
-      {/* Project block */}
-      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-2" style={{ width: 110 }}>
-        {row.rowType === "Batch"
-          ? <span className="text-[10px] text-muted-foreground">Batch ×{row.workOrderIds.length}</span>
-          : <ProjectBadge projectNumbers={row.projectNumbers} projectColors={row.projectColors} />}
+      {/* Qty block */}
+      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-2" style={{ width: 80 }}>
         {qtyDiffers ? (
-          <span className="text-[11px] tabular-nums leading-tight mt-0.5">
-            {receivedNum}<span className="text-muted-foreground">/{orderedNum}</span>
+          <span className="text-sm font-medium tabular-nums leading-tight">
+            {receivedNum}<span className="text-muted-foreground text-xs">/{orderedNum}</span>
           </span>
         ) : (
-          <span className="text-[11px] tabular-nums leading-tight mt-0.5 text-muted-foreground">
+          <span className="text-sm font-medium tabular-nums leading-tight text-muted-foreground">
             {orderedNum}
           </span>
         )}
+      </div>
+
+      {/* Project block */}
+      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-2" style={{ width: 100 }}>
+        {row.rowType === "Batch"
+          ? <span className="text-[10px] text-muted-foreground">Batch ×{row.workOrderIds.length}</span>
+          : <ProjectBadge projectNumbers={row.projectNumbers} projectColors={row.projectColors} />}
         <div className="flex items-center gap-1.5 mt-0.5 leading-tight">
           {row.dueDate && (
             <span className="text-[10px] text-muted-foreground">{formatDate(row.dueDate)}</span>
@@ -828,12 +816,7 @@ function ReceivingCard({ row, soHeader, isOpen, onRowClick, onMarkReceived, onMa
       {/* Next-process chip */}
       {row.nextProcess && (
         <div className="shrink-0 flex items-center border-l border-border/40 px-2" style={{ width: 90 }}>
-          <span
-            className="text-[10px] bg-muted text-muted-foreground rounded px-1.5 py-0.5 truncate"
-            onMouseEnter={setTitleIfTruncated}
-          >
-            {row.nextProcess}
-          </span>
+          <ProcessTypeChip processType={row.nextProcess as ProcessTypeKey} abbreviate={false} />
         </div>
       )}
 
@@ -1213,7 +1196,9 @@ export default function ReceivingPage() {
           />
         );
       case "nextProcess":
-        return row.nextProcess ?? <span className="text-muted-foreground/30">—</span>;
+        return row.nextProcess
+          ? <ProcessTypeChip processType={row.nextProcess as ProcessTypeKey} abbreviate={false} />
+          : <span className="text-muted-foreground/30">—</span>;
       case "receiptState":
         // Partial rows: Mark Received is handled by PartialBadge in lineStatus column
         if (row.lineStatus === "PartialReceived") return null;
