@@ -701,7 +701,7 @@ export async function createSupplyOrder(
             materialSpecId: line.materialSpecId ?? null,
             orderedQty: line.orderedQty,
             unitCost: line.unitCost ?? null,
-            eta: input.expectedEta ?? null,
+            eta: null, // lines inherit SO.expectedEta at read (effective ETA = line.eta ?? SO.expectedEta)
           },
         });
 
