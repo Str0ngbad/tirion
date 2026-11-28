@@ -363,6 +363,13 @@ function PartialBadge({
   }
 
   function handleQtyNext() {
+    const enteredQty = parseFloat(qty || "0");
+    // Full/overage receipt: skip reason phase, submit immediately (matches ReceivePopover)
+    if (enteredQty > currentReceived && enteredQty >= ordered) {
+      onMarkReceived(row, qty, null, null, null);
+      handleOpen(false);
+      return;
+    }
     setPhase("reason");
   }
 
