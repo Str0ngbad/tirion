@@ -152,12 +152,12 @@ function makeViewWO(overrides: Record<string, unknown> = {}) {
     priority: null,
     dueDate: null,
     quantity: new Prisma.Decimal(5),
-    part: { partId: 1, partNumber: "P-001", partName: "Part One" },
+    part: { partId: 1, partNumber: "P-001", partName: "Part One", stockSize: "1in x 12ft", vendorPartNumber: "VP-001" },
     project: { projectId: 10, projectNumber: "P10", color: null },
     steps: [
-      { workOrderStepId: 10, stepIndex: 1, state: "Complete", stagedAt: null, processType: { processCode: "PURCHASE", processName: "Purchase" } },
-      { workOrderStepId: 20, stepIndex: 2, state: "Ready", stagedAt: null, processType: { processCode: "RECEIVE", processName: "Receive" } },
-      { workOrderStepId: 30, stepIndex: 3, state: "Waiting", stagedAt: null, processType: { processCode: "MACHINE", processName: "Machine" } },
+      { workOrderStepId: 10, stepIndex: 1, state: "Complete", stagedAt: null, subStatus: null, processType: { processCode: "PURCHASE", processName: "Purchase" } },
+      { workOrderStepId: 20, stepIndex: 2, state: "Ready", stagedAt: null, subStatus: { subStatusName: "Setup" }, processType: { processCode: "RECEIVE", processName: "Receive" } },
+      { workOrderStepId: 30, stepIndex: 3, state: "Waiting", stagedAt: null, subStatus: null, processType: { processCode: "MACHINE", processName: "Machine" } },
     ],
     supplyOrderAllocations: [
       {
@@ -191,6 +191,9 @@ describe("getReceivingViewData", () => {
     expect(result.rows).toHaveLength(1);
     expect(result.rows[0]!.rowId).toBe("WO-1");
     expect(result.rows[0]!.lineETA).toBeNull();
+    expect(result.rows[0]!.stockSize).toBe("1in x 12ft");
+    expect(result.rows[0]!.vendorPartNumber).toBe("VP-001");
+    expect(result.rows[0]!.subStatus).toBe("Setup");
 
     expect(result.supplyOrders).toHaveLength(1);
     expect(result.supplyOrders[0]!.supplyOrderId).toBe(10);

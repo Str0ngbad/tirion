@@ -570,14 +570,16 @@ function ReceivingCard({ row, soHeader, isOpen, onRowClick, onMarkReceived, onMa
         <div className="flex items-center gap-1.5 mt-0.5">
           <span className="text-[11px] font-mono text-muted-foreground leading-tight">{row.partNumber}</span>
         </div>
-        {/* Material (stock size / spec) — not yet in wire; shows — */}
-        <span className="text-[10px] text-muted-foreground/50 leading-tight mt-0.5">—</span>
+        {row.stockSize && (
+          <span className="text-[10px] text-muted-foreground/50 leading-tight mt-0.5">{row.stockSize}</span>
+        )}
       </div>
 
       {/* Packing-slip block: vendor part # · ETA */}
       <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-2" style={{ width: 110 }}>
-        {/* Vendor part # — not yet in wire */}
-        <span className="text-[10px] text-muted-foreground leading-tight">—</span>
+        <span className="text-[10px] text-muted-foreground leading-tight">
+          {row.vendorPartNumber ?? "—"}
+        </span>
         {/* Effective ETA with diverged indicator */}
         <div
           className="flex items-center gap-1 mt-0.5 leading-tight"
@@ -975,7 +977,9 @@ export default function ReceivingPage() {
           />
         );
       case "subStatus":
-        return <span className="text-muted-foreground/40 text-xs">—</span>;
+        return row.subStatus
+          ? <span className="text-xs">{row.subStatus}</span>
+          : <span className="text-muted-foreground/40 text-xs">—</span>;
       case "soRef":
         return row.supplyOrderRef ?? <span className="text-muted-foreground/30">—</span>;
       case "indicators":

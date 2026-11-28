@@ -56,11 +56,14 @@ export async function getReceivingViewData(): Promise<ReceivingViewData> {
       supplyOrderAllocations: { some: {} },
     },
     include: {
-      part: { select: { partId: true, partNumber: true, partName: true } },
+      part: { select: { partId: true, partNumber: true, partName: true, stockSize: true, vendorPartNumber: true } },
       project: { select: { projectNumber: true, projectId: true, color: true } },
       batch: { select: { batchId: true, plannedQuantity: true, totalQuantity: true, priority: true, dueDate: true } },
       steps: {
-        include: { processType: { select: { processCode: true, processName: true } } },
+        include: {
+          processType: { select: { processCode: true, processName: true } },
+          subStatus: { select: { subStatusName: true } },
+        },
         orderBy: { stepIndex: "asc" },
       },
       supplyOrderAllocations: {
@@ -161,6 +164,9 @@ export async function getReceivingViewData(): Promise<ReceivingViewData> {
         stepIndex: s.stepIndex,
         processTypeName: s.processType.processName,
       })),
+      stockSize: first.part.stockSize ?? null,
+      vendorPartNumber: first.part.vendorPartNumber ?? null,
+      subStatus: receiveStep?.subStatus?.subStatusName ?? null,
       indicators: [],
       receiveStepId: receiveStep?.workOrderStepId ?? 0,
       receiveStepIds: members
@@ -218,6 +224,9 @@ export async function getReceivingViewData(): Promise<ReceivingViewData> {
         stepIndex: s.stepIndex,
         processTypeName: s.processType.processName,
       })),
+      stockSize: wo.part.stockSize ?? null,
+      vendorPartNumber: wo.part.vendorPartNumber ?? null,
+      subStatus: receiveStep?.subStatus?.subStatusName ?? null,
       indicators: [],
       receiveStepId: receiveStep?.workOrderStepId ?? 0,
       receiveStepIds: receiveStep ? [receiveStep.workOrderStepId] : [],

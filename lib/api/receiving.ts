@@ -29,6 +29,9 @@ export type ReceivingRowWire = {
   quantity: string;         // Decimal → string
   routingSteps: { stepIndex: number; processTypeName: string }[];
   indicators: { type: "red" | "yellow" | "white"; label: string }[];
+  stockSize: string | null;
+  vendorPartNumber: string | null;
+  subStatus: string | null;
   receiveStepId: number;
   receiveStepIds: number[];
   stagedAt: string | null; // ISO

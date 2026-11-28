@@ -62,6 +62,11 @@ export type ReceivingRow = {
   quantity: Decimal; // WO demand qty (sum for batch)
   routingSteps: RoutingStep[];
   indicators: RowIndicator[];
+  // Part material fields
+  stockSize: string | null;
+  vendorPartNumber: string | null;
+  // Receive step sub-status
+  subStatus: string | null;        // ProcessTypeSubStatus.subStatusName; null if none set
   // Staging tracking — for two-state worklist
   receiveStepId: number;           // workOrderStepId of the Receive step (first member for batch)
   receiveStepIds: number[];        // all member receive step IDs (for batch stage)
