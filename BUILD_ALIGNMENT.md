@@ -52,6 +52,13 @@ artifact match the decision.
 
 ---
 
+### Receiving detail panel — read-only reconciliation *(resolved)*
+
+- **Status:** RESOLVED — 2026-11-28. `spec/receiving_lens_spec.md` "Detail Panel — Process-Specific Section" updated to the read-only 3-sub-group design; editable-control language ("workhorse; management's control point", editable Receipt state/ETA/Staged fields) replaced. Code (ReceivingContent rebuild) landed in the same cycle. OPEN_DECISIONS.md OD-4 added for panel editability in management views (Project View / Operations) — deferred to Phase 9 close.
+- **Provenance:** 2026-11-28 receiving panel fold — owner-approved read-only decision.
+
+---
+
 ## Receiving surface spec fold — RESOLVED (2026-07-10)
 
 ### receiving_lens_spec.md — full rewrite required

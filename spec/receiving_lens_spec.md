@@ -208,32 +208,30 @@ not propagate up.
 The Receiving detail lives in the Process-Specific Section of the shared Detail
 Panel — item 4, rendered between Routing Detail and Dependency Context per
 `detail_panel_spec.md`. The panel is per-row, so the Supply Order identity is
-stated explicitly here (no grouping inside the panel). The section is
-internally organized into three sub-groups:
+stated explicitly here (no grouping inside the panel).
+
+**This section is entirely read-only. The grid is the sole control surface for
+the Receiving lens.** Rationale: "Receiving is light enough operationally that
+the grid adequately provides for all management at this stage. Elsewhere the
+panel is more functional; here its purpose is largely limited to cross-functional
+context visibility." (See OPEN_DECISIONS.md OD-4 for the deferral of panel
+editability in management views such as Project View / Operations.)
+
+The section is internally organized into three sub-groups:
 
 **Sub-group 1 — Supply Order (read-only):**
-SO ID · Vendor · Order date · SO status · SO ETA
+Vendor · SO ID + Reference · Order Date · Status · SO ETA · Line ETA
+(when Line ETA is null, renders muted italic "inherits SO ETA" to surface
+the inheritance model)
 
-**Sub-group 2 — Receipt (the workhorse; management's control point):**
-
-- Ordered qty (read-only)
-- Received to-date (read-only) — `SupplyOrderLine.receivedQty`
-- Receipt state (editable — routes through the mark-received state machine,
-  never a naked setter)
-- Partial reason (read-only: **Split Shipment / Backordered / Contact Vendor**; shown only when row is Partial) + optional note (read-only). Reason/note are editable from the grid, not from the panel
-- WO ETA (editable; defaults from SO ETA; divergence flagged)
-- Received at (timestamp; read-only once set)
-- Staged state (Awaiting Staged / Staged; editable; appears only once Received.
-  No "Staged by" field — single-operator assumption at this shop's scale)
+**Sub-group 2 — Receipt (read-only):**
+Line Status badge (Awaiting / Partial amber / Fulfilled) · Received qty /
+Ordered qty · Received at (WorkOrderStep.completedAt, when set) · Staged (date,
+or muted "Not staged") · When lineStatus = PartialReceived and subStatusName
+present: Reason row + Note row (both read-only; set from the grid).
 
 **Sub-group 3 — Process Notes:**
 Append-only, timestamped, attributed, scoped to the Receive step.
-
-The prior spec's separate staging-destination field is dropped as redundant
-with the adjacent Routing Detail section, which already shows the next step and
-its destination. *Watch item:* if Routing Detail does not make the staging
-destination clear enough in practice, a destination line returns to Sub-group 2
-as a deferred concern.
 
 ---
 

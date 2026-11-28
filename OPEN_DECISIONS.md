@@ -65,3 +65,13 @@ marked resolved and removed.
 - **Why deferred:** Distribution owns over-production→stock routing; decide the batch-excess
   attribution when that lens is built.
 - **Provenance:** Cycle 1 Receiving rebuild review, 2026-11-26.
+
+---
+
+## OD-4 — Receiving panel process-section editability in management views (Project View / Operations)
+
+- **Trigger:** Close of Phase 9 (BUILD_ROADMAP.md numbering), when Project View and Operations Lens exist and can inform the call.
+- **What's being decided:** Whether the Receiving process-section in management-view detail panels (Project View, Operations Lens) should expose editable controls — receipt state, staged state, WO ETA — or remain read-only as it does in the Receiving lens today.
+- **What's already true:** The Receiving-lens detail panel is **read-only**; the grid is its sole control surface. Rationale at time of decision (2026-11-28): "Receiving is light enough operationally that the grid adequately provides for all management at this stage. Elsewhere the panel is more functional; here its purpose is largely limited to cross-functional context visibility."
+- **Why deferred:** The management views (Project View, Operations) do not exist yet. Whether receipt should be editable when surfaced in those cross-functional contexts — where a user may not be in the Receiving lens — cannot be judged until those surfaces exist and their operational patterns are understood.
+- **Roadmap anchor:** BUILD_ROADMAP.md Phase 9.
