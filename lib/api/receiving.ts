@@ -2,6 +2,7 @@
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "./client";
+import type { ReceiveReason } from "@/lib/receiving/types";
 
 export type ReceivingRowWire = {
   rowId: string;
@@ -79,7 +80,7 @@ function invalidateReceivingAndPanel(
 
 export function useMarkReceived() {
   const qc = useQueryClient();
-  return useMutation<void, Error, { workOrderId: number; receivedQty: string; intent?: "Partial" | "Short"; reason?: string | null; note?: string | null; batchId?: number | null }>({
+  return useMutation<void, Error, { workOrderId: number; receivedQty: string; intent?: "Partial" | "Short"; reason?: ReceiveReason | null; note?: string | null; batchId?: number | null }>({
     mutationFn: ({ workOrderId, receivedQty, intent, reason, note }) =>
       apiFetch(`/api/v1/receiving/wos/${workOrderId}/receive`, {
         method: "POST",
@@ -158,7 +159,7 @@ export function useUpdateLineETA() {
 
 export function useUpdateReceiveSubStatus() {
   const qc = useQueryClient();
-  return useMutation<void, Error, { workOrderId: number; reason: string | null; note: string | null; batchId?: number | null }>({
+  return useMutation<void, Error, { workOrderId: number; reason: ReceiveReason | null; note: string | null; batchId?: number | null }>({
     mutationFn: ({ workOrderId, reason, note }) =>
       apiFetch(`/api/v1/receiving/wos/${workOrderId}/sub-status`, {
         method: "POST",

@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { updateReceiveSubStatus } from "@/lib/receiving/service";
+import type { ReceiveReason } from "@/lib/receiving/types";
 import { requireUser } from "@/lib/api/auth";
 import { handleApiError } from "@/lib/api/errors";
 
@@ -35,7 +36,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     await updateReceiveSubStatus(
       workOrderId,
-      body.data.reason ?? null,
+      (body.data.reason ?? null) as ReceiveReason | null,
       body.data.note ?? null,
       userId
     );

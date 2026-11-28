@@ -994,6 +994,18 @@ describe("updateReceiveSubStatus — standalone", () => {
       })
     );
   });
+
+  it("does not update a Receive step that is already Complete (terminal guard)", async () => {
+    const woWithCompleteReceive = {
+      ...MOCK_WO,
+      steps: [PURCHASE_STEP, { ...RECEIVE_STEP, state: "Complete" }, MACHINE_STEP],
+    };
+    mockPrisma.workOrder.findUnique.mockResolvedValue(woWithCompleteReceive);
+
+    await updateReceiveSubStatus(1, "Split Shipment", "some note", 99);
+
+    expect(mockPrisma.workOrderStep.update).not.toHaveBeenCalled();
+  });
 });
 
 describe("updateReceiveSubStatus — batch", () => {

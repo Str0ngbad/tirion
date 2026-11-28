@@ -2783,3 +2783,38 @@ All four locations updated. The Detail Panel Receipt sub-group changes from an e
 Docs-only. No test changes until seed/schema/code updated in step 2.
 
 ---
+
+## 2026-11-28 — seed_data_spec Receive sub-statuses → partial-reason model
+
+**Phase:** Phase 7 — Receiving Lens
+**Spec section:** spec/seed_data_spec.md
+**Discovered by:** Reviewer (cc8f38e review, 2026-11-28)
+**Status:** Resolved — spec updated to match implementation
+**Commit:** 3051d01d81444b0578d63a0298cc630c28923f2c
+
+### What was discovered
+
+`seed_data_spec.md` §2 "Receive Sub-Statuses" still listed the old Partial /
+Requested Update / Delayed rows after the owner decision (documented in
+`receiving_lens_spec.md` and `terminology_lock.md` Cluster 6) to replace them
+with partial-receipt-reason values. The seed (`cc8f38e`) had already been
+updated; the spec was left stale. No `Deviates-From` footer was present on the
+seed commit, so the stub was not auto-created at that time.
+
+### Resolution
+
+Updated `spec/seed_data_spec.md` §2 to show the three partial-reason values
+(Split Shipment / Backordered / Contact Vendor) with descriptions, and added an
+explanatory paragraph noting the optional `subStatusNote` field and that
+late-order awareness is deferred. Spec now matches the seed, `terminology_lock`
+Cluster 6, and `receiving_lens_spec.md`.
+
+### Files affected
+
+- `spec/seed_data_spec.md`
+
+### Tests reconciled?
+
+Docs-only change — no test update needed.
+
+---

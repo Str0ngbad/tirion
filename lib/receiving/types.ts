@@ -15,6 +15,10 @@ export type RowIndicator = {
 
 export type LineStatus = "Awaiting" | "PartialReceived" | "Fulfilled";
 
+// Closed set of partial-receipt reasons (RV-6). Must stay in sync with the
+// PARTIAL_REASONS arrays in the receive and sub-status route handlers.
+export type ReceiveReason = "Split Shipment" | "Backordered" | "Contact Vendor";
+
 export type ReceiptStatus = "Awaiting receipt" | "Received, awaiting distribution" | "Satisfied";
 
 // SO group header — one per distinct Supply Order across the rows.

@@ -14,7 +14,7 @@ import {
   InvalidReceivingIntentError,
   BlockerCreationNotAvailableError,
 } from "@/lib/errors/receiving-errors";
-import type { ReceivingRow, SupplyOrderHeader, LineStatus } from "./types";
+import type { ReceivingRow, SupplyOrderHeader, LineStatus, ReceiveReason } from "./types";
 
 const RECEIVE_CODE = "RECEIVE";
 const INCOMPLETE_STEP_STATES = new Set(["Waiting", "Ready", "Started", "Blocked"]);
@@ -276,7 +276,7 @@ export async function markReceived(
   receivedQty: Prisma.Decimal,
   intent: "Partial" | "Short" | null,
   actingUserId: number,
-  reason?: string | null,
+  reason?: ReceiveReason | null,
   note?: string | null
 ): Promise<void> {
   const wo = await prisma.workOrder.findUnique({
@@ -745,7 +745,7 @@ export async function stageReceiveForWO(
 // See CLAUDE.md batch audit scoping rule.
 export async function updateReceiveSubStatus(
   workOrderId: number,
-  reason: string | null,
+  reason: ReceiveReason | null,
   note: string | null,
   actingUserId: number
 ): Promise<void> {
@@ -796,10 +796,12 @@ export async function updateReceiveSubStatus(
   });
 
   await prisma.$transaction(async (tx) => {
-    // Update sub-status + note on each member's Receive step (storage mechanic — no per-member audit)
+    // Update sub-status + note on each member's Receive step (storage mechanic — no per-member audit).
+    // Skip terminal steps — reason is a Partial-state concept (RV-6); Complete/Skipped steps are immutable.
     for (const member of members) {
       const memberStep = member.steps.find((s) => s.processType.processCode === RECEIVE_CODE);
       if (!memberStep) continue;
+      if (TERMINAL_STEP_STATES.has(memberStep.state)) continue;
       await tx.workOrderStep.update({
         where: { workOrderStepId: memberStep.workOrderStepId },
         data: { subStatusId, subStatusNote: note },
