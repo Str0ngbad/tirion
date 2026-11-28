@@ -15,9 +15,10 @@ export type RowIndicator = {
 
 export type LineStatus = "Awaiting" | "PartialReceived" | "Fulfilled";
 
-// Closed set of partial-receipt reasons (RV-6). Must stay in sync with the
-// PARTIAL_REASONS arrays in the receive and sub-status route handlers.
-export type ReceiveReason = "Split Shipment" | "Backordered" | "Contact Vendor";
+// Single source of truth for partial-receipt reasons (RV-6).
+// Routes derive their z.enum from this array; no manual sync required.
+export const PARTIAL_REASONS = ["Split Shipment", "Backordered", "Contact Vendor"] as const;
+export type ReceiveReason = (typeof PARTIAL_REASONS)[number];
 
 export type ReceiptStatus = "Awaiting receipt" | "Received, awaiting distribution" | "Satisfied";
 

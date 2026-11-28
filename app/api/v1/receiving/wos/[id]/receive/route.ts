@@ -2,13 +2,11 @@ import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { markReceived } from "@/lib/receiving/service";
-import type { ReceiveReason } from "@/lib/receiving/types";
+import { PARTIAL_REASONS } from "@/lib/receiving/types";
 import { requireUser } from "@/lib/api/auth";
 import { handleApiError } from "@/lib/api/errors";
 
 type RouteParams = { params: Promise<{ id: string }> };
-
-const PARTIAL_REASONS = ["Split Shipment", "Backordered", "Contact Vendor"] as const;
 
 const BodySchema = z.object({
   receivedQty: z.number().positive(),
@@ -42,7 +40,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       new Prisma.Decimal(body.data.receivedQty),
       body.data.intent ?? null,
       userId,
-      (body.data.reason ?? null) as ReceiveReason | null,
+      body.data.reason ?? null,
       body.data.note ?? null
     );
     return new NextResponse(null, { status: 204 });

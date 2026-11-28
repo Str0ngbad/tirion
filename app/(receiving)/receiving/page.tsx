@@ -12,7 +12,7 @@ import {
   type ReceivingRowWire,
   type SupplyOrderHeaderWire,
 } from "@/lib/api/receiving";
-import type { ReceiveReason } from "@/lib/receiving/types";
+import { PARTIAL_REASONS, type ReceiveReason } from "@/lib/receiving/types";
 import {
   DetailPanel,
   type DetailPanelEntity,
@@ -130,7 +130,8 @@ function LineStatusBadge({ status }: { status: string }) {
 // ─── ReasonPicker ─────────────────────────────────────────────────────────────
 // Shared by ReceivePopover phase 3 and PartialBadge edit popover.
 
-const RECEIVE_REASONS: ReceiveReason[] = ["Split Shipment", "Backordered", "Contact Vendor"];
+// Derive from the single source of truth in types.ts
+const RECEIVE_REASONS: ReceiveReason[] = [...PARTIAL_REASONS];
 
 function ReasonPicker({
   initialReason,
@@ -335,16 +336,50 @@ function ReceivePopover({ row, onSubmit }: {
 }
 
 // ─── Editable Partial badge ───────────────────────────────────────────────────
-// Amber "Partial" badge that opens a ReasonPicker to edit reason/note in place.
-// Used in both card status region and grid lineStatus column.
+// Two-phase popover: "qty" (optional new cumulative qty) → "reason" (required).
+// - If qty > current receivedQty → calls onMarkReceived (Full or Partial).
+// - If qty unchanged → calls onUpdateSubStatus only.
+// Replaces the separate Mark Received button on Partial rows.
 
-function PartialBadge({ row, onUpdateSubStatus }: {
+function PartialBadge({
+  row,
+  onMarkReceived,
+  onUpdateSubStatus,
+}: {
   row: ReceivingRowWire;
+  onMarkReceived: (row: ReceivingRowWire, qty: string, intent: "Partial" | "Short" | null, reason?: ReceiveReason | null, note?: string | null) => void;
   onUpdateSubStatus: (row: ReceivingRowWire, reason: ReceiveReason | null, note: string | null) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [phase, setPhase] = useState<"qty" | "reason">("qty");
+  const [qty, setQty] = useState("");
+
+  const ordered = parseFloat(row.orderedQty);
+  const currentReceived = parseFloat(row.receivedQty);
+
+  function handleOpen(o: boolean) {
+    setOpen(o);
+    if (!o) { setPhase("qty"); setQty(""); }
+  }
+
+  function handleQtyNext() {
+    setPhase("reason");
+  }
+
+  function handleReasonSubmit(reason: ReceiveReason, note: string | null) {
+    const enteredQty = parseFloat(qty || "0");
+    const qtyChanged = enteredQty > currentReceived;
+    if (qtyChanged) {
+      const intent = enteredQty >= ordered ? null : "Partial";
+      onMarkReceived(row, qty, intent, reason, note);
+    } else {
+      onUpdateSubStatus(row, reason, note);
+    }
+    handleOpen(false);
+  }
+
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={handleOpen}>
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -357,16 +392,49 @@ function PartialBadge({ row, onUpdateSubStatus }: {
         </button>
       </PopoverTrigger>
       <PopoverContent side="bottom" align="start" className="p-3 w-64" onClick={(e) => e.stopPropagation()}>
-        <ReasonPicker
-          initialReason={(row.subStatus as ReceiveReason | null)}
-          initialNote={row.subStatusNote}
-          onSubmit={(reason, note) => {
-            onUpdateSubStatus(row, reason, note);
-            setOpen(false);
-          }}
-          onCancel={() => setOpen(false)}
-          submitLabel="Save"
-        />
+        {phase === "qty" && (
+          <>
+            <p className="text-xs font-medium mb-1">Update partial receipt</p>
+            <p className="text-[11px] text-muted-foreground mb-2 leading-snug">
+              Received {currentReceived} / Ordered {ordered}
+            </p>
+            <Input
+              type="number"
+              min={currentReceived}
+              step="0.001"
+              value={qty}
+              onChange={(e) => setQty(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && handleQtyNext()}
+              placeholder={`New cumulative qty (> ${currentReceived})`}
+              className="h-7 text-xs mb-1"
+              autoFocus
+              onClick={(e) => e.stopPropagation()}
+            />
+            <p className="text-[10px] text-muted-foreground/60 mb-2 leading-tight">
+              Leave blank to update reason only.
+            </p>
+            <div className="flex gap-1.5 justify-end">
+              <Button variant="ghost" size="sm" className="h-6 text-xs px-2"
+                onClick={(e) => { e.stopPropagation(); handleOpen(false); }}>
+                Cancel
+              </Button>
+              <Button size="sm" className="h-6 text-xs px-2"
+                onClick={(e) => { e.stopPropagation(); handleQtyNext(); }}>
+                Next →
+              </Button>
+            </div>
+          </>
+        )}
+        {phase === "reason" && (
+          <ReasonPicker
+            initialReason={(row.subStatus as ReceiveReason | null)}
+            initialNote={row.subStatusNote}
+            onSubmit={handleReasonSubmit}
+            onCancel={() => handleOpen(false)}
+            onBack={() => setPhase("qty")}
+            submitLabel="Save"
+          />
+        )}
       </PopoverContent>
     </Popover>
   );
@@ -768,9 +836,13 @@ function ReceivingCard({ row, soHeader, isOpen, onRowClick, onMarkReceived, onMa
         style={{ width: 160 }}
         onClick={(e) => e.stopPropagation()}
       >
-        {row.lineStatus === "PartialReceived" && (
+        {row.lineStatus === "PartialReceived" ? (
           <div className="flex flex-col gap-0.5">
-            <PartialBadge row={row} onUpdateSubStatus={onUpdateSubStatus} />
+            <PartialBadge
+              row={row}
+              onMarkReceived={onMarkReceived}
+              onUpdateSubStatus={onUpdateSubStatus}
+            />
             {row.subStatus && (
               <span className="text-[10px] text-amber-600/80 dark:text-amber-400/70 leading-tight truncate max-w-[140px]"
                 title={row.subStatusNote ? `${row.subStatus} · ${row.subStatusNote}` : row.subStatus}>
@@ -779,12 +851,13 @@ function ReceivingCard({ row, soHeader, isOpen, onRowClick, onMarkReceived, onMa
               </span>
             )}
           </div>
+        ) : (
+          <ReceiptStateCell
+            row={row}
+            onMarkReceived={onMarkReceived}
+            onMarkStaged={onMarkStaged}
+          />
         )}
-        <ReceiptStateCell
-          row={row}
-          onMarkReceived={onMarkReceived}
-          onMarkStaged={onMarkStaged}
-        />
       </div>
 
       {/* Indicators (Red + Yellow only; White/exception deferred per OD-1) */}
@@ -1114,7 +1187,13 @@ export default function ReceivingPage() {
         return <span className="tabular-nums">{parseFloat(row.receivedQty)}</span>;
       case "lineStatus":
         if (row.lineStatus === "PartialReceived") {
-          return <PartialBadge row={row} onUpdateSubStatus={handleUpdateSubStatus} />;
+          return (
+            <PartialBadge
+              row={row}
+              onMarkReceived={handleMarkReceived}
+              onUpdateSubStatus={handleUpdateSubStatus}
+            />
+          );
         }
         return <LineStatusBadge status={row.lineStatus} />;
       case "lineETA":
@@ -1129,6 +1208,8 @@ export default function ReceivingPage() {
       case "nextProcess":
         return row.nextProcess ?? <span className="text-muted-foreground/30">—</span>;
       case "receiptState":
+        // Partial rows: Mark Received is handled by PartialBadge in lineStatus column
+        if (row.lineStatus === "PartialReceived") return null;
         return (
           <ReceiptStateCell
             row={row}
