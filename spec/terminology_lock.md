@@ -673,12 +673,20 @@ quantity as CompletedQty. CompletedQty is required on Receive step completion
 (uniform rule — see Completed Quantity entry and HR42). Null persists only
 when the Receive step is Skipped (On Hand path).
 
-**Receiving Sub-Status:**
-| Sub-Status | Meaning |
-|------------|---------|
-| Partial | Partial shipment received; awaiting remainder |
-| Requested Update | Vendor contacted for shipment status update |
-| Delayed | Vendor confirmed shipment delay |
+**Receiving Sub-Status (Partial Receipt Reason):**
+
+Receipt progress is carried by line status: Awaiting → Partial (amber) → Fulfilled.
+When a receipt is Partial, the receiver records a **reason** — one of:
+
+| Reason | Meaning |
+|--------|---------|
+| Split Shipment | Order shipped complete, arriving in multiple packages / from multiple locations; remainder in transit |
+| Backordered | Vendor shipped available stock; remainder backordered or still being processed |
+| Contact Vendor | Packing slip doesn't explain the shortfall; awaiting vendor follow-up to determine which of the above applies |
+
+An optional free-text note (≤200 chars) may accompany the reason to capture receiver context. Reason + note are captured when the Partial is marked and remain editable from the grid as the situation evolves.
+
+**Removed:** the prior Delayed / Partial / Requested Update set. Late-order awareness is **not** a receiving sub-status — an overdue ETA is self-evident from the date and resolves into a new ETA or a Blocker (see ETA Model / Blocker escalation). A date-relative "Delayed" flag goes stale once rescheduled.
 
 **Rev 2 note:** Full Receipt workflow with partial receipt management, refused
 quantity tracking, putaway confirmation, and vendor performance activates in
