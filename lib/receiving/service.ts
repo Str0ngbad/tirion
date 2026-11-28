@@ -167,6 +167,7 @@ export async function getReceivingViewData(): Promise<ReceivingViewData> {
       stockSize: first.part.stockSize ?? null,
       vendorPartNumber: first.part.vendorPartNumber ?? null,
       subStatus: receiveStep?.subStatus?.subStatusName ?? null,
+      subStatusNote: receiveStep?.subStatusNote ?? null,
       indicators: [],
       receiveStepId: receiveStep?.workOrderStepId ?? 0,
       receiveStepIds: members
@@ -227,6 +228,7 @@ export async function getReceivingViewData(): Promise<ReceivingViewData> {
       stockSize: wo.part.stockSize ?? null,
       vendorPartNumber: wo.part.vendorPartNumber ?? null,
       subStatus: receiveStep?.subStatus?.subStatusName ?? null,
+      subStatusNote: receiveStep?.subStatusNote ?? null,
       indicators: [],
       receiveStepId: receiveStep?.workOrderStepId ?? 0,
       receiveStepIds: receiveStep ? [receiveStep.workOrderStepId] : [],

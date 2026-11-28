@@ -33,6 +33,7 @@ export type ReceivingRowWire = {
   stockSize: string | null;
   vendorPartNumber: string | null;
   subStatus: string | null;
+  subStatusNote: string | null;
   receiveStepId: number;
   receiveStepIds: number[];
   stagedAt: string | null; // ISO

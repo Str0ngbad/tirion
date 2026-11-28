@@ -71,6 +71,7 @@ export type ReceivingRow = {
   vendorPartNumber: string | null;
   // Receive step sub-status
   subStatus: string | null;        // ProcessTypeSubStatus.subStatusName; null if none set
+  subStatusNote: string | null;    // free-text note accompanying the partial reason
   // Staging tracking — for two-state worklist
   receiveStepId: number;           // workOrderStepId of the Receive step (first member for batch)
   receiveStepIds: number[];        // all member receive step IDs (for batch stage)
