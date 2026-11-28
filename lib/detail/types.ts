@@ -84,20 +84,22 @@ export type ReceiveProcessData = {
   receiveStepState: string;  // "Waiting" | "Ready" | "Started" | "Complete" | "Blocked"
   subStatusId: number | null;
   subStatusName: string | null;
+  subStatusNote: string | null;
   stagedAt: Date | null;
   stagedByUserId: number | null;
-  woETA: Date | null;
+  receivedAt: Date | null;       // WorkOrderStep.completedAt — when the step completed
+  vendorName: string | null;
   supplyOrderId: number | null;
   supplyOrderRef: string | null;
+  supplyOrderStatus: string | null;
+  orderDate: Date | null;
+  groupETA: Date | null;         // SupplyOrder.expectedEta
   lineOrderedQty: Decimal | null;
   lineReceivedQty: Decimal | null;
   lineStatus: "Awaiting" | "PartialReceived" | "Fulfilled" | null;
   lineETA: Date | null;
-  allocatedQty: Decimal | null;    // this WO's allocated qty from the line
   receiptStatus: "Awaiting receipt" | "Received, awaiting distribution" | "Satisfied";
-  nextProcess: string | null;
-  hasException: boolean;
-  exceptionNote: string | null;
+  nextProcess: string | null;    // kept, not rendered in Receiving lens panel
 };
 
 export type ProcessLayerData = {

@@ -9,22 +9,24 @@ export type ReceiveProcessCtx = {
     state: string;
     subStatusId: number | null;
     subStatus: { subStatusName: string } | null;
+    subStatusNote: string | null;
+    completedAt: Date | null;
     stagedAt: Date | null;
     stagedByUserId: number | null;
   };
-  woETA: Date | null;
   allocations: Array<{
-    allocatedQty: Decimal;
     supplyOrderLine: {
       supplyOrderLineId: number;
       orderedQty: Decimal;
       receivedQty: Decimal;
       eta: Date | null;
-      hasException: boolean;
-      exceptionNote: string | null;
       supplyOrder: {
         supplyOrderId: number;
+        status: string;
+        orderDate: Date | null;
+        expectedEta: Date | null;
         trackingRef: string | null;
+        vendor: { vendorName: string };
       };
     };
   }>;
@@ -43,6 +45,7 @@ export function buildReceiveProcess(ctx: ReceiveProcessCtx): ReceiveProcessData 
   // Use first allocation for line details (Rev 1: one WO → one SO line)
   const firstAlloc = allocations[0];
   const line = firstAlloc?.supplyOrderLine ?? null;
+  const so = line?.supplyOrder ?? null;
 
   const lineStatus = line
     ? deriveLineStatus(line.orderedQty, line.receivedQty)
@@ -60,19 +63,21 @@ export function buildReceiveProcess(ctx: ReceiveProcessCtx): ReceiveProcessData 
     receiveStepState: receiveStep.state,
     subStatusId: receiveStep.subStatusId,
     subStatusName: receiveStep.subStatus?.subStatusName ?? null,
+    subStatusNote: receiveStep.subStatusNote,
     stagedAt: receiveStep.stagedAt,
     stagedByUserId: receiveStep.stagedByUserId,
-    woETA: ctx.woETA,
-    supplyOrderId: line?.supplyOrder.supplyOrderId ?? null,
-    supplyOrderRef: line?.supplyOrder.trackingRef ?? null,
+    receivedAt: receiveStep.completedAt,
+    vendorName: so?.vendor.vendorName ?? null,
+    supplyOrderId: so?.supplyOrderId ?? null,
+    supplyOrderRef: so?.trackingRef ?? null,
+    supplyOrderStatus: so?.status ?? null,
+    orderDate: so?.orderDate ?? null,
+    groupETA: so?.expectedEta ?? null,
     lineOrderedQty: line?.orderedQty ?? null,
     lineReceivedQty: line?.receivedQty ?? null,
     lineStatus,
     lineETA: line?.eta ?? null,
-    allocatedQty: firstAlloc?.allocatedQty ?? null,
     receiptStatus,
     nextProcess: ctx.nextProcess,
-    hasException: line?.hasException ?? false,
-    exceptionNote: line?.exceptionNote ?? null,
   };
 }
