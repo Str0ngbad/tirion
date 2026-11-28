@@ -2719,3 +2719,40 @@ Adopted ETA inheritance model: effective row ETA = `line.eta ?? SupplyOrder.expe
 Yes — `tests/receiving-service.test.ts` updated: updateLineETA tests assert no cascade and one SO-scoped audit; updateWOETA tests replaced with updateSupplyOrderGroupETA tests; getReceivingViewData tests added. 48 tests pass.
 
 ---
+
+## 2026-11-28 — Receiving sub-status → partial-reasons + note; drop Delayed/Requested Update
+
+**Phase:** Phase 7 — Receiving Lens
+**Spec section:** spec/terminology_lock.md
+**Discovered by:** Owner decision, 2026-11-28 — sub-status model rethought during Cycle 4 Receiving surface rebuild.
+**Status:** Resolved — terminology and spec updated; seed/schema/code changes deferred to step 2.
+**Commit:** 908868c8ed47930df13c8c96fb92871a744a5b83
+
+### What was discovered
+
+The prior Receiving Sub-Status vocabulary (Delayed / Partial / Requested Update, corrected from Expected / Delayed / Partial in Cycle 1) conflated two distinct concerns: receipt-progress state and late-order awareness. "Delayed" and "Requested Update" are really lateness signals — they describe what the vendor is doing about an overdue order, not the disposition of a partial shipment. Setting a "Delayed" sub-status on a Receive step does not give the receiver any actionable information about how to handle the partial goods; it duplicates what an overdue ETA already communicates and goes stale the moment the order is rescheduled.
+
+This supersedes the Cycle-1 correction (`spec/receiving_lens_spec.md` Schema Implications note, which corrected "Expected / Delayed / Partial" to "Partial / Requested Update / Delayed").
+
+### Resolution
+
+Receiving sub-status is redefined as a **partial-receipt reason** — a mandatory choice when marking a Partial receive, capturing *why* the shipment is incomplete:
+
+- **Split Shipment** — order shipped complete, arriving in multiple packages / from multiple locations; remainder in transit.
+- **Backordered** — vendor shipped available stock; remainder backordered or still being processed.
+- **Contact Vendor** — packing slip doesn't explain the shortfall; awaiting vendor follow-up.
+
+An optional free-text note (≤200 chars) accompanies the reason. Reason + note are editable from the grid as the situation evolves.
+
+Late-order awareness is explicitly excluded from the sub-status model. An overdue ETA is self-evident and resolves into a new ETA or a Blocker (tracked in DEFERRED.md under "WO-level delay awareness"). A date-relative "Delayed" sub-status goes stale once rescheduled and adds no information the ETA field doesn't already carry.
+
+### Files affected
+
+- `spec/terminology_lock.md` — Cluster 6 Receiving Sub-Status replaced with partial-reasons model
+- `spec/receiving_lens_spec.md` — Card Block Set status region, Receive State Machine Partial row, Detail Panel Receipt sub-group, RV-6, Schema Implications updated (Commit 2 of this cycle)
+
+### Tests reconciled?
+
+Docs-only change this cycle. The seed (`Partial / Requested Update / Delayed`) and schema will be updated in step 2. No test changes needed until the seed is replaced.
+
+---

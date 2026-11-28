@@ -111,7 +111,7 @@ order and records what arrived. Five outcomes (`state_model.md` Object 6):
 | Outcome | Condition | Receive step | Downstream effect |
 |---|---|---|---|
 | **Full** | received ≥ ordered | → Complete; `CompletedQty` = accepted arrived qty | HR7 passes (`CompletedQty` ≥ Demand). Stage action becomes available |
-| **Partial** | received < ordered; more expected | stays incomplete (Awaiting); sub-status → Partial | `CompletedQty` stays null (written only at completion), keeping HR7 dormant. `SupplyOrderLine.receivedQty` accrues the received-to-date total. Row holds. The WO carries ONE state — never split across received/unreceived portions |
+| **Partial** | received < ordered; more expected | stays incomplete (Awaiting); receiver is prompted for a **reason** (Split Shipment / Backordered / Contact Vendor) and an optional note; reason stored as sub-status | `CompletedQty` stays null (written only at completion), keeping HR7 dormant. `SupplyOrderLine.receivedQty` accrues the received-to-date total. Row holds. The WO carries ONE state — never split across received/unreceived portions |
 | **Short** | received < ordered; nothing further coming | → Complete; `CompletedQty` = accepted arrived qty (< Demand) | HR7 fires automatically: `CompletedQty` < Demand creates the standard under-demand Blocker (Object 4). Row holds in Blocked pending resolution — Cleared, WO Split, or Routing Rollback (Demand Adjustment is Rev 2) |
 | **Overage** | received > ordered | → Complete silently; `CompletedQty` = accepted arrived qty (≥ Demand) | HR7 passes. No flag, no blocker. Excess routes to stock at Distribution per existing over-production handling |
 | **Blocked** | — | Blocked reachable without any receipt event | Damage, excessive delay, or other unmodeled cases. No quantity required. Standard blocker creation from Ready/Started |
@@ -142,7 +142,7 @@ right:
 | Packing-slip block | Vendor part # · ETA — kept for slip reconciliation at the dock |
 | Project block | Line 1: project chip + qty ordered. Line 2: due date + priority. Qty renders as "received/ordered" (e.g. 8/10) only when received ≠ ordered |
 | Next-process chip | The downstream process chip only — no date (ETA does not stack here) |
-| Status region | Awaiting / Received + sub-status · received qty (entered at mark-received) |
+| Status region | Awaiting / Partial (amber, with reason + optional note beneath) / Received. On a Partial receive, the receiver is prompted for the reason (Split Shipment / Backordered / Contact Vendor) and an optional note. The Partial badge is clickable to edit reason/note as the situation evolves |
 | Indicators | Standard row indicators (see Row Indicators) |
 
 Dropped relative to the Purchasing card: the Cost block, the Proc-Type block,
@@ -220,7 +220,7 @@ SO ID · Vendor · Order date · SO status · SO ETA
 - Received to-date (read-only) — `SupplyOrderLine.receivedQty`
 - Receipt state (editable — routes through the mark-received state machine,
   never a naked setter)
-- Receipt sub-status (editable: **Delayed / Partial / Requested Update**)
+- Partial reason (read-only: **Split Shipment / Backordered / Contact Vendor**; shown only when row is Partial) + optional note (read-only). Reason/note are editable from the grid, not from the panel
 - WO ETA (editable; defaults from SO ETA; divergence flagged)
 - Received at (timestamp; read-only once set)
 - Staged state (Awaiting Staged / Staged; editable; appears only once Received.
@@ -347,7 +347,7 @@ schema as a reference record and activates then.
 | RV-3 | A row stays in the lens until `stagedAt` is set; it does not exit on Receive-Complete. The exit gate is Staged |
 | RV-4 | `stagedAt` is orthogonal to step state and does not gate Ready-derivation; the next step derives Ready at Receive-Complete regardless of staging |
 | RV-5 | Received qty is entered at mark-received. Any downward entry (received < ordered) forces a Partial / Short choice |
-| RV-6 | Partial holds the row incomplete with `CompletedQty` null (HR7 dormant); `receivedQty` accrues. The WO holds one state |
+| RV-6 | Partial holds the row incomplete with `CompletedQty` null (HR7 dormant); `receivedQty` accrues. The WO holds one state. A reason (Split Shipment / Backordered / Contact Vendor) is captured at Partial and stored as sub-status; reason + optional note are editable from the grid |
 | RV-7 | Short completes the step with `CompletedQty` < Demand, firing the standard HR7 under-demand blocker automatically. Receive is not HR7-exempt |
 | RV-8 | Overage completes silently; excess routes to stock at Distribution. No flag, no blocker |
 | RV-9 | The card and detail panel are two entry points into one mark-received / mark-staged state machine, never independent setters |
@@ -374,10 +374,12 @@ spec to it. Status of each dependency:
   surface rebuild, where the Full/Partial/Short/Overage cases are implemented
 - `hasException` and related exception fields — **built**; operational
   surfacing deferred (OD-1)
-- Receive `ProcessTypeSubStatus` set — **Partial / Requested Update / Delayed**
-  — already correctly seeded (`prisma/seed.ts`). No seed change needed. The
-  correction is doc-only: `terminology_lock.md` Cluster 6 carried a stale set
-  ("Expected / Delayed / Partial") and is corrected to match the seed
+- Receive `ProcessTypeSubStatus` set — **Split Shipment / Backordered / Contact Vendor**
+  — seed (`prisma/seed.ts`) to be updated in step 2. The prior set (Partial / Requested
+  Update / Delayed, itself corrected from "Expected / Delayed / Partial" in Cycle 1) is
+  superseded by the partial-reasons model. Delay/late-order escalation is explicitly
+  **out** of the sub-status model — an overdue ETA is self-evident and resolves into a
+  new ETA or a Blocker (see ETA Model / Blocker escalation; deferred detail in DEFERRED.md)
 - `AuditAction` `StepStaged` — **built** (renamed from `StepDistributed`)
 
 ---
