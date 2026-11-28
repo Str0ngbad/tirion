@@ -61,10 +61,10 @@ async function seedSubStatuses() {
     { processTypeId: purchase.processTypeId, subStatusName: "RFQ Pending", description: "Quote requested from vendor; awaiting response", displayOrder: 20 },
     { processTypeId: purchase.processTypeId, subStatusName: "Quote Received", description: "Vendor responded; buyer evaluating", displayOrder: 30 },
     { processTypeId: purchase.processTypeId, subStatusName: "Ordered", description: "Supply Order submitted to vendor", displayOrder: 40 },
-    // Receive (3)
-    { processTypeId: receive.processTypeId, subStatusName: "Partial", description: "Partial shipment received; awaiting remainder", displayOrder: 10 },
-    { processTypeId: receive.processTypeId, subStatusName: "Requested Update", description: "Vendor contacted for shipment status update", displayOrder: 20 },
-    { processTypeId: receive.processTypeId, subStatusName: "Delayed", description: "Vendor confirmed shipment delay", displayOrder: 30 },
+    // Receive (3) — partial-receipt reasons; delay/late-order awareness is NOT a sub-status (see DEFERRED.md)
+    { processTypeId: receive.processTypeId, subStatusName: "Split Shipment", description: "Order shipped complete, arriving in multiple packages / from multiple locations; remainder in transit", displayOrder: 10 },
+    { processTypeId: receive.processTypeId, subStatusName: "Backordered", description: "Vendor shipped available stock; remainder backordered or still being processed", displayOrder: 20 },
+    { processTypeId: receive.processTypeId, subStatusName: "Contact Vendor", description: "Packing slip doesn't explain the shortfall; awaiting vendor follow-up", displayOrder: 30 },
     // Machine (5)
     { processTypeId: machine.processTypeId, subStatusName: "Setup", description: "Machine setup in progress", displayOrder: 10 },
     { processTypeId: machine.processTypeId, subStatusName: "Running", description: "Machining operation actively running", displayOrder: 20 },
@@ -77,6 +77,12 @@ async function seedSubStatuses() {
     { processTypeId: assemble.processTypeId, subStatusName: "In Assembly", description: "Active assembly in progress", displayOrder: 30 },
     { processTypeId: assemble.processTypeId, subStatusName: "QA Review", description: "Held for assembler review or quality check", displayOrder: 40 },
   ];
+
+  // Remove superseded Receive sub-statuses (Partial / Requested Update / Delayed).
+  // Confirmed 0 WorkOrderStep references before deletion; safe to drop.
+  await prisma.processTypeSubStatus.deleteMany({
+    where: { subStatusName: { in: ["Partial", "Requested Update", "Delayed"] } },
+  });
 
   for (const ss of subStatuses) {
     await prisma.processTypeSubStatus.upsert({
@@ -162,6 +168,7 @@ async function seedAuditActions() {
     { actionName: "VendorOverrideCleared", category: "WO", description: "Buyer cleared the WO-level vendor override (Part default vendor now applies)" },
     { actionName: "SupplyOrderLineFulfilled", category: "SupplyOrder", description: "Supply Order Line marked Fulfilled — satisfies all unsatisfied WOs allocated to it" },
     { actionName: "SupplyOrderLinePartialReceipt", category: "SupplyOrder", description: "Partial qty received recorded on a Supply Order Line (does not satisfy WOs)" },
+    { actionName: "ReceiveSubStatusUpdated", category: "WO", description: "Receive step partial-reason (sub-status) or note updated from the Receiving grid" },
     { actionName: "SupplyOrderLineExceptionSet", category: "SupplyOrder", description: "Exception flagged on a Supply Order Line by receiver" },
     { actionName: "SupplyOrderLineExceptionCleared", category: "SupplyOrder", description: "Exception cleared on a Supply Order Line (typically by Purchasing after vendor resolution)" },
     { actionName: "SupplyOrderLineETAUpdated", category: "SupplyOrder", description: "Supply Order Line ETA set as per-row override (null = clear override, row inherits group ETA)" },
@@ -361,7 +368,7 @@ async function verify() {
   console.log("\nVerification:");
   console.log(`  ProcessTypes:           ${processTypeCount} (expected = 9)`);
   console.log(`  ProcessTypeSubStatuses: ${subStatusCount} (expected = 16)`);
-  console.log(`  AuditActions:           ${auditActionCount} (expected = 102)`);
+  console.log(`  AuditActions:           ${auditActionCount} (expected = 103)`);
   console.log(`  ProcurementCategories:  ${procurementCategoryCount} (expected = 4)`);
   console.log(`  Views:                  ${viewCount} (expected = 5)`);
   console.log(`  Admin user present:     ${userCount === 1 ? "yes" : "NO — check seed"}`);
