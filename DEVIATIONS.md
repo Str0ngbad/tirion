@@ -2818,3 +2818,29 @@ Cluster 6, and `receiving_lens_spec.md`.
 Docs-only change — no test update needed.
 
 ---
+
+## 2026-11-28 — Receiving detail panel folded to read-only 3-sub-group; grid is control surface
+
+**Phase:** Phase 7 — Receiving Lens
+**Spec section:** spec/receiving_lens_spec.md
+**Discovered by:** Owner decision during Phase 7 build close.
+**Status:** Resolved — spec and code updated in same cycle.
+**Commit:** 68d13d8d03dec694f5edd20a71a0698f69d52563
+
+### What was discovered
+
+The prior spec described Sub-group 2 (Receipt) as "the workhorse; management's control point" with editable fields — Receipt state, WO ETA, Staged state — editable from the panel. During the Phase 7 receiving surface rebuild the owner decided the Receiving lens is operationally light enough that the grid is a fully adequate control surface, and the panel's purpose is cross-functional context visibility only. The editable-panel design was therefore never built.
+
+### Resolution
+
+Owner-approved decision: Receiving detail panel is entirely read-only. The spec's "Detail Panel — Process-Specific Section" was replaced with the read-only 3-sub-group design (Supply Order · Receipt read-only · Process Notes). Code (ReceivingContent rebuild) landed in commit 5e873c0 in the same cycle. OPEN_DECISIONS.md OD-4 defers the question of panel editability in management views (Project View / Operations) to Phase 9 close, when those surfaces exist and can inform the call.
+
+### Files affected
+
+_To be filled in._
+
+### Tests reconciled?
+
+_Update or add tests for the changed behavior, or note why none are needed._
+
+---

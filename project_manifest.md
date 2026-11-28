@@ -81,8 +81,10 @@
 - app/api/v1/receiving/lines/[id]/eta/route.ts — route handlers: PATCH
 - app/api/v1/receiving/lines/[id]/exception/route.ts — route handlers: PATCH
 - app/api/v1/receiving/route.ts — route handlers: GET
-- app/api/v1/receiving/wos/[id]/eta/route.ts — route handlers: PATCH
+- app/api/v1/receiving/supply-orders/[id]/eta/route.ts — route handlers: POST
 - app/api/v1/receiving/wos/[id]/receive/route.ts — route handlers: POST
+- app/api/v1/receiving/wos/[id]/stage/route.ts — route handlers: POST
+- app/api/v1/receiving/wos/[id]/sub-status/route.ts — route handlers: POST
 - app/api/v1/routing-templates/[id]/deactivate/route.ts — route handlers: POST
 - app/api/v1/routing-templates/[id]/reactivate/route.ts — route handlers: POST
 - app/api/v1/routing-templates/[id]/route.ts — route handlers: GET,PATCH
@@ -307,7 +309,7 @@
 - lib/api/projects.ts — exports: useAddTopLevelItem,useArchiveProject,useBomTree,useCompileProject,useCreateProject,useDeleteProject,useProject,useProjects,useRemoveTopLevelItem,useUpdateProject,useUpdateTopLevelItem,useValidateProject
 - lib/api/purchasing.ts — exports: useCreateSupplyOrder,useMarkOnHand,usePurchasingViewData,useSetVendorOverride,useUpdateSubStatus
 - lib/api/query-client.ts — exports: makeQueryClient
-- lib/api/receiving.ts — exports: useClearException,useMarkReceived,useMarkStaged,useReceivingViewData,useSetException,useUpdateLineETA,useUpdateWOETA
+- lib/api/receiving.ts — exports: useClearException,useMarkReceived,useMarkStaged,useReceivingViewData,useSetException,useStageReceive,useUpdateLineETA,useUpdateReceiveSubStatus,useUpdateSupplyOrderETA
 - lib/api/routing-templates.ts — exports: useCreateRoutingTemplate,useDeactivateRoutingTemplate,useProcessTypes,useReactivateRoutingTemplate,useRoutingTemplate,useRoutingTemplates,useUpdateRoutingTemplate
 - lib/api/stock-fulfillment.ts — exports: PROJECTS_QUERY_KEY,SF_QUERY_KEY,useFulfillFromStock,usePassThrough,useReconcileStock,useReleaseAll,useReleaseProject,useSfViewData
 - lib/api/users.ts — exports: useCreateUser,useDeactivateUser,useReactivateUser,useUpdateUser,useUser,useUserAuditLog,useUsers
@@ -383,8 +385,8 @@
 - lib/purchasing/schemas.ts — exports: CreateSupplyOrderSchema,MarkOnHandSchema,SetVendorOverrideSchema,UpdateSubStatusSchema
 - lib/purchasing/service.ts — exports: createSupplyOrder,getPurchasingViewData,markOnHand,setVendorOverride,updateSubStatus
 - lib/purchasing/types.ts
-- lib/receiving/service.ts — exports: clearLineException,getReceivingViewData,markReceived,setLineException,updateLineETA,updateWOETA
-- lib/receiving/types.ts
+- lib/receiving/service.ts — exports: clearLineException,getReceivingViewData,markReceived,setLineException,stageReceiveForWO,updateLineETA,updateReceiveSubStatus,updateSupplyOrderGroupETA
+- lib/receiving/types.ts — exports: PARTIAL_REASONS
 - lib/routing-templates/schemas.ts — exports: CreateRoutingTemplateSchema,ListRoutingTemplatesQuerySchema,RoutingTemplateStepInputSchema,UpdateRoutingTemplateSchema
 - lib/routing-templates/service.ts — exports: createRoutingTemplate,deactivateRoutingTemplate,getRoutingTemplate,listRoutingTemplates,reactivateRoutingTemplate,updateRoutingTemplate
 - lib/routing-templates/types.ts
@@ -404,7 +406,7 @@
 - lib/views/types.ts
 - lib/work-orders/notes-service.ts — exports: createStepNote,createWONote,listStepNotes,listWONotes,updateWONote
 - lib/work-orders/step-completion.ts — exports: completeStepAndAdvance,deriveReadyAfterCompletion,transitionWorkOrdersToOpen
-- lib/work-orders/step-distribution.ts — exports: markStaged
+- lib/work-orders/step-distribution.ts — exports: markStaged,stampStaged,stampStagedFields
 
 ## components/
 
