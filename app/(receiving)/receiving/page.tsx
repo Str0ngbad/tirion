@@ -115,7 +115,7 @@ function groupRows(rows: ReceivingRowWire[]): SupplyOrderGroup[] {
 
 const LINE_STATUS_CLS: Record<string, string> = {
   Awaiting:        "bg-muted text-muted-foreground",
-  PartialReceived: "bg-amber-50 text-amber-700 dark:bg-amber-400/10 dark:text-amber-300",
+  PartialReceived: "text-amber-700 dark:text-amber-300",
   Fulfilled:       "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300",
 };
 
@@ -393,7 +393,7 @@ function PartialBadge({
         <button
           type="button"
           title={row.subStatusNote ? `${row.subStatus} · ${row.subStatusNote}` : (row.subStatus ?? undefined)}
-          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium leading-none whitespace-nowrap bg-amber-50 text-amber-700 dark:bg-amber-400/10 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-400/20 transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium leading-none whitespace-nowrap text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-400/10 transition-colors cursor-pointer"
           onClick={(e) => { e.stopPropagation(); setOpen(true); }}
         >
           Partial
@@ -786,8 +786,8 @@ function ReceivingCard({ row, soHeader, isOpen, onRowClick, onMarkReceived, onMa
       </div>
 
       {/* Qty block */}
-      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-2" style={{ width: 80 }}>
-        {qtyDiffers ? (
+      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-1.5" style={{ width: 52 }}>
+        {row.lineStatus === "PartialReceived" ? (
           <span className="text-sm font-medium tabular-nums leading-tight">
             {receivedNum}<span className="text-muted-foreground text-xs">/{orderedNum}</span>
           </span>
@@ -815,8 +815,8 @@ function ReceivingCard({ row, soHeader, isOpen, onRowClick, onMarkReceived, onMa
 
       {/* Next-process chip */}
       {row.nextProcess && (
-        <div className="shrink-0 flex items-center border-l border-border/40 px-2" style={{ width: 90 }}>
-          <ProcessTypeChip processType={row.nextProcess as ProcessTypeKey} abbreviate={false} />
+        <div className="shrink-0 flex items-center border-l border-border/40 px-2" style={{ width: 100 }}>
+          <ProcessTypeChip processType={row.nextProcess as ProcessTypeKey} size="xs" abbreviate={false} />
         </div>
       )}
 
@@ -1197,7 +1197,7 @@ export default function ReceivingPage() {
         );
       case "nextProcess":
         return row.nextProcess
-          ? <ProcessTypeChip processType={row.nextProcess as ProcessTypeKey} abbreviate={false} />
+          ? <ProcessTypeChip processType={row.nextProcess as ProcessTypeKey} size="xs" abbreviate={false} />
           : <span className="text-muted-foreground/30">—</span>;
       case "receiptState":
         // Partial rows: Mark Received is handled by PartialBadge in lineStatus column

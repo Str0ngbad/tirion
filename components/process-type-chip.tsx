@@ -1,6 +1,6 @@
 import { PROCESS_TYPE_META, type ProcessTypeKey } from "@/lib/process-types";
 
-type ProcessTypeChipSize = "sm" | "lg";
+type ProcessTypeChipSize = "xs" | "sm" | "lg";
 
 type Props = {
   processType: ProcessTypeKey;
@@ -28,17 +28,20 @@ export default function ProcessTypeChip({ processType, compact = false, size = "
   }
 
   // Size-dependent classes
+  // xs: ~25% smaller than sm — for tight card/grid next-process slots
   // sm (default): existing inline treatment
   // lg: slightly more padding for section header use
   const labelClasses =
     size === "lg"
       ? "relative pl-3 pr-2 py-1 leading-none font-medium"
-      : "relative pl-2.5 pr-1.5 py-0.5 leading-none";
+      : size === "xs"
+        ? "relative pl-1.5 pr-1 py-[2px] leading-none"
+        : "relative pl-2.5 pr-1.5 py-0.5 leading-none";
 
   // The colored stripe width scales with size
-  const stripeOffset = size === "lg" ? "left-[6px]" : "left-[5px]";
+  const stripeOffset = size === "lg" ? "left-[6px]" : size === "xs" ? "left-[4px]" : "left-[5px]";
 
-  const textClass = size === "lg" ? "text-sm" : "text-sm";
+  const textClass = size === "lg" ? "text-sm" : size === "xs" ? "text-xs" : "text-sm";
 
   return (
     <span
