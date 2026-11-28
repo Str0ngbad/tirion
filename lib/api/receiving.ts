@@ -79,11 +79,11 @@ function invalidateReceivingAndPanel(
 
 export function useMarkReceived() {
   const qc = useQueryClient();
-  return useMutation<void, Error, { workOrderId: number; receivedQty: string; intent?: "Partial" | "Short"; batchId?: number | null }>({
-    mutationFn: ({ workOrderId, receivedQty, intent }) =>
+  return useMutation<void, Error, { workOrderId: number; receivedQty: string; intent?: "Partial" | "Short"; reason?: string | null; note?: string | null; batchId?: number | null }>({
+    mutationFn: ({ workOrderId, receivedQty, intent, reason, note }) =>
       apiFetch(`/api/v1/receiving/wos/${workOrderId}/receive`, {
         method: "POST",
-        body: JSON.stringify({ receivedQty: parseFloat(receivedQty), intent }),
+        body: JSON.stringify({ receivedQty: parseFloat(receivedQty), intent, reason, note }),
       }),
     onSuccess: (_, { workOrderId, batchId }) => {
       invalidateReceivingAndPanel(qc, workOrderId, batchId);
@@ -149,6 +149,20 @@ export function useUpdateLineETA() {
       apiFetch(`/api/v1/receiving/lines/${lineId}/eta`, {
         method: "PATCH",
         body: JSON.stringify({ eta }),
+      }),
+    onSuccess: (_, { workOrderId, batchId }) => {
+      invalidateReceivingAndPanel(qc, workOrderId, batchId);
+    },
+  });
+}
+
+export function useUpdateReceiveSubStatus() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, { workOrderId: number; reason: string | null; note: string | null; batchId?: number | null }>({
+    mutationFn: ({ workOrderId, reason, note }) =>
+      apiFetch(`/api/v1/receiving/wos/${workOrderId}/sub-status`, {
+        method: "POST",
+        body: JSON.stringify({ reason, note }),
       }),
     onSuccess: (_, { workOrderId, batchId }) => {
       invalidateReceivingAndPanel(qc, workOrderId, batchId);

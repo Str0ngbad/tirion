@@ -275,7 +275,9 @@ export async function markReceived(
   workOrderId: number,
   receivedQty: Prisma.Decimal,
   intent: "Partial" | "Short" | null,
-  actingUserId: number
+  actingUserId: number,
+  reason?: string | null,
+  note?: string | null
 ): Promise<void> {
   const wo = await prisma.workOrder.findUnique({
     where: { workOrderId },
@@ -326,17 +328,23 @@ export async function markReceived(
 
   // ── Partial ─────────────────────────────────────────────────────────────────
   if (intent === "Partial") {
-    const receiveProcess = await prisma.processType.findUniqueOrThrow({
-      where: { processCode: RECEIVE_CODE },
-    });
-    const partialSubStatus = await prisma.processTypeSubStatus.findUniqueOrThrow({
-      where: {
-        processTypeId_subStatusName: {
-          processTypeId: receiveProcess.processTypeId,
-          subStatusName: "Partial",
+    // Resolve reason sub-status if provided
+    let subStatusId: number | null = null;
+    if (reason) {
+      const receiveProcess = await prisma.processType.findUniqueOrThrow({
+        where: { processCode: RECEIVE_CODE },
+      });
+      const reasonSubStatus = await prisma.processTypeSubStatus.findUniqueOrThrow({
+        where: {
+          processTypeId_subStatusName: {
+            processTypeId: receiveProcess.processTypeId,
+            subStatusName: reason,
+          },
         },
-      },
-    });
+      });
+      subStatusId = reasonSubStatus.processTypeSubStatusId;
+    }
+
     const partialReceiptAction = await prisma.auditAction.findUniqueOrThrow({
       where: { actionName: "SupplyOrderLinePartialReceipt" },
     });
@@ -354,13 +362,19 @@ export async function markReceived(
       : [wo as typeof wo];
 
     await prisma.$transaction(async (tx) => {
-      for (const member of targetWOs) {
-        const memberStep = member.steps.find((s) => s.processType.processCode === RECEIVE_CODE);
-        if (!memberStep || TERMINAL_STEP_STATES.has(memberStep.state)) continue;
-        await tx.workOrderStep.update({
-          where: { workOrderStepId: memberStep.workOrderStepId },
-          data: { subStatusId: partialSubStatus.processTypeSubStatusId },
-        });
+      // Update sub-status + note on each member's Receive step (only when reason or note provided)
+      if (subStatusId !== null || note != null) {
+        for (const member of targetWOs) {
+          const memberStep = member.steps.find((s) => s.processType.processCode === RECEIVE_CODE);
+          if (!memberStep || TERMINAL_STEP_STATES.has(memberStep.state)) continue;
+          await tx.workOrderStep.update({
+            where: { workOrderStepId: memberStep.workOrderStepId },
+            data: {
+              ...(subStatusId !== null && { subStatusId }),
+              subStatusNote: note ?? null,
+            },
+          });
+        }
       }
 
       await tx.supplyOrderLine.update({
@@ -375,7 +389,12 @@ export async function markReceived(
           auditActionId: partialReceiptAction.auditActionId,
           changedByUserId: actingUserId,
           previousValue: { receivedQty: line.receivedQty.toString() },
-          newValue: { receivedQty: receivedQty.toString(), supplyOrderLineId: line.supplyOrderLineId },
+          newValue: {
+            receivedQty: receivedQty.toString(),
+            supplyOrderLineId: line.supplyOrderLineId,
+            ...(reason && { reason }),
+            ...(note && { note }),
+          },
         },
       });
     });
@@ -715,5 +734,101 @@ export async function stageReceiveForWO(
     },
     { timeout: 30_000 }
   );
+}
+
+// ─── updateReceiveSubStatus ───────────────────────────────────────────────────
+
+// Sets or clears the partial-reason (sub-status) + optional note on the Receive step(s).
+// reason=null clears the sub-status; note=null clears the note.
+// Batch: updates all non-Cancelled members, writes ONE ProductionBatch-scoped audit.
+// Standalone: writes one WorkOrderStep-scoped audit.
+// See CLAUDE.md batch audit scoping rule.
+export async function updateReceiveSubStatus(
+  workOrderId: number,
+  reason: string | null,
+  note: string | null,
+  actingUserId: number
+): Promise<void> {
+  const wo = await prisma.workOrder.findUnique({
+    where: { workOrderId },
+    include: {
+      steps: {
+        include: { processType: { select: { processCode: true } } },
+        orderBy: { stepIndex: "asc" },
+      },
+    },
+  });
+
+  if (!wo) throw new WONotFoundError(workOrderId);
+
+  // Resolve sub-status ID
+  let subStatusId: number | null = null;
+  if (reason !== null) {
+    const receiveProcess = await prisma.processType.findUniqueOrThrow({
+      where: { processCode: RECEIVE_CODE },
+    });
+    const subStatus = await prisma.processTypeSubStatus.findUniqueOrThrow({
+      where: {
+        processTypeId_subStatusName: {
+          processTypeId: receiveProcess.processTypeId,
+          subStatusName: reason,
+        },
+      },
+    });
+    subStatusId = subStatus.processTypeSubStatusId;
+  }
+
+  const isBatch = wo.batchId !== null;
+  const members = isBatch
+    ? await prisma.workOrder.findMany({
+        where: { batchId: wo.batchId!, status: { not: "Cancelled" } },
+        include: {
+          steps: {
+            include: { processType: { select: { processCode: true } } },
+            orderBy: { stepIndex: "asc" },
+          },
+        },
+      })
+    : ([wo] as typeof wo[]);
+
+  const receiveSubStatusAction = await prisma.auditAction.findUniqueOrThrow({
+    where: { actionName: "ReceiveSubStatusUpdated" },
+  });
+
+  await prisma.$transaction(async (tx) => {
+    // Update sub-status + note on each member's Receive step (storage mechanic — no per-member audit)
+    for (const member of members) {
+      const memberStep = member.steps.find((s) => s.processType.processCode === RECEIVE_CODE);
+      if (!memberStep) continue;
+      await tx.workOrderStep.update({
+        where: { workOrderStepId: memberStep.workOrderStepId },
+        data: { subStatusId, subStatusNote: note },
+      });
+    }
+
+    // ONE audit entry — batch-scoped or step-scoped
+    if (isBatch) {
+      await tx.auditLog.create({
+        data: {
+          entityType: "ProductionBatch",
+          entityId: wo.batchId!,
+          auditActionId: receiveSubStatusAction.auditActionId,
+          changedByUserId: actingUserId,
+          newValue: { reason, note },
+        },
+      });
+    } else {
+      const receiveStep = wo.steps.find((s) => s.processType.processCode === RECEIVE_CODE);
+      await tx.auditLog.create({
+        data: {
+          entityType: "WorkOrderStep",
+          entityId: receiveStep!.workOrderStepId,
+          auditActionId: receiveSubStatusAction.auditActionId,
+          changedByUserId: actingUserId,
+          newValue: { reason, note },
+        },
+      });
+    }
+  });
 }
 

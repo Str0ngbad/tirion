@@ -34,6 +34,7 @@ import {
   clearLineException,
   updateLineETA,
   updateSupplyOrderGroupETA,
+  updateReceiveSubStatus,
 } from "@/lib/receiving/service";
 import { markStaged } from "@/lib/work-orders/step-distribution";
 import {
@@ -104,6 +105,7 @@ const EXCEPTION_CLEARED_ACTION = { auditActionId: 5 };
 const LINE_ETA_ACTION = { auditActionId: 6 };
 const SO_ETA_ACTION = { auditActionId: 9 };
 const STEP_STAGED_ACTION = { auditActionId: 8 };
+const RECEIVE_SUBSTATUS_ACTION = { auditActionId: 10 };
 
 const RECEIVE_PROCESS = { processTypeId: 3 };
 const PARTIAL_SUBSTATUS = { processTypeSubStatusId: 20 };
@@ -131,6 +133,7 @@ beforeEach(() => {
         SupplyOrderLineETAUpdated: LINE_ETA_ACTION,
         SupplyOrderETAUpdated: SO_ETA_ACTION,
         StepStaged: STEP_STAGED_ACTION,
+        ReceiveSubStatusUpdated: RECEIVE_SUBSTATUS_ACTION,
       };
       const action = map[where.actionName];
       if (!action) throw new Error(`Unknown audit action: ${where.actionName}`);
@@ -324,15 +327,23 @@ describe("markReceived — Partial (received < ordered, intent=Partial)", () => 
     expect(mockCompleteStep).not.toHaveBeenCalled();
   });
 
-  it("sets sub-status to Partial on the Receive step", async () => {
+  it("does NOT update the step when no reason or note provided", async () => {
     mockPrisma.workOrder.findUnique.mockResolvedValue(MOCK_WO);
 
     await markReceived(1, new Prisma.Decimal(2), "Partial", 99);
 
+    expect(mockPrisma.workOrderStep.update).not.toHaveBeenCalled();
+  });
+
+  it("sets subStatusId + subStatusNote when reason and note are provided", async () => {
+    mockPrisma.workOrder.findUnique.mockResolvedValue(MOCK_WO);
+
+    await markReceived(1, new Prisma.Decimal(2), "Partial", 99, "Split Shipment", "Second box arriving Tuesday");
+
     expect(mockPrisma.workOrderStep.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { workOrderStepId: RECEIVE_STEP.workOrderStepId },
-        data: { subStatusId: PARTIAL_SUBSTATUS.processTypeSubStatusId },
+        data: { subStatusId: PARTIAL_SUBSTATUS.processTypeSubStatusId, subStatusNote: "Second box arriving Tuesday" },
       })
     );
   });
@@ -359,6 +370,21 @@ describe("markReceived — Partial (received < ordered, intent=Partial)", () => 
         data: expect.objectContaining({
           auditActionId: PARTIAL_ACTION.auditActionId,
           newValue: expect.objectContaining({ receivedQty: "2" }),
+        }),
+      })
+    );
+  });
+
+  it("includes reason and note in audit newValue when provided", async () => {
+    mockPrisma.workOrder.findUnique.mockResolvedValue(MOCK_WO);
+
+    await markReceived(1, new Prisma.Decimal(2), "Partial", 99, "Backordered", "ETA next week");
+
+    expect(mockPrisma.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          auditActionId: PARTIAL_ACTION.auditActionId,
+          newValue: expect.objectContaining({ receivedQty: "2", reason: "Backordered", note: "ETA next week" }),
         }),
       })
     );
@@ -920,5 +946,96 @@ describe("stageReceiveForWO — batch", () => {
     ]);
 
     await expect(stageReceiveForWO(1, 99)).rejects.toBeInstanceOf(NothingToStageError);
+  });
+});
+
+// ─── updateReceiveSubStatus ───────────────────────────────────────────────────
+
+describe("updateReceiveSubStatus — standalone", () => {
+  it("sets subStatusId and subStatusNote on the Receive step", async () => {
+    mockPrisma.workOrder.findUnique.mockResolvedValue(MOCK_WO);
+
+    await updateReceiveSubStatus(1, "Split Shipment", "Second box en route", 99);
+
+    expect(mockPrisma.workOrderStep.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { workOrderStepId: RECEIVE_STEP.workOrderStepId },
+        data: { subStatusId: PARTIAL_SUBSTATUS.processTypeSubStatusId, subStatusNote: "Second box en route" },
+      })
+    );
+  });
+
+  it("clears sub-status when reason is null", async () => {
+    mockPrisma.workOrder.findUnique.mockResolvedValue(MOCK_WO);
+
+    await updateReceiveSubStatus(1, null, null, 99);
+
+    expect(mockPrisma.workOrderStep.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { subStatusId: null, subStatusNote: null },
+      })
+    );
+  });
+
+  it("writes one WorkOrderStep-scoped ReceiveSubStatusUpdated audit for standalone", async () => {
+    mockPrisma.workOrder.findUnique.mockResolvedValue(MOCK_WO);
+
+    await updateReceiveSubStatus(1, "Backordered", "Waiting on restock", 99);
+
+    expect(mockPrisma.auditLog.create).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          entityType: "WorkOrderStep",
+          entityId: RECEIVE_STEP.workOrderStepId,
+          auditActionId: RECEIVE_SUBSTATUS_ACTION.auditActionId,
+          newValue: { reason: "Backordered", note: "Waiting on restock" },
+        }),
+      })
+    );
+  });
+});
+
+describe("updateReceiveSubStatus — batch", () => {
+  const BATCH_WO_SUB = { ...MOCK_WO, batchId: 7 };
+
+  function makeMemberSub(id: number) {
+    return {
+      workOrderId: id,
+      status: "Open",
+      batchId: 7,
+      steps: [
+        PURCHASE_STEP,
+        { ...RECEIVE_STEP, workOrderStepId: id * 10 },
+        MACHINE_STEP,
+      ],
+    };
+  }
+
+  it("writes ONE ProductionBatch-scoped audit (not per-member)", async () => {
+    mockPrisma.workOrder.findUnique.mockResolvedValue(BATCH_WO_SUB);
+    mockPrisma.workOrder.findMany.mockResolvedValue([makeMemberSub(1), makeMemberSub(2)]);
+
+    await updateReceiveSubStatus(1, "Contact Vendor", null, 99);
+
+    expect(mockPrisma.auditLog.create).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          entityType: "ProductionBatch",
+          entityId: 7,
+          auditActionId: RECEIVE_SUBSTATUS_ACTION.auditActionId,
+        }),
+      })
+    );
+  });
+
+  it("updates each member's Receive step (storage mechanic)", async () => {
+    mockPrisma.workOrder.findUnique.mockResolvedValue(BATCH_WO_SUB);
+    mockPrisma.workOrder.findMany.mockResolvedValue([makeMemberSub(1), makeMemberSub(2)]);
+
+    await updateReceiveSubStatus(1, "Contact Vendor", null, 99);
+
+    expect(mockPrisma.workOrderStep.update).toHaveBeenCalledTimes(2);
   });
 });
