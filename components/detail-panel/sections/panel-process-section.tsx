@@ -5,7 +5,7 @@ import { ExternalLink, ChevronDown, ChevronRight, Check } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { CollapsibleSection } from "./collapsible-section";
-import type { ProcessLayerData, PurchaseProcessData, ReceiveProcessData, MachineProcessData, StepNoteEntry } from "@/lib/detail/types";
+import type { ProcessLayerData, PurchaseProcessData, ReceiveProcessData, MachineProcessData, BlackenProcessData, StepNoteEntry } from "@/lib/detail/types";
 import {
   useMarkOnHand,
   useUpdateSubStatus,
@@ -819,5 +819,52 @@ export function PanelProcessSection({ process, activeProcessCode, workOrderId, b
     );
   }
 
+  if (activeProcessCode === "BLACKEN" && process.BLACKEN) {
+    return (
+      <CollapsibleSection id="section-blacken" title="Blacken" defaultExpanded={true}>
+        <BlackenContent data={process.BLACKEN} workOrderId={workOrderId} />
+      </CollapsibleSection>
+    );
+  }
+
   return null;
+}
+
+function BlackenContent({
+  data,
+  workOrderId,
+}: {
+  data: BlackenProcessData;
+  workOrderId: number;
+}) {
+  return (
+    <div className="flex flex-col">
+      <SubGroupLabel label="Status" />
+      <FieldRow label="State">
+        <span className="text-xs">{data.blackenStepState}</span>
+      </FieldRow>
+      {data.startedAt && (
+        <FieldRow label="Sent">
+          <span className="text-xs tabular-nums">{formatDate(data.startedAt)}</span>
+        </FieldRow>
+      )}
+      {data.sentQty !== null && (
+        <FieldRow label="Sent Qty">
+          <span className="font-mono tabular-nums text-xs">{String(data.sentQty)}</span>
+        </FieldRow>
+      )}
+      {data.completedAt && (
+        <>
+          <FieldRow label="Received">
+            <span className="text-xs tabular-nums">{formatDate(data.completedAt)}</span>
+          </FieldRow>
+          <FieldRow label="Received Qty">
+            <span className="font-mono tabular-nums text-xs">{String(data.completedQty ?? "—")}</span>
+          </FieldRow>
+        </>
+      )}
+
+      <ProcessNotesSubGroup workOrderId={workOrderId} stepId={data.blackenStepId} />
+    </div>
+  );
 }

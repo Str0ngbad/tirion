@@ -30,6 +30,25 @@ Phase 9 wires a checklist rather than re-deriving each lens cold.
 
 ---
 
+## Blacken (Phase 8)
+
+- **blockBlacken, operator-initiated** (damage / contamination / rework needed — note +
+  Local/Escalated; preBlockerState=Started): must transition Started → Blocked and create
+  a standard blocker record.
+  Currently throws the guarded seam error.
+  Seam: `lib/blacken/service.ts`, `requireBlackenBlocker` via `blockBlacken`.
+- **receiveFromBlackener, abnormal-loss** (receivedQty < sentQty — chemical process loss
+  beyond tolerance): must write a partial completion and create an abnormal-loss blocker.
+  Currently throws the guarded seam error without writing any state.
+  Seam: `lib/blacken/service.ts`, `requireBlackenBlocker` via `receiveFromBlackener` under-demand branch.
+- **UI:** Block action and under-demand receive surface the seam.
+- **Phase 9 wiring:** Also add `Blocked` to `getBlackenViewData` candidacy filter
+  (`state: { in: ["Ready", "Started", "Blocked"] }`) once the blocker subsystem lands.
+- **Trigger:** Phase 9 blocker subsystem lands. Replace `requireBlackenBlocker` body
+  with real blocker creation; remove the `BlackenBlockerCreationNotAvailableError` throw.
+
+---
+
 ## Receiving (Phase 7)
 
 - **markReceived, Short branch** (received < ordered, nothing further coming):
