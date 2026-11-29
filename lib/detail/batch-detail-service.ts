@@ -13,6 +13,7 @@ import { buildMachineProcess } from "./process-builders/machine";
 import { buildBlackenProcess } from "./process-builders/blacken";
 import { buildPaintProcess } from "./process-builders/paint";
 import { buildPrint3DProcess } from "./process-builders/print-3d";
+import { buildDistributionProcess } from "./process-builders/distribution";
 import { fetchMachineHistory } from "@/lib/queries/machine-history";
 import type { BatchDetail, DetailRoutingStep } from "./types";
 import { Prisma } from "@prisma/client";
@@ -23,6 +24,7 @@ const MACHINE_CODE = "MACHINE";
 const BLACKEN_CODE = "BLACKEN";
 const PAINT_CODE = "PAINT";
 const PRINT_3D_CODE = "PRINT_3D";
+const DISTRIBUTION_CODE = "DISTRIBUTION";
 const ACTIVE_STATES = new Set(["Ready", "Started"]);
 
 
@@ -259,6 +261,36 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
       })
     : undefined;
 
+  // DISTRIBUTION process layer — use first member's distribution step
+  const distributionStep = first.steps.find((s) => s.processType.processCode === DISTRIBUTION_CODE);
+  const distProducingStep = distributionStep
+    ? first.steps
+        .filter((s) => s.stepIndex < distributionStep.stepIndex)
+        .sort((a, b) => b.stepIndex - a.stepIndex)[0]
+    : null;
+  const totalBatchQty = batch.memberWOs.reduce(
+    (sum, m) => sum.add(m.quantity),
+    new Prisma.Decimal(0)
+  );
+  const distributionProcess = distributionStep
+    ? buildDistributionProcess({
+        distributionStep: {
+          workOrderStepId: distributionStep.workOrderStepId,
+          state: distributionStep.state,
+          completedAt: distributionStep.completedAt ?? null,
+        },
+        producingStep: distProducingStep
+          ? {
+              completedQty: distProducingStep.completedQty ?? null,
+              processType: { processName: distProducingStep.processType.processName },
+            }
+          : null,
+        demandQty: totalBatchQty,
+        inStockQty: batch.part.stockCount ?? new Prisma.Decimal(0),
+        inventoryLocation: batch.part.inventoryLocation ?? null,
+      })
+    : undefined;
+
   // Distinct member project refs for batch header chips (C5)
   const seenProjects = new Set<string>();
   const memberProjectRefs: Array<{ projectNumber: string; projectColor: string | null }> = [];
@@ -306,6 +338,7 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
       ...(blackenProcess ? { BLACKEN: blackenProcess } : {}),
       ...(paintProcess ? { PAINT: paintProcess } : {}),
       ...(print3dProcess ? { PRINT_3D: print3dProcess } : {}),
+      ...(distributionProcess ? { DISTRIBUTION: distributionProcess } : {}),
     },
     part: partLayer,
     entityAuditLog,

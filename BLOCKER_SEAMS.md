@@ -84,6 +84,23 @@ Phase 9 wires a checklist rather than re-deriving each lens cold.
 
 ---
 
+## Distribution (Phase 8)
+
+- **blockDistribution, operator-initiated** (quality issue / shortfall / rework needed — note +
+  Local/Escalated; preBlockerState=Ready): must transition Ready → Blocked and create a standard
+  blocker record. Currently throws the guarded seam error.
+  Seam: `lib/distribution/service.ts`, `requireDistributionBlocker` via `blockDistribution`.
+- **distribute(), shortfall** (totalProduced < totalDemand): must write a partial completion and
+  create an under-production blocker. Currently throws the guarded seam error without writing any state.
+  Seam: `lib/distribution/service.ts`, `requireDistributionBlocker` via `distribute` shortfall branch.
+- **Phase 9 wiring:** Also add `Blocked` to `getDistributionViewData` candidacy filter
+  (`state: { in: ["Ready", "Blocked"] }`) once the blocker subsystem lands,
+  so blocked distribution steps appear in the grid.
+- **Trigger:** Phase 9 blocker subsystem lands. Replace `requireDistributionBlocker` body
+  with real blocker creation; remove the `DistributionBlockerCreationNotAvailableError` throw.
+
+---
+
 ## Receiving (Phase 7)
 
 - **markReceived, Short branch** (received < ordered, nothing further coming):

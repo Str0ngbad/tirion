@@ -242,6 +242,9 @@ async function seedAuditActions() {
     { actionName: "Print3DStarted", category: "WO", description: "3D Print step transitioned Ready → Started: print job started" },
     { actionName: "Print3DCompleted", category: "WO", description: "3D Print step transitioned Started → Complete: print job completed (completedQty + scrapQty recorded)" },
 
+    // Distribution (1)
+    { actionName: "DistributionCompleted", category: "WO", description: "Distribution step completed: produced qty allocated to demand, remainder routed to Part.stockCount" },
+
     // Notes (3)
     { actionName: "WorkOrderNoteAdded", category: "WO", description: "Note added to a Work Order" },
     { actionName: "WorkOrderNoteEdited", category: "WO", description: "Work Order note text edited in place" },

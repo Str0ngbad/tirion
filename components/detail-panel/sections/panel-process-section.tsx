@@ -5,7 +5,7 @@ import { ExternalLink, ChevronDown, ChevronRight, Check } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { CollapsibleSection } from "./collapsible-section";
-import type { ProcessLayerData, PurchaseProcessData, ReceiveProcessData, MachineProcessData, BlackenProcessData, PaintProcessData, Print3DProcessData, StepNoteEntry } from "@/lib/detail/types";
+import type { ProcessLayerData, PurchaseProcessData, ReceiveProcessData, MachineProcessData, BlackenProcessData, PaintProcessData, Print3DProcessData, DistributionProcessData, StepNoteEntry } from "@/lib/detail/types";
 import {
   useMarkOnHand,
   useUpdateSubStatus,
@@ -888,6 +888,14 @@ export function PanelProcessSection({ process, activeProcessCode, workOrderId, b
     );
   }
 
+  if (activeProcessCode === "DISTRIBUTION" && process.DISTRIBUTION) {
+    return (
+      <CollapsibleSection id="section-distribution" title="Distribution" defaultExpanded={true}>
+        <DistributionContent data={process.DISTRIBUTION} />
+      </CollapsibleSection>
+    );
+  }
+
   return null;
 }
 
@@ -1003,6 +1011,45 @@ function BlackenContent({
       )}
 
       <ProcessNotesSubGroup workOrderId={workOrderId} stepId={data.blackenStepId} />
+    </div>
+  );
+}
+
+function DistributionContent({ data }: { data: DistributionProcessData }) {
+  return (
+    <div className="flex flex-col">
+      <SubGroupLabel label="Status" />
+      <FieldRow label="State">
+        <span className="text-xs">{data.distributionStepState}</span>
+      </FieldRow>
+      {data.completedAt && (
+        <FieldRow label="Completed">
+          <span className="text-xs tabular-nums">{formatDate(data.completedAt)}</span>
+        </FieldRow>
+      )}
+
+      <SubGroupLabel label="Allocation" />
+      {data.producingStepName && (
+        <FieldRow label="Produced By">
+          <span className="text-xs">{data.producingStepName}</span>
+        </FieldRow>
+      )}
+      <FieldRow label="Produced">
+        <span className="font-mono tabular-nums text-xs">{data.totalProduced !== null ? String(data.totalProduced) : "—"}</span>
+      </FieldRow>
+      <FieldRow label="Demand">
+        <span className="font-mono tabular-nums text-xs">{String(data.demandQty)}</span>
+      </FieldRow>
+
+      <SubGroupLabel label="Stock" />
+      <FieldRow label="In Stock">
+        <span className="font-mono tabular-nums text-xs">{String(data.inStockQty)}</span>
+      </FieldRow>
+      {data.inventoryLocation && (
+        <FieldRow label="Location">
+          <span className="text-xs">{data.inventoryLocation}</span>
+        </FieldRow>
+      )}
     </div>
   );
 }

@@ -152,6 +152,17 @@ export type Print3DProcessData = {
   assignedUserDisplayName: string | null;
 };
 
+export type DistributionProcessData = {
+  distributionStepId: number;
+  distributionStepState: string;
+  totalProduced: Decimal | null;   // completedQty from the producing step
+  demandQty: Decimal;              // WO.quantity
+  inStockQty: Decimal;             // Part.stockCount at query time
+  inventoryLocation: string | null;
+  completedAt: Date | null;
+  producingStepName: string | null;
+};
+
 export type ProcessLayerData = {
   PURCHASE?: PurchaseProcessData;
   RECEIVE?: ReceiveProcessData;
@@ -159,6 +170,7 @@ export type ProcessLayerData = {
   BLACKEN?: BlackenProcessData;
   PAINT?: PaintProcessData;
   PRINT_3D?: Print3DProcessData;
+  DISTRIBUTION?: DistributionProcessData;
 };
 
 export type WONoteEntry = {
