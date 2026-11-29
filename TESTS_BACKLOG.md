@@ -982,3 +982,16 @@ implemented because it adds complexity for a low-probability failure mode.
 **What to guard:** In `run_review.sh`, when reading `.review-pending.md`, verify that
 the content contains the current `$COMMIT_HASH` before appending. If the hash is absent,
 treat as stale and log a warning rather than appending wrong-commit content.
+
+## fetchMachineHistory (lib/queries/machine-history.ts)
+
+Unit test: given completed MACHINE steps for a partId, fetchMachineHistory returns the last 50
+ordered by completedAt desc, with excluded WO ids correctly filtered out. Test both single-WO
+and multi-WO (batch) exclude lists.
+
+## deriveNextProcess (lib/machining/service.ts)
+
+Unit test: given a step array with processCode/stepIndex, deriveNextProcess(steps, "MACHINE")
+returns the processName of the step with the next-highest stepIndex after the MACHINE step.
+Cases: step immediately after MACHINE, multiple steps after MACHINE (picks closest), no step
+after MACHINE (returns null), MACHINE step missing (returns null).

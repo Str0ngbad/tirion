@@ -2921,7 +2921,7 @@ per-member scrap tracking, this entry will be revisited.
 **Phase:** Phase 8 — Machining Lens
 **Spec section:** spec/machining_lens_spec.md
 **Discovered by:** Implementation — building the candidacy query exposed a planning gap.
-**Status:** Resolved — spec updated, implementation in progress.
+**Status:** Resolved — spec updated and implementation complete (commit 1118fd3).
 **Commit:** c4eb01204ddf2273f09b58d03b2bce27e1741b0b
 
 ### What was discovered
