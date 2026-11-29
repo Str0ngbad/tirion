@@ -231,6 +231,10 @@ async function seedAuditActions() {
     { actionName: "MachineSubStatusUpdated", category: "WO", description: "Machine step sub-status or note updated from the Machining Lens" },
     { actionName: "OperatorAssigned", category: "WO", description: "Operator assigned or cleared on a Machine step (WorkOrderStep.assignedUserId)" },
 
+    // Blacken (2)
+    { actionName: "BlackenSent", category: "WO", description: "Blacken step transitioned Ready → Started: parts sent to outside blackener (sentQty recorded)" },
+    { actionName: "BlackenReceived", category: "WO", description: "Blacken step transitioned Started → Complete: parts received back from blackener (completedQty recorded)" },
+
     // Notes (3)
     { actionName: "WorkOrderNoteAdded", category: "WO", description: "Note added to a Work Order" },
     { actionName: "WorkOrderNoteEdited", category: "WO", description: "Work Order note text edited in place" },
@@ -245,7 +249,7 @@ async function seedAuditActions() {
     });
   }
 
-  console.log(`  AuditActions: ${auditActions.length} records`);
+  console.log(`  AuditActions: ${auditActions.length} records`); // expected 105
 }
 
 // ─── Views ────────────────────────────────────────────────────────────────────
@@ -374,7 +378,7 @@ async function verify() {
   console.log("\nVerification:");
   console.log(`  ProcessTypes:           ${processTypeCount} (expected = 9)`);
   console.log(`  ProcessTypeSubStatuses: ${subStatusCount} (expected = 16)`);
-  console.log(`  AuditActions:           ${auditActionCount} (expected = 103)`);
+  console.log(`  AuditActions:           ${auditActionCount} (expected = 105)`);
   console.log(`  ProcurementCategories:  ${procurementCategoryCount} (expected = 4)`);
   console.log(`  Views:                  ${viewCount} (expected = 5)`);
   console.log(`  Admin user present:     ${userCount === 1 ? "yes" : "NO — check seed"}`);

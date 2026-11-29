@@ -265,6 +265,7 @@ model WorkOrderStep {
   completedQty           Decimal?
   scrapQty               Decimal?
   notes                  String?
+  sentQty                Decimal?   // qty sent to outside vendor (Blacken lens: Ready → Started)
   stagedAt               DateTime?  // null = not yet staged; stamped by markStaged for handling steps
   stagedByUserId         Int?       // user who acknowledged physical handoff
 
