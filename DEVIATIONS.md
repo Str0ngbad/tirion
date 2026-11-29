@@ -2837,10 +2837,15 @@ Owner-approved decision: Receiving detail panel is entirely read-only. The spec'
 
 ### Files affected
 
-_To be filled in._
+lib/detail/types.ts, lib/detail/process-builders/receive.ts, lib/detail/wo-detail-service.ts,
+lib/detail/batch-detail-service.ts, components/detail-panel/sections/panel-process-section.tsx,
+spec/receiving_lens_spec.md, BUILD_ALIGNMENT.md, OPEN_DECISIONS.md
+
+(Code commits: 5e873c0, e19f9bb. Docs commit: 68d13d8.)
 
 ### Tests reconciled?
 
-_Update or add tests for the changed behavior, or note why none are needed._
+None — UI/read-path change; no business-logic or transaction tests apply per the Rev 1 testing
+approach. Type-check green.
 
 ---
