@@ -442,7 +442,7 @@ export default function MachiningPage() {
           </span>
         );
       case "project":
-        return <ProjectBadge projectNumbers={row.projectNumbers} projectColors={row.projectColors} />;
+        return <ProjectBadge projectNumbers={row.projectNumbers} projectColors={row.projectColors} batchId={row.batchId} />;
       case "quantity":
         return <span className="tabular-nums">{parseFloat(row.quantity)}</span>;
       case "materialSpec": {
