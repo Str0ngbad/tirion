@@ -47,7 +47,7 @@ export async function getMachiningViewData(): Promise<MachiningRow[]> {
         },
       },
       project: { select: { projectNumber: true, projectId: true, color: true } },
-      batch: { select: { batchId: true, priority: true, dueDate: true, totalQuantity: true, plannedQuantity: true } },
+      batch: { select: { batchId: true } },
       steps: {
         include: {
           processType: { select: { processCode: true, processName: true } },
@@ -366,7 +366,10 @@ export async function completeMachining(
 
   await prisma.$transaction(async (tx) => {
     if (isBatch) {
-      // Batch: per-member completedQty = that member's demand. scrapQty on lead member only.
+      // Batch: per-member completedQty = that member's demand.
+      // scrapQty on lead member only: spec is silent on batch scrap attribution; recording
+      // the whole batch scrap on the lead member's step is the simplest approach and mirrors
+      // the data structure already established. See DEVIATIONS.md batch-scrap-attribution entry.
       const leadMember = members[0]!;
       const leadStep = leadMember.steps.find((s) => s.processType.processCode === MACHINE_CODE)!;
 

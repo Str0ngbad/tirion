@@ -2889,3 +2889,55 @@ spec/machining_lens_spec.md
 None — spec-only fold; no business-logic or transaction tests apply.
 
 ---
+
+## Machining Lens: getMachiningViewData candidacy filter — Ready/Started only
+
+**Phase:** 8
+**Spec ref:** spec/machining_lens_spec.md
+**Commit:** (Cycle 2)
+**Status:** Captured — open gap
+
+### Discovery
+
+`getMachiningViewData` filters Machine steps to `state IN ("Ready", "Started")`.
+The spec visibility rules say "not Complete and not Skipped" — which would include
+Waiting (upstream incomplete) and Blocked (Phase 9 not yet built).
+
+### Analysis
+
+Showing Waiting rows is premature: the upstream step hasn't cleared yet, and the
+machinist cannot act on them. Showing Blocked rows is impossible until Phase 9 builds
+the blocker subsystem. The Ready/Started filter is therefore intentional for Rev 1.
+
+### Resolution
+
+Accepted as Rev 1 behaviour. Phase 9 wiring: add Blocked to candidacy filter once the
+blocker subsystem lands (see BLOCKER_SEAMS.md Machining section).
+
+---
+
+## Machining Lens: batch scrap attribution — lead member only
+
+**Phase:** 8
+**Spec ref:** spec/machining_lens_spec.md
+**Commit:** (Cycle 2)
+**Status:** Captured — gap note
+
+### Discovery
+
+The spec does not specify how total scrap quantity should be attributed across batch
+members when completing a batch machine step.
+
+### Analysis
+
+The `scrapQty` field lives on `WorkOrderStep` (per-step). For a batch completion the
+caller provides one aggregate scrap qty. The simplest defensible approach is to record
+the whole batch scrap on the lead member's step (index 0) and leave other members at
+null, matching how `completedQty` is recorded per-member.
+
+### Resolution
+
+Recorded lead-member-only as working assumption. If Phase 9 / reporting needs
+per-member scrap tracking, this entry will be revisited.
+
+---

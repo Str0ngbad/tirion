@@ -37,7 +37,7 @@ type Props = {
 const SURFACE_PROCESS: Partial<Record<DetailPanelSurface, string>> = {
   purchasing: "PURCHASE",
   receiving: "RECEIVE",
-  machining: "MACHINING",
+  machining: "MACHINE",
   assembly: "ASSEMBLY",
   distribution: "DISTRIBUTION",
 };
@@ -116,6 +116,12 @@ function WOPanel({
   }
   if (layers.process && activeProcessCode === "PURCHASE" && data.process.PURCHASE) {
     sectionIds.push({ id: "section-purchasing", label: "Purchasing" });
+  }
+  if (layers.process && activeProcessCode === "RECEIVE" && data.process.RECEIVE) {
+    sectionIds.push({ id: "section-receiving", label: "Receiving" });
+  }
+  if (layers.process && activeProcessCode === "MACHINE" && data.process.MACHINE) {
+    sectionIds.push({ id: "section-machining", label: "Machining" });
   }
   if (wo.batchId) {
     sectionIds.push({ id: "section-batch", label: "Batch" });
@@ -265,6 +271,12 @@ function BatchPanel({
   sectionIds.push({ id: "section-routing", label: "Routing" });
   if (layers.process && activeProcessCode === "PURCHASE" && data.process.PURCHASE) {
     sectionIds.push({ id: "section-purchasing", label: "Purchasing" });
+  }
+  if (layers.process && activeProcessCode === "RECEIVE" && data.process.RECEIVE) {
+    sectionIds.push({ id: "section-receiving", label: "Receiving" });
+  }
+  if (layers.process && activeProcessCode === "MACHINE" && data.process.MACHINE) {
+    sectionIds.push({ id: "section-machining", label: "Machining" });
   }
   sectionIds.push({ id: "section-batch", label: "Batch" });
   if (layers.part) {

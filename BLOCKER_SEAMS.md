@@ -22,6 +22,9 @@ Phase 9 wires a checklist rather than re-deriving each lens cold.
   to Phase 9 — resolution needs WO Split + Batch Adjustment.
   Seam: `lib/machining/service.ts`, `requireMachiningBlocker` via `completeMachining` (batch) under-demand branch.
 - **UI (Cycle 2):** Block action and under-demand completion surface the seam.
+- **Phase 9 wiring:** Also add `Blocked` to `getMachiningViewData` candidacy filter
+  (`state: { in: ["Ready", "Started", "Blocked"] }`) once the blocker subsystem lands,
+  so blocked machine steps appear in the grid.
 - **Trigger:** Phase 9 blocker subsystem lands. Replace `requireMachiningBlocker` body
   with real blocker creation; remove the `BlockerCreationNotAvailableError` throw.
 

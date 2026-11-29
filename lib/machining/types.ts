@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import type { StepState } from "@/lib/types/step-state";
 
 type Decimal = Prisma.Decimal;
 
@@ -34,7 +35,7 @@ export type MachiningRow = {
   // Machine step state
   machineStepId: number; // first member for batch
   machineStepIds: number[]; // all member step IDs
-  processState: string;
+  processState: StepState;
   subStatus: string | null;
   subStatusNote: string | null;
   startedAt: Date | null;
@@ -44,8 +45,8 @@ export type MachiningRow = {
   // Upstream context
   materialAllocated: boolean;
   materialEta: Date | null;
-  purchaseStepState: string | null;
-  receiveStepState: string | null;
+  purchaseStepState: StepState | null;
+  receiveStepState: StepState | null;
   // Routing
   routingSteps: RoutingStep[];
   // Indicators

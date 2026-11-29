@@ -60,6 +60,13 @@ export const NAV_ITEMS: NavItem[] = [
     hiddenForRoles: ["Operator"],
   },
   {
+    type: "link",
+    slug: "machining",
+    label: "Machining",
+    href: "/machining",
+    hiddenForRoles: ["Operator"],
+  },
+  {
     type: "category",
     id: "production",
     label: "Production Views",
