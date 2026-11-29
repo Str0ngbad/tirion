@@ -102,10 +102,33 @@ export type ReceiveProcessData = {
   nextProcess: string | null;    // kept, not rendered in Receiving lens panel
 };
 
+export type MachineHistoryEntry = {
+  workOrderId: number;
+  projectNumber: string;
+  completedAt: Date;
+  completedQty: Decimal;
+  scrapQty: Decimal | null;
+  operatorDisplayName: string | null;
+};
+
+export type MachineProcessData = {
+  machineStepId: number;
+  machineStepState: string;
+  subStatusId: number | null;
+  subStatusName: string | null;
+  startedAt: Date | null;
+  completedAt: Date | null;
+  completedQty: Decimal | null;
+  scrapQty: Decimal | null;
+  assignedUserId: number | null;
+  assignedUserDisplayName: string | null;
+  previousProductionHistory: MachineHistoryEntry[];
+};
+
 export type ProcessLayerData = {
   PURCHASE?: PurchaseProcessData;
   RECEIVE?: ReceiveProcessData;
-  // Future: MACHINING, ASSEMBLY, DISTRIBUTION
+  MACHINE?: MachineProcessData;
 };
 
 export type WONoteEntry = {

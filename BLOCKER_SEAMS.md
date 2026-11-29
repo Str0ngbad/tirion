@@ -6,6 +6,30 @@ Phase 9 wires a checklist rather than re-deriving each lens cold.
 
 ---
 
+## Machining (Phase 8)
+
+- **blockMachining, operator-initiated** (tool failure / material defect / missing
+  drawing / design issue / mid-run stop — note + Local/Escalated; preBlockerState=Started):
+  must transition Started → Blocked and create a standard blocker record.
+  Currently throws the guarded seam error.
+  Seam: `lib/machining/service.ts`, `requireMachiningBlocker` via `blockMachining`.
+- **completeMachining, standalone WO under-demand** (goodQty < demand → complete-with-
+  shortfall + under-production blocker): must write a partial completion and create the
+  standard under-production blocker. Currently throws the guarded seam error without writing any state.
+  Seam: `lib/machining/service.ts`, `requireMachiningBlocker` via `completeMachining` under-demand branch.
+- **completeMachining, batch under-satisfaction** (batch total good < total demand): batch
+  blocks as a unit; member-satisfaction allocation and shortfall handling DEFERRED ENTIRELY
+  to Phase 9 — resolution needs WO Split + Batch Adjustment.
+  Seam: `lib/machining/service.ts`, `requireMachiningBlocker` via `completeMachining` (batch) under-demand branch.
+- **UI (Cycle 2):** Block action and under-demand completion surface the seam.
+- **Phase 9 wiring:** Also add `Blocked` to `getMachiningViewData` candidacy filter
+  (`state: { in: ["Ready", "Started", "Blocked"] }`) once the blocker subsystem lands,
+  so blocked machine steps appear in the grid.
+- **Trigger:** Phase 9 blocker subsystem lands. Replace `requireMachiningBlocker` body
+  with real blocker creation; remove the `BlockerCreationNotAvailableError` throw.
+
+---
+
 ## Receiving (Phase 7)
 
 - **markReceived, Short branch** (received < ordered, nothing further coming):

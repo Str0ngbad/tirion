@@ -9,11 +9,14 @@ import {
 } from "./builders";
 import { buildPurchaseProcess } from "./process-builders/purchase";
 import { buildReceiveProcess } from "./process-builders/receive";
+import { buildMachineProcess } from "./process-builders/machine";
+import { fetchMachineHistory } from "@/lib/queries/machine-history";
 import type { BatchDetail, DetailRoutingStep } from "./types";
 import { Prisma } from "@prisma/client";
 
 const PURCHASE_CODE = "PURCHASE";
 const RECEIVE_CODE = "RECEIVE";
+const MACHINE_CODE = "MACHINE";
 const ACTIVE_STATES = new Set(["Ready", "Started"]);
 
 
@@ -39,6 +42,7 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
                 select: { processCode: true, processName: true },
               },
               subStatus: { select: { subStatusName: true } },
+              assignedUser: { select: { userId: true, displayName: true } },
             },
             orderBy: { stepIndex: "asc" },
           },
@@ -178,6 +182,32 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
       })
     : undefined;
 
+  // MACHINE process layer — use first member's machine step
+  const machineStep = first.steps.find((s) => s.processType.processCode === MACHINE_CODE);
+  let machineProcess = undefined;
+  if (machineStep) {
+    const historyEntries = await fetchMachineHistory(
+      batch.partId,
+      batch.memberWOs.map((m) => m.workOrderId)
+    );
+
+    machineProcess = buildMachineProcess({
+      machineStep: {
+        workOrderStepId: machineStep.workOrderStepId,
+        state: machineStep.state,
+        subStatusId: machineStep.subStatusId,
+        subStatus: machineStep.subStatus ?? null,
+        startedAt: machineStep.startedAt ?? null,
+        completedAt: machineStep.completedAt ?? null,
+        completedQty: machineStep.completedQty ?? null,
+        scrapQty: machineStep.scrapQty ?? null,
+        assignedUserId: machineStep.assignedUserId ?? null,
+        assignedUser: machineStep.assignedUser ?? null,
+      },
+      history: historyEntries,
+    });
+  }
+
   // Distinct member project refs for batch header chips (C5)
   const seenProjects = new Set<string>();
   const memberProjectRefs: Array<{ projectNumber: string; projectColor: string | null }> = [];
@@ -221,6 +251,7 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
     process: {
       ...(purchaseProcess ? { PURCHASE: purchaseProcess } : {}),
       ...(receiveProcess ? { RECEIVE: receiveProcess } : {}),
+      ...(machineProcess ? { MACHINE: machineProcess } : {}),
     },
     part: partLayer,
     entityAuditLog,
