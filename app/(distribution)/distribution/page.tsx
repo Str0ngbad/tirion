@@ -68,15 +68,24 @@ function DistributeDialog({
   row: DistributionRowWire;
   open: boolean;
   onClose: () => void;
-  onConfirm: () => void;
+  onConfirm: (confirmedQty: number, adjustmentNote?: string) => void;
 }) {
-  const produced = parseFloat(row.totalProduced);
+  const derivedProduced = parseFloat(row.totalProduced);
   const demand = parseFloat(row.demandQty);
-  const remainder = Math.max(0, produced - demand);
+
+  const [producedInput, setProducedInput] = React.useState(derivedProduced.toString());
+  const [note, setNote] = React.useState("");
+
+  const confirmedQty = parseFloat(producedInput);
+  const isEdited = !isNaN(confirmedQty) && confirmedQty !== derivedProduced;
+  const isValid = !isNaN(confirmedQty) && confirmedQty > 0;
+  const noteRequired = isEdited && note.trim().length === 0;
+  const remainder = isValid ? Math.max(0, confirmedQty - demand) : 0;
+  const isShortfall = isValid && confirmedQty < demand;
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent className="sm:max-w-[400px]" onClick={(e) => e.stopPropagation()}>
+      <DialogContent className="sm:max-w-[420px]" onClick={(e) => e.stopPropagation()}>
         <DialogHeader>
           <DialogTitle className="text-sm">Confirm Distribution</DialogTitle>
         </DialogHeader>
@@ -84,11 +93,46 @@ function DistributeDialog({
           <p className="text-xs text-muted-foreground">
             Part: <strong>{row.partName}</strong> ({row.partNumber})
           </p>
-          <div className="rounded border border-border bg-muted/40 px-3 py-2.5 flex flex-col gap-1.5 text-xs">
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Total Produced</span>
-              <span className="font-mono font-semibold tabular-nums">{produced}</span>
+
+          {/* Editable produced qty */}
+          <div className="flex flex-col gap-1.5">
+            <label className="text-xs text-muted-foreground">Produced Qty</label>
+            <Input
+              type="number"
+              min="0.001"
+              step="any"
+              value={producedInput}
+              onChange={(e) => setProducedInput(e.target.value)}
+              className="h-8 text-xs font-mono"
+              onClick={(e) => e.stopPropagation()}
+            />
+            {isEdited && (
+              <p className="text-[11px] text-muted-foreground">
+                Derived: {derivedProduced} — you changed this, an adjustment note is required.
+              </p>
+            )}
+          </div>
+
+          {/* Adjustment note — required when qty is changed */}
+          {isEdited && (
+            <div className="flex flex-col gap-1.5">
+              <label className="text-xs text-muted-foreground">
+                Adjustment Note <span className="text-destructive">*</span>
+              </label>
+              <textarea
+                rows={2}
+                maxLength={500}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="Reason for adjusting the produced quantity…"
+                className="rounded-md border border-input bg-background px-3 py-1.5 text-xs resize-none focus:outline-none focus:ring-1 focus:ring-ring"
+                onClick={(e) => e.stopPropagation()}
+              />
             </div>
+          )}
+
+          {/* Summary */}
+          <div className="rounded border border-border bg-muted/40 px-3 py-2.5 flex flex-col gap-1.5 text-xs">
             <div className="flex justify-between">
               <span className="text-muted-foreground">Demand</span>
               <span className="font-mono tabular-nums">{demand}</span>
@@ -99,11 +143,24 @@ function DistributeDialog({
                 <span className="font-mono text-emerald-600 dark:text-emerald-400 tabular-nums">+{remainder}</span>
               </div>
             )}
+            {isShortfall && (
+              <div className="flex justify-between border-t border-border/40 pt-1.5 mt-0.5">
+                <span className="text-amber-600 dark:text-amber-400">Shortfall — blocker seam (Phase 9)</span>
+              </div>
+            )}
           </div>
         </div>
         <DialogFooter>
           <Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
-          <Button size="sm" onClick={() => { onConfirm(); onClose(); }}>
+          <Button
+            size="sm"
+            disabled={!isValid || noteRequired}
+            onClick={() => {
+              if (!isValid || noteRequired) return;
+              onConfirm(confirmedQty, isEdited ? note.trim() : undefined);
+              onClose();
+            }}
+          >
             Distribute
           </Button>
         </DialogFooter>
@@ -220,7 +277,7 @@ function DistributionCard({
 
       {/* Project + date block */}
       <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-2" style={{ width: 100 }}>
-        <ProjectBadge projectNumbers={row.projectNumbers} projectColors={{}} batchId={row.batchId} />
+        <ProjectBadge projectNumbers={row.projectNumbers} projectColors={row.projectColors} batchId={row.batchId} />
         {row.dueDate && (
           <span className="text-[10px] text-muted-foreground mt-0.5">{formatDate(row.dueDate)}</span>
         )}
@@ -290,9 +347,13 @@ export default function DistributionPage() {
     setOpenRowId((prev) => (prev === row.rowId ? null : row.rowId));
   }, []);
 
-  const handleDistribute = useCallback((row: DistributionRowWire) => {
+  const handleDistribute = useCallback((
+    row: DistributionRowWire,
+    confirmedProducedQty?: number,
+    adjustmentNote?: string
+  ) => {
     distribute.mutate(
-      { workOrderId: row.workOrderIds[0]! },
+      { workOrderId: row.workOrderIds[0]!, confirmedProducedQty, adjustmentNote },
       {
         onSuccess: () => {
           toast.success(`Distributed: ${row.partNumber}`);
@@ -364,7 +425,7 @@ export default function DistributionPage() {
           ? <span className="text-xs tabular-nums">{formatDate(row.dueDate)}</span>
           : <span className="text-muted-foreground/40">—</span>;
       case "project":
-        return <ProjectBadge projectNumbers={row.projectNumbers} projectColors={{}} batchId={row.batchId} />;
+        return <ProjectBadge projectNumbers={row.projectNumbers} projectColors={row.projectColors} batchId={row.batchId} />;
       case "processState":
         return (
           <ProcessStateCell row={row} onOpenDistribute={(r) => setDistributeTarget(r)} />
@@ -478,7 +539,7 @@ export default function DistributionPage() {
           row={distributeTarget}
           open={!!distributeTarget}
           onClose={() => setDistributeTarget(null)}
-          onConfirm={() => handleDistribute(distributeTarget)}
+          onConfirm={(qty, note) => handleDistribute(distributeTarget, qty, note)}
         />
       )}
 

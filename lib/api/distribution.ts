@@ -1,4 +1,7 @@
+"use client";
+
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { apiFetch } from "@/lib/api/client";
 
 export type DistributionRowWire = {
   rowId: string;
@@ -15,6 +18,7 @@ export type DistributionRowWire = {
   priority: number | null;
   dueDate: string | null;
   projectNumbers: string[];
+  projectColors: Record<string, string | null>;
   processState: string;
   distributionStepId: number;
   distributionStepIds: number[];
@@ -24,24 +28,26 @@ export type DistributionRowWire = {
 export function useDistributionViewData() {
   return useQuery({
     queryKey: ["distribution"],
-    queryFn: async () => {
-      const res = await fetch("/api/v1/distribution");
-      if (!res.ok) throw new Error(await res.text());
-      return res.json();
-    },
+    queryFn: () => apiFetch<{ data: DistributionRowWire[] }>("/api/v1/distribution"),
   });
 }
 
 export function useDistribute() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ workOrderId }: { workOrderId: number }) => {
-      const res = await fetch(`/api/v1/distribution/wos/${workOrderId}/distribute`, {
+    mutationFn: async ({
+      workOrderId,
+      confirmedProducedQty,
+      adjustmentNote,
+    }: {
+      workOrderId: number;
+      confirmedProducedQty?: number;
+      adjustmentNote?: string;
+    }) => {
+      await apiFetch(`/api/v1/distribution/wos/${workOrderId}/distribute`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirmedProducedQty, adjustmentNote }),
       });
-      if (!res.ok) throw new Error(await res.text());
-      return res.status === 204 ? null : res.json();
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["distribution"] }),
   });
@@ -59,13 +65,10 @@ export function useBlockDistribution() {
       note: string;
       category: "Local" | "Escalated";
     }) => {
-      const res = await fetch(`/api/v1/distribution/wos/${workOrderId}/block`, {
+      await apiFetch(`/api/v1/distribution/wos/${workOrderId}/block`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ note, category }),
       });
-      if (!res.ok) throw new Error(await res.text());
-      return res.status === 204 ? null : res.json();
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["distribution"] }),
   });

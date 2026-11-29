@@ -13,6 +13,42 @@ import type { DistributionRow } from "./types";
 const DISTRIBUTION_CODE = "DISTRIBUTION";
 const TERMINAL_STEP_STATES = new Set(["Complete", "Skipped"]);
 
+type StepWithProcess = {
+  stepIndex: number;
+  processType: { processCode: string };
+  completedQty: Prisma.Decimal | null;
+};
+
+// Returns completedQty of the terminal pre-DISTRIBUTION step, or null if ungrounded.
+// A null result means the row should be excluded from the lens (data inconsistency).
+function deriveProduced(steps: StepWithProcess[], distStepIndex: number): Prisma.Decimal | null {
+  const producing = steps
+    .filter((s) => s.stepIndex < distStepIndex)
+    .sort((a, b) => b.stepIndex - a.stepIndex)[0];
+  return producing?.completedQty ?? null;
+}
+
+// Sums completedQty across all batch members' terminal pre-DISTRIBUTION steps.
+// Returns null if ANY member's terminal completedQty is null (whole batch excluded).
+function deriveBatchProduced(
+  members: Array<{ workOrderId: number; steps: StepWithProcess[] }>,
+  distStepIndex: number
+): Prisma.Decimal | null {
+  let total = new Prisma.Decimal(0);
+  for (const member of members) {
+    const qty = deriveProduced(member.steps, distStepIndex);
+    if (qty === null) {
+      console.warn(
+        `[distribution] WO-${member.workOrderId}: terminal step completedQty is null (Complete); ` +
+          `batch excluded from distribution lens until data is corrected.`
+      );
+      return null;
+    }
+    total = total.add(qty);
+  }
+  return total;
+}
+
 // ─── requireDistributionBlocker (Phase 9 seam) ───────────────────────────────
 
 function requireDistributionBlocker(ctx: {
@@ -49,7 +85,7 @@ export async function getDistributionViewData(): Promise<DistributionRow[]> {
           inventoryLocation: true,
         },
       },
-      project: { select: { projectNumber: true } },
+      project: { select: { projectNumber: true, color: true } },
       batch: { select: { batchId: true } },
       steps: {
         include: {
@@ -58,7 +94,12 @@ export async function getDistributionViewData(): Promise<DistributionRow[]> {
         orderBy: { stepIndex: "asc" },
       },
     },
-    orderBy: [{ batchId: "asc" }, { workOrderId: "asc" }],
+    orderBy: [
+      { priority: { sort: "asc", nulls: "last" } },
+      { dueDate: { sort: "asc", nulls: "last" } },
+      { batchId: { sort: "asc", nulls: "last" } },
+      { workOrderId: "asc" },
+    ],
   });
 
   if (wos.length === 0) return [];
@@ -84,7 +125,9 @@ export async function getDistributionViewData(): Promise<DistributionRow[]> {
     if (!distStep) continue;
 
     const totalQty = members.reduce((sum, m) => sum.add(m.quantity), new Prisma.Decimal(0));
-    const totalProduced = deriveTotalProduced(first.steps, distStep.stepIndex);
+    // Sum produced across all batch members; exclude whole batch if any member's qty is null.
+    const totalProduced = deriveBatchProduced(members, distStep.stepIndex);
+    if (totalProduced === null) continue;
 
     const priority = members.reduce(
       (max: number | null, m) =>
@@ -96,6 +139,11 @@ export async function getDistributionViewData(): Promise<DistributionRow[]> {
         m.dueDate === null ? min : min === null ? m.dueDate : m.dueDate < min ? m.dueDate : min,
       null as Date | null
     );
+
+    const projectColors: Record<string, string | null> = {};
+    for (const m of members) {
+      projectColors[m.project.projectNumber] = m.project.color;
+    }
 
     rows.push({
       rowId: `B-${batchId}`,
@@ -112,6 +160,7 @@ export async function getDistributionViewData(): Promise<DistributionRow[]> {
       priority,
       dueDate,
       projectNumbers: [...new Set(members.map((m) => m.project.projectNumber))],
+      projectColors,
       processState: distStep.state,
       distributionStepId: distStep.workOrderStepId,
       distributionStepIds: members
@@ -126,7 +175,15 @@ export async function getDistributionViewData(): Promise<DistributionRow[]> {
     const distStep = wo.steps.find((s) => s.processType.processCode === DISTRIBUTION_CODE);
     if (!distStep) continue;
 
-    const totalProduced = deriveTotalProduced(wo.steps, distStep.stepIndex);
+    // Exclude rows where terminal completedQty is null (data inconsistency).
+    const totalProduced = deriveProduced(wo.steps, distStep.stepIndex);
+    if (totalProduced === null) {
+      console.warn(
+        `[distribution] WO-${wo.workOrderId}: terminal step completedQty is null; ` +
+          `excluded from distribution lens until data is corrected.`
+      );
+      continue;
+    }
 
     rows.push({
       rowId: `WO-${wo.workOrderId}`,
@@ -143,6 +200,7 @@ export async function getDistributionViewData(): Promise<DistributionRow[]> {
       priority: wo.priority,
       dueDate: wo.dueDate,
       projectNumbers: [wo.project.projectNumber],
+      projectColors: { [wo.project.projectNumber]: wo.project.color },
       processState: distStep.state,
       distributionStepId: distStep.workOrderStepId,
       distributionStepIds: [distStep.workOrderStepId],
@@ -153,18 +211,6 @@ export async function getDistributionViewData(): Promise<DistributionRow[]> {
   return rows;
 }
 
-// completedQty from the step immediately before the DISTRIBUTION step (the producing step).
-// All prior steps are Complete when DISTRIBUTION is Ready, so the max stepIndex < distStepIndex.
-function deriveTotalProduced(
-  steps: { stepIndex: number; processType: { processCode: string }; completedQty: Prisma.Decimal | null }[],
-  distStepIndex: number
-): Prisma.Decimal {
-  const producingStep = steps
-    .filter((s) => s.stepIndex < distStepIndex)
-    .sort((a, b) => b.stepIndex - a.stepIndex)[0];
-  return producingStep?.completedQty ?? new Prisma.Decimal(0);
-}
-
 // ─── distribute ───────────────────────────────────────────────────────────────
 
 // The Complete action for Distribution.
@@ -173,7 +219,8 @@ function deriveTotalProduced(
 // Batch: per-member complete; Σ demand; ONE ProductionBatch-scoped audit.
 export async function distribute(
   workOrderId: number,
-  actingUserId: number
+  actingUserId: number,
+  opts: { confirmedProducedQty?: number; adjustmentNote?: string } = {}
 ): Promise<void> {
   const wo = await prisma.workOrder.findUnique({
     where: { workOrderId },
@@ -196,14 +243,6 @@ export async function distribute(
     throw new DistributionStepNotInStateError(workOrderId, distStep.state, "Ready");
   }
 
-  // Find the producing step (last step before DISTRIBUTION).
-  const producingStep = wo.steps
-    .filter((s) => s.stepIndex < distStep.stepIndex)
-    .sort((a, b) => b.stepIndex - a.stepIndex)[0];
-  if (!producingStep || producingStep.completedQty === null) {
-    throw new ProducingStepNotFoundError(workOrderId);
-  }
-
   const isBatch = wo.batchId !== null;
   const members = isBatch
     ? await prisma.workOrder.findMany({
@@ -221,7 +260,20 @@ export async function distribute(
     ? members.reduce((sum, m) => sum.add(m.quantity), new Prisma.Decimal(0))
     : wo.quantity;
 
-  const totalProduced = producingStep.completedQty;
+  // Derive produced: sum all members for batch, single step for standalone.
+  const derivedProduced = isBatch
+    ? deriveBatchProduced(members, distStep.stepIndex)
+    : deriveProduced(wo.steps, distStep.stepIndex);
+
+  if (derivedProduced === null) {
+    throw new ProducingStepNotFoundError(workOrderId);
+  }
+
+  // confirmedProducedQty overrides derived when operator edits the quantity.
+  const totalProduced =
+    opts.confirmedProducedQty !== undefined
+      ? new Prisma.Decimal(opts.confirmedProducedQty)
+      : derivedProduced;
 
   if (totalProduced.lt(totalDemand)) {
     requireDistributionBlocker({
@@ -262,6 +314,15 @@ export async function distribute(
     }
 
     // ONE audit entry — batch-scoped for batch, step-scoped for standalone.
+    const adjustmentFields =
+      opts.confirmedProducedQty !== undefined
+        ? {
+            derivedProduced: derivedProduced.toString(),
+            confirmedProduced: totalProduced.toString(),
+            adjustmentNote: opts.adjustmentNote ?? null,
+          }
+        : {};
+
     if (isBatch) {
       await tx.auditLog.create({
         data: {
@@ -276,6 +337,7 @@ export async function distribute(
             totalDemand: totalDemand.toString(),
             remainder: remainder.toString(),
             memberCount: members.length,
+            ...adjustmentFields,
           },
         },
       });
@@ -292,6 +354,7 @@ export async function distribute(
             totalProduced: totalProduced.toString(),
             demand: wo.quantity.toString(),
             remainder: remainder.toString(),
+            ...adjustmentFields,
           },
         },
       });

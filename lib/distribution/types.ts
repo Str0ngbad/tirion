@@ -17,6 +17,7 @@ export type DistributionRow = {
   priority: number | null;
   dueDate: Date | null;
   projectNumbers: string[];
+  projectColors: Record<string, string | null>;
   processState: string;    // DISTRIBUTION step state — always "Ready" for view candidates
   distributionStepId: number;
   distributionStepIds: number[];
