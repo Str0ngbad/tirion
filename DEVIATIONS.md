@@ -3039,3 +3039,33 @@ Rev 2 material-handling model. No code changes needed in Rev 1. `distribute()` a
 
 - `lib/distribution/service.ts` — `distribute()`
 
+
+## 2026-11-29 — distribute() uses WO-scoped demand; cross-project pooling is Rev-2 scope
+
+**Phase:** Phase 8 — Process Lenses
+**Spec section:** spec/distribution_lens_spec.md
+**Discovered by:** Reviewer sweep on f77c80a
+**Status:** Accepted scope cut — see hand-authored entry above (commit f77c80a) for full rationale.
+**Commit:** cef813b52d84c2b59d0a4b559d6dff2810be9895
+
+### What was discovered
+
+See entry above: "Distribution demand semantics — Cycle 1 scope cut" (f77c80a). This hook-generated
+stub duplicates that entry. Full analysis, resolution, and affected files are documented there.
+
+### Resolution
+
+Accepted. Cross-project pooling deferred to Rev 2 material-handling model. See above entry.
+
+### Files affected
+
+- `lib/distribution/service.ts` — `distribute()`
+- `spec/distribution_lens_spec.md` — priority-order step annotated
+- `FINDINGS_LOG.md` — batch-demand skew finding logged
+
+### Tests reconciled?
+
+No test changes needed. The Rev 1 lockstep-batch invariant means the skew is inert; the finding
+is logged in FINDINGS_LOG.md with a Phase 9 reopen trigger.
+
+---
