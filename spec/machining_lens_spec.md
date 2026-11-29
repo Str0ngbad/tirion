@@ -26,9 +26,17 @@ A Production Row appears in the Machining Lens when ALL of the following
 are true:
 - WOStatus = `Open`
 - Active routing step has `processType = Machine`
-- Active step state is not Complete and not Skipped
+- Active step state is Ready or Started
 - Parent Project is Active (not Archived)
 - WO is not Cancelled
+
+**Clarification:** "Active routing step has processType = Machine" means the Machine
+step IS the active step — its state is therefore Ready or Started. A Machine step in
+state Waiting is not the active step (an upstream step is still active), so the WO
+does not appear here; it appears in whichever upstream lens owns that step. A Blocked
+Machine step is excluded in Rev 1 because the blocker subsystem (Phase 9) is not yet
+built; once Phase 9 lands, Blocked rows will be added to this lens (see
+BLOCKER_SEAMS.md Machining section).
 
 A Production Row leaves this lens when:
 - The Machine step is marked Complete (advances to next step), OR
