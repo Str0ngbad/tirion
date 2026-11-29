@@ -228,7 +228,11 @@ function ProcessStateCell({
   onOpenComplete: (row: MachiningRowWire) => void;
 }) {
   if (row.processState === "Waiting") {
-    return <span className="text-xs text-muted-foreground">Waiting</span>;
+    return (
+      <span className="text-xs text-muted-foreground">
+        Waiting{row.materialEta ? ` · ETA ${formatDate(row.materialEta)}` : ""}
+      </span>
+    );
   }
 
   if (row.processState === "Ready") {
@@ -380,8 +384,16 @@ function MachiningCard({
       </div>
 
       {/* Project block */}
-      <div className="shrink-0 flex items-center border-l border-border/40 px-2" style={{ width: 100 }}>
+      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-2" style={{ width: 100 }}>
         <ProjectBadge projectNumbers={row.projectNumbers} projectColors={row.projectColors} batchId={row.batchId} />
+        <div className="flex items-center gap-1.5 mt-0.5 leading-tight">
+          {row.dueDate && (
+            <span className="text-[10px] text-muted-foreground">{formatDate(row.dueDate)}</span>
+          )}
+          {row.priority !== null && (
+            <span className="text-[10px] text-muted-foreground">P{row.priority}</span>
+          )}
+        </div>
       </div>
 
       {/* Qty block */}
