@@ -17,7 +17,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const workOrderId = parseInt(id, 10);
     if (isNaN(workOrderId)) {
       return NextResponse.json(
-        { error: { code: "INVALID_ID", message: "Invalid work order ID" } },
+        { error: { code: "VALIDATION_ERROR", message: "Invalid work order ID" } },
         { status: 400 }
       );
     }

@@ -17,7 +17,7 @@ export async function GET(_req: NextRequest, { params }: RouteParams) {
     const workOrderStepId = parseInt(stepId, 10);
     if (isNaN(workOrderStepId)) {
       return NextResponse.json(
-        { error: { code: "INVALID_ID", message: "Invalid step ID" } },
+        { error: { code: "VALIDATION_ERROR", message: "Invalid step ID" } },
         { status: 400 }
       );
     }
@@ -35,7 +35,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const workOrderStepId = parseInt(stepId, 10);
     if (isNaN(workOrderStepId)) {
       return NextResponse.json(
-        { error: { code: "INVALID_ID", message: "Invalid step ID" } },
+        { error: { code: "VALIDATION_ERROR", message: "Invalid step ID" } },
         { status: 400 }
       );
     }

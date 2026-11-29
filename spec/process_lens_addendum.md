@@ -21,8 +21,12 @@ Ready → Sent → Received → Complete
 
 - **Ready → Sent:** Operator confirms (and may edit) the outbound qty (`sentQty`).
   A new `sentQty` field is stored on the step or WO (schema TBD at build time).
+  _Implementation note: "Sent" is a UI label — the underlying StepState is `Started`
+  (`startedAt` = sent timestamp). No new StepState is introduced._
 - **Sent → Received:** Operator confirms (and may edit) the returned qty
   (`receivedQty`, which is the same field as `completedQty` on the step).
+  _Implementation note: "Received" is a UI label — the underlying StepState advances
+  to `Complete` via `completeStepAndAdvance` (`completedAt` = received timestamp)._
 - **Received → Complete:** Confirm completion.
 - **Scrap:** No scrap qty — abnormal loss is handled via a manual blocker
   (Phase 9). No scrap field on the Blacken step.
