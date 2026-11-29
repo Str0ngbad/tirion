@@ -125,10 +125,20 @@ export type MachineProcessData = {
   previousProductionHistory: MachineHistoryEntry[];
 };
 
+export type BlackenProcessData = {
+  blackenStepId: number;
+  blackenStepState: string;
+  sentQty: Decimal | null;      // set after Send (Ready → Started)
+  completedQty: Decimal | null; // set after Receive (Started → Complete)
+  startedAt: Date | null;
+  completedAt: Date | null;
+};
+
 export type ProcessLayerData = {
   PURCHASE?: PurchaseProcessData;
   RECEIVE?: ReceiveProcessData;
   MACHINE?: MachineProcessData;
+  BLACKEN?: BlackenProcessData;
 };
 
 export type WONoteEntry = {

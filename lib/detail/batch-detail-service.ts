@@ -10,6 +10,7 @@ import {
 import { buildPurchaseProcess } from "./process-builders/purchase";
 import { buildReceiveProcess } from "./process-builders/receive";
 import { buildMachineProcess } from "./process-builders/machine";
+import { buildBlackenProcess } from "./process-builders/blacken";
 import { fetchMachineHistory } from "@/lib/queries/machine-history";
 import type { BatchDetail, DetailRoutingStep } from "./types";
 import { Prisma } from "@prisma/client";
@@ -17,6 +18,7 @@ import { Prisma } from "@prisma/client";
 const PURCHASE_CODE = "PURCHASE";
 const RECEIVE_CODE = "RECEIVE";
 const MACHINE_CODE = "MACHINE";
+const BLACKEN_CODE = "BLACKEN";
 const ACTIVE_STATES = new Set(["Ready", "Started"]);
 
 
@@ -208,6 +210,21 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
     });
   }
 
+  // BLACKEN process layer — use first member's blacken step
+  const blackenStep = first.steps.find((s) => s.processType.processCode === BLACKEN_CODE);
+  const blackenProcess = blackenStep
+    ? buildBlackenProcess({
+        blackenStep: {
+          workOrderStepId: blackenStep.workOrderStepId,
+          state: blackenStep.state,
+          sentQty: blackenStep.sentQty ?? null,
+          completedQty: blackenStep.completedQty ?? null,
+          startedAt: blackenStep.startedAt ?? null,
+          completedAt: blackenStep.completedAt ?? null,
+        },
+      })
+    : undefined;
+
   // Distinct member project refs for batch header chips (C5)
   const seenProjects = new Set<string>();
   const memberProjectRefs: Array<{ projectNumber: string; projectColor: string | null }> = [];
@@ -252,6 +269,7 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
       ...(purchaseProcess ? { PURCHASE: purchaseProcess } : {}),
       ...(receiveProcess ? { RECEIVE: receiveProcess } : {}),
       ...(machineProcess ? { MACHINE: machineProcess } : {}),
+      ...(blackenProcess ? { BLACKEN: blackenProcess } : {}),
     },
     part: partLayer,
     entityAuditLog,

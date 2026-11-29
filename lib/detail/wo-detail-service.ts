@@ -11,12 +11,14 @@ import {
 import { buildPurchaseProcess } from "./process-builders/purchase";
 import { buildReceiveProcess } from "./process-builders/receive";
 import { buildMachineProcess } from "./process-builders/machine";
+import { buildBlackenProcess } from "./process-builders/blacken";
 import { fetchMachineHistory } from "@/lib/queries/machine-history";
 import type { WorkOrderDetail, DetailRoutingStep, BatchContextData } from "./types";
 
 const PURCHASE_CODE = "PURCHASE";
 const RECEIVE_CODE = "RECEIVE";
 const MACHINE_CODE = "MACHINE";
+const BLACKEN_CODE = "BLACKEN";
 const ACTIVE_STATES = new Set(["Ready", "Started"]);
 
 function topLevelRef(
@@ -286,6 +288,21 @@ export async function getWorkOrderDetail(
     });
   }
 
+  // BLACKEN process layer
+  const blackenStep = wo.steps.find((s) => s.processType.processCode === BLACKEN_CODE);
+  const blackenProcess = blackenStep
+    ? buildBlackenProcess({
+        blackenStep: {
+          workOrderStepId: blackenStep.workOrderStepId,
+          state: blackenStep.state,
+          sentQty: blackenStep.sentQty ?? null,
+          completedQty: blackenStep.completedQty ?? null,
+          startedAt: blackenStep.startedAt ?? null,
+          completedAt: blackenStep.completedAt ?? null,
+        },
+      })
+    : undefined;
+
   return {
     wo: {
       workOrderId: wo.workOrderId,
@@ -327,6 +344,7 @@ export async function getWorkOrderDetail(
       ...(purchaseProcess ? { PURCHASE: purchaseProcess } : {}),
       ...(receiveProcess ? { RECEIVE: receiveProcess } : {}),
       ...(machineProcess ? { MACHINE: machineProcess } : {}),
+      ...(blackenProcess ? { BLACKEN: blackenProcess } : {}),
     },
     part: partLayer,
     entityAuditLog,
