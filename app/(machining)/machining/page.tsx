@@ -47,9 +47,11 @@ import {
 import {
   ChevronDown,
   Columns3,
+  LayoutList,
   Play,
   CheckSquare,
   ShieldAlert,
+  Table as TableIcon,
   Wrench,
 } from "lucide-react";
 import { LensCardView } from "@/components/lens/lens-card-view";
@@ -325,7 +327,102 @@ function UpstreamStatus({ purchaseState, receiveState }: { purchaseState: string
   return <span className="text-xs text-muted-foreground">{parts.join(" · ")}</span>;
 }
 
+// ─── Machining card (card mode) ───────────────────────────────────────────────
+
+function MachiningCard({
+  row,
+  isOpen,
+  onRowClick,
+  subStatuses,
+  onStart,
+  onOpenComplete,
+  onSubStatus,
+}: {
+  row: MachiningRowWire;
+  isOpen: boolean;
+  onRowClick: (row: MachiningRowWire) => void;
+  subStatuses: MachiningSubStatus[];
+  onStart: (row: MachiningRowWire) => void;
+  onOpenComplete: (row: MachiningRowWire) => void;
+  onSubStatus: (row: MachiningRowWire, subStatusId: number | null) => void;
+}) {
+  // Raw Material line 1: "{stockSize} {materialSpecName} @ {blankLength}"" (omit @ part when null)
+  const matParts = [row.stockSize, row.materialSpecName].filter(Boolean);
+  const matLine1Parts = matParts.length > 0 ? matParts.join(" ") : null;
+  const matLine1 = matLine1Parts
+    ? (row.blankLength !== null ? `${matLine1Parts} @ ${parseFloat(row.blankLength)}"` : matLine1Parts)
+    : null;
+
+  return (
+    <div
+      className={[
+        "group flex items-stretch rounded-md border cursor-pointer select-none transition-colors overflow-hidden",
+        isOpen
+          ? "border-l-[3px] border-l-blue-400 border-t-blue-400/40 border-r-blue-400/40 border-b-blue-400/40 bg-blue-50/20 dark:bg-blue-950/10"
+          : "border-border hover:bg-muted/40",
+      ].join(" ")}
+      onClick={(e) => { e.stopPropagation(); onRowClick(row); }}
+    >
+      {/* Part block */}
+      <div className="flex-1 min-w-0 flex flex-col justify-center py-2.5 px-2.5">
+        <span className="text-xs font-semibold leading-tight truncate" onMouseEnter={setTitleIfTruncated}>{row.partName}</span>
+        <span className="text-[11px] font-mono text-muted-foreground leading-tight mt-0.5">{row.partNumber}</span>
+      </div>
+
+      {/* Raw Material block */}
+      <div className="shrink-0 flex flex-col justify-center py-2.5 border-l border-border/40 px-2" style={{ width: 160 }}>
+        {matLine1
+          ? <span className="text-[10px] text-muted-foreground leading-tight truncate">{matLine1}</span>
+          : <span className="text-[10px] text-muted-foreground/40">—</span>}
+        {row.procurementCategoryName
+          ? <span className="text-[10px] text-muted-foreground/70 leading-tight mt-0.5 truncate">{row.procurementCategoryName}</span>
+          : null}
+      </div>
+
+      {/* Project block */}
+      <div className="shrink-0 flex items-center border-l border-border/40 px-2" style={{ width: 100 }}>
+        <ProjectBadge projectNumbers={row.projectNumbers} projectColors={row.projectColors} batchId={row.batchId} />
+      </div>
+
+      {/* Qty block */}
+      <div className="shrink-0 flex items-center border-l border-border/40 px-1.5" style={{ width: 48 }}>
+        <span className="text-sm font-medium tabular-nums leading-tight text-muted-foreground">
+          {parseFloat(row.quantity)}
+        </span>
+      </div>
+
+      {/* Next Process block */}
+      {row.nextProcess && (
+        <div className="shrink-0 flex items-center border-l border-border/40 px-2" style={{ width: 100 }}>
+          <ProcessTypeChip processType={row.nextProcess as ProcessTypeKey} size="xs" abbreviate={false} />
+        </div>
+      )}
+
+      {/* Status region */}
+      <div
+        className="shrink-0 flex flex-col justify-center gap-1 border-l border-border/40 px-2"
+        style={{ width: 180 }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <ProcessStateCell row={row} onStart={onStart} onOpenComplete={onOpenComplete} />
+        {row.processState === "Started" && (
+          <SubStatusPopover row={row} subStatuses={subStatuses} onSelect={(id) => onSubStatus(row, id)} />
+        )}
+      </div>
+
+      {/* Indicators */}
+      {row.indicators.length > 0 && (
+        <div className="shrink-0 flex items-center border-l border-border/40 px-2" style={{ width: 36 }}>
+          <IndicatorCell indicators={row.indicators} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ─── Main page ────────────────────────────────────────────────────────────────
+
+type ViewMode = "Card" | "Grid";
 
 export default function MachiningPage() {
   const { data, isLoading, isFetching, isError } = useMachiningViewData();
@@ -333,6 +430,7 @@ export default function MachiningPage() {
   const completeMachining = useCompleteMachining();
   const updateSubStatus = useUpdateMachiningSubStatus();
 
+  const [viewMode, setViewMode] = useState<ViewMode>("Card");
   const [search, setSearch] = useState("");
   const [openRowId, setOpenRowId] = useState<string | null>(null);
   const [completeTarget, setCompleteTarget] = useState<MachiningRowWire | null>(null);
@@ -514,6 +612,18 @@ export default function MachiningPage() {
           <Wrench className="h-4 w-4 text-muted-foreground shrink-0" />
           <h1 className="text-sm font-semibold mr-2">Machining</h1>
 
+          {/* View toggle */}
+          <div className="flex items-center rounded-md border border-border overflow-hidden shrink-0">
+            <button type="button" title="Card view" onClick={() => setViewMode("Card")}
+              className={["p-1.5 transition-colors", viewMode === "Card" ? "bg-primary text-primary-foreground" : "bg-background text-muted-foreground hover:text-foreground"].join(" ")}>
+              <LayoutList className="h-3.5 w-3.5" />
+            </button>
+            <button type="button" title="Grid view" onClick={() => setViewMode("Grid")}
+              className={["p-1.5 transition-colors border-l border-border", viewMode === "Grid" ? "bg-primary text-primary-foreground" : "bg-background text-muted-foreground hover:text-foreground"].join(" ")}>
+              <TableIcon className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -534,7 +644,7 @@ export default function MachiningPage() {
             </Label>
           </div>
           <div className="flex-1" />
-          <ColumnPicker visibleCols={visibleCols} onToggle={toggleCol} />
+          {viewMode === "Grid" && <ColumnPicker visibleCols={visibleCols} onToggle={toggleCol} />}
         </div>
 
         {/* Content */}
@@ -561,19 +671,37 @@ export default function MachiningPage() {
             </div>
           )}
           {!isLoading && !isError && filteredRows.length > 0 && (
-            <LensGrid
-              groups={lensGroups}
-              columns={visibleColumns}
-              sorts={[]}
-              filters={[]}
-              scrollContainerRef={scrollContainerRef}
-              renderCell={renderMachiningCell}
-              getRowKey={(row) => row.rowId}
-              isRowSelected={(row) => row.rowId === openRowId}
-              onRowClick={handleRowClick}
-              inlineEditColumns={INLINE_EDIT_COLS}
-              onColumnReorder={setColumnOrder}
-            />
+            viewMode === "Card" ? (
+              <LensCardView
+                groups={lensGroups}
+                getRowKey={(row) => row.rowId}
+                renderCard={(row) => (
+                  <MachiningCard
+                    row={row}
+                    isOpen={openRowId === row.rowId}
+                    onRowClick={handleRowClick}
+                    subStatuses={subStatuses}
+                    onStart={handleStart}
+                    onOpenComplete={(r) => setCompleteTarget(r)}
+                    onSubStatus={handleSubStatus}
+                  />
+                )}
+              />
+            ) : (
+              <LensGrid
+                groups={lensGroups}
+                columns={visibleColumns}
+                sorts={[]}
+                filters={[]}
+                scrollContainerRef={scrollContainerRef}
+                renderCell={renderMachiningCell}
+                getRowKey={(row) => row.rowId}
+                isRowSelected={(row) => row.rowId === openRowId}
+                onRowClick={handleRowClick}
+                inlineEditColumns={INLINE_EDIT_COLS}
+                onColumnReorder={setColumnOrder}
+              />
+            )
           )}
         </div>
       </div>
