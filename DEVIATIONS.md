@@ -2915,3 +2915,49 @@ Recorded lead-member-only as working assumption. If Phase 9 / reporting needs
 per-member scrap tracking, this entry will be revisited.
 
 ---
+
+## 2026-11-28 — Broaden Machining visibility to a pipeline (include Waiting, toggle to hide)
+
+**Phase:** Phase 8 — Machining Lens
+**Spec section:** spec/machining_lens_spec.md
+**Discovered by:** Implementation — building the candidacy query exposed a planning gap.
+**Status:** Resolved — spec updated, implementation in progress.
+**Commit:** c4eb01204ddf2273f09b58d03b2bce27e1741b0b
+
+### What was discovered
+
+The original Visibility Rules limited the Machining Lens to Ready and Started steps
+only. During implementation, it became clear this creates a blind spot: production
+managers and lead machinists need to see what is coming (Waiting steps) alongside
+what is executable, in order to plan machine utilization and anticipate material
+readiness. The original "active step only" rule is correct for Purchasing and
+Receiving (where the lens only owns actionable rows), but Machining benefits from a
+pipeline view because setup sequencing and unattended-runtime planning require
+forward visibility.
+
+Additionally, the original spec did not describe the Raw Material Spec column as
+combined (stockSize + materialSpecName), and did not list Length, Proc Type, or Next
+Process as columns — all of which are directly available on the Part relation and
+provide useful planning context in the queue.
+
+### Resolution
+
+Spec updated to pipeline model: a row appears when the Machine step is Waiting,
+Ready, or Started. Waiting rows are read-only (no Start action). Toolbar toggle
+"Include Waiting" (default ON) lets operators filter to executable-only. Grid column
+table updated to reflect new columns (Length, Proc Type, Next Process) and correct
+default-visible set. Implementation in feat commit follows.
+
+### Files affected
+
+- `spec/machining_lens_spec.md` — Visibility Rules, Grid Columns, Operator Actions
+- `lib/machining/service.ts` — candidacy filter extended to include Waiting
+- `lib/machining/types.ts` — new fields: blankLength, procurementCategoryName, nextProcess
+- `lib/api/machining.ts` — MachiningRowWire extended with same 3 fields
+- `app/(machining)/machining/page.tsx` — columns, toggle, ProcessStateCell gating
+
+### Tests reconciled?
+
+_Update or add tests for the changed behavior, or note why none are needed._
+
+---
