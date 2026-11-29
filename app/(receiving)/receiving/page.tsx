@@ -743,8 +743,6 @@ function ReceivingCard({ row, soHeader, isOpen, onRowClick, onMarkReceived, onMa
   // Red + Yellow indicators only (OD-1: white/exception deferred)
   const visibleIndicators = row.indicators.filter((i) => i.type === "red" || i.type === "yellow");
 
-  const isReceived = row.receiptStatus !== "Awaiting receipt";
-
   return (
     <div
       className={[
