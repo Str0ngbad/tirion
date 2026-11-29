@@ -25,6 +25,7 @@ export type DetailPanelSurface =
   | "machining"
   | "blacken"
   | "paint"
+  | "3d-print"
   | "assembly"
   | "distribution"
   | "partsMaster"
@@ -42,6 +43,7 @@ const SURFACE_PROCESS: Partial<Record<DetailPanelSurface, string>> = {
   machining: "MACHINE",
   blacken: "BLACKEN",
   paint: "PAINT",
+  "3d-print": "PRINT_3D",
   assembly: "ASSEMBLY",
   distribution: "DISTRIBUTION",
 };

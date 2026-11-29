@@ -238,6 +238,10 @@ async function seedAuditActions() {
     // Paint (1)
     { actionName: "PaintCompleted", category: "WO", description: "Paint step transitioned Ready → Complete: single-stage paint operation marked done" },
 
+    // 3D Print (2)
+    { actionName: "Print3DStarted", category: "WO", description: "3D Print step transitioned Ready → Started: print job started" },
+    { actionName: "Print3DCompleted", category: "WO", description: "3D Print step transitioned Started → Complete: print job completed (completedQty + scrapQty recorded)" },
+
     // Notes (3)
     { actionName: "WorkOrderNoteAdded", category: "WO", description: "Note added to a Work Order" },
     { actionName: "WorkOrderNoteEdited", category: "WO", description: "Work Order note text edited in place" },

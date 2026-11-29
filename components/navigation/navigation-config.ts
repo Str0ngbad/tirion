@@ -57,6 +57,7 @@ export const NAV_ITEMS: NavItem[] = [
       { slug: "machining",  label: "Machining",  href: "/machining"  },
       { slug: "blacken",    label: "Blacken",    href: "/blacken"    },
       { slug: "paint",      label: "Paint",      href: "/paint"      },
+      { slug: "3d-print",   label: "3D Print",   href: "/3d-print"   },
     ],
   },
   {

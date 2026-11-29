@@ -5,7 +5,7 @@ import { ExternalLink, ChevronDown, ChevronRight, Check } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { CollapsibleSection } from "./collapsible-section";
-import type { ProcessLayerData, PurchaseProcessData, ReceiveProcessData, MachineProcessData, BlackenProcessData, PaintProcessData, StepNoteEntry } from "@/lib/detail/types";
+import type { ProcessLayerData, PurchaseProcessData, ReceiveProcessData, MachineProcessData, BlackenProcessData, PaintProcessData, Print3DProcessData, StepNoteEntry } from "@/lib/detail/types";
 import {
   useMarkOnHand,
   useUpdateSubStatus,
@@ -17,6 +17,7 @@ import {
   useVendorList,
 } from "@/lib/api/detail-panel";
 import { useSetOperatorAssignment } from "@/lib/api/machining";
+import { useSetPrint3DOperator } from "@/lib/api/print-3d";
 import { useUsers } from "@/lib/api/users";
 
 // ─── Shared primitives ─────────────────────────────────────────────────────────
@@ -621,6 +622,60 @@ function ReceivingContent({
 
 // ─── Machining section content ─────────────────────────────────────────────────
 
+function OperatorPickerBase({
+  assignedUserId,
+  workOrderId,
+  batchId,
+  onSelect,
+  isPending,
+}: {
+  assignedUserId: number | null;
+  workOrderId: number;
+  batchId?: number | null;
+  onSelect: (args: { workOrderId: number; userId: number | null; batchId?: number | null }) => void;
+  isPending: boolean;
+}) {
+  const { data: users } = useUsers({ active: "true" });
+  const [open, setOpen] = useState(false);
+
+  const currentUser = users?.find((u) => u.userId === assignedUserId);
+
+  return (
+    <div className="relative inline-block">
+      <button
+        type="button"
+        disabled={isPending}
+        onClick={() => setOpen((p) => !p)}
+        className="inline-flex items-center gap-1 text-xs border border-border/60 rounded px-1.5 py-0.5 hover:bg-muted/40 transition-colors disabled:opacity-50 max-w-[180px] truncate"
+      >
+        <span className="truncate">{isPending ? "Saving…" : (currentUser?.displayName ?? "(unassigned)")}</span>
+        <ChevronDown className="h-3 w-3 text-muted-foreground shrink-0" />
+      </button>
+      {open && (
+        <div className="absolute left-0 top-full mt-0.5 z-50 bg-popover border border-border rounded shadow-md py-0.5 min-w-[180px] max-h-56 overflow-auto">
+          <button
+            type="button"
+            className="w-full text-left px-3 py-1.5 text-xs hover:bg-muted/60 text-muted-foreground"
+            onClick={() => { setOpen(false); onSelect({ workOrderId, userId: null, batchId }); }}
+          >
+            (unassigned)
+          </button>
+          {(users ?? []).map((u) => (
+            <button
+              key={u.userId}
+              type="button"
+              className={`w-full text-left px-3 py-1.5 text-xs hover:bg-muted/60 ${u.userId === assignedUserId ? "font-medium" : ""}`}
+              onClick={() => { setOpen(false); onSelect({ workOrderId, userId: u.userId, batchId }); }}
+            >
+              {u.displayName}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function OperatorPicker({
   assignedUserId,
   workOrderId,
@@ -631,45 +686,35 @@ function OperatorPicker({
   batchId?: number | null;
 }) {
   const setOperator = useSetOperatorAssignment();
-  const { data: users } = useUsers({ active: "true" });
-  const [open, setOpen] = useState(false);
-  const isLoading = setOperator.isPending;
-
-  const currentUser = users?.find((u) => u.userId === assignedUserId);
-
   return (
-    <div className="relative inline-block">
-      <button
-        type="button"
-        disabled={isLoading}
-        onClick={() => setOpen((p) => !p)}
-        className="inline-flex items-center gap-1 text-xs border border-border/60 rounded px-1.5 py-0.5 hover:bg-muted/40 transition-colors disabled:opacity-50 max-w-[180px] truncate"
-      >
-        <span className="truncate">{isLoading ? "Saving…" : (currentUser?.displayName ?? "(unassigned)")}</span>
-        <ChevronDown className="h-3 w-3 text-muted-foreground shrink-0" />
-      </button>
-      {open && (
-        <div className="absolute left-0 top-full mt-0.5 z-50 bg-popover border border-border rounded shadow-md py-0.5 min-w-[180px] max-h-56 overflow-auto">
-          <button
-            type="button"
-            className="w-full text-left px-3 py-1.5 text-xs hover:bg-muted/60 text-muted-foreground"
-            onClick={() => { setOpen(false); setOperator.mutate({ workOrderId, userId: null, batchId }); }}
-          >
-            (unassigned)
-          </button>
-          {(users ?? []).map((u) => (
-            <button
-              key={u.userId}
-              type="button"
-              className={`w-full text-left px-3 py-1.5 text-xs hover:bg-muted/60 ${u.userId === assignedUserId ? "font-medium" : ""}`}
-              onClick={() => { setOpen(false); setOperator.mutate({ workOrderId, userId: u.userId, batchId }); }}
-            >
-              {u.displayName}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
+    <OperatorPickerBase
+      assignedUserId={assignedUserId}
+      workOrderId={workOrderId}
+      batchId={batchId}
+      onSelect={(args) => setOperator.mutate(args)}
+      isPending={setOperator.isPending}
+    />
+  );
+}
+
+function Print3DOperatorPicker({
+  assignedUserId,
+  workOrderId,
+  batchId,
+}: {
+  assignedUserId: number | null;
+  workOrderId: number;
+  batchId?: number | null;
+}) {
+  const setOperator = useSetPrint3DOperator();
+  return (
+    <OperatorPickerBase
+      assignedUserId={assignedUserId}
+      workOrderId={workOrderId}
+      batchId={batchId}
+      onSelect={(args) => setOperator.mutate(args)}
+      isPending={setOperator.isPending}
+    />
   );
 }
 
@@ -835,6 +880,14 @@ export function PanelProcessSection({ process, activeProcessCode, workOrderId, b
     );
   }
 
+  if (activeProcessCode === "PRINT_3D" && process.PRINT_3D) {
+    return (
+      <CollapsibleSection id="section-3d-print" title="3D Print" defaultExpanded={true}>
+        <Print3DContent data={process.PRINT_3D} workOrderId={workOrderId} batchId={batchId} />
+      </CollapsibleSection>
+    );
+  }
+
   return null;
 }
 
@@ -858,6 +911,59 @@ function PaintContent({
       )}
 
       <ProcessNotesSubGroup workOrderId={workOrderId} stepId={data.paintStepId} />
+    </div>
+  );
+}
+
+function Print3DContent({
+  data,
+  workOrderId,
+  batchId,
+}: {
+  data: Print3DProcessData;
+  workOrderId: number;
+  batchId?: number | null;
+}) {
+  return (
+    <div className="flex flex-col">
+      {/* 1. Status sub-group */}
+      <SubGroupLabel label="Status" />
+      <FieldRow label="State">
+        <span className="text-xs">{data.print3dStepState}</span>
+      </FieldRow>
+      {data.startedAt && (
+        <FieldRow label="Started">
+          <span className="text-xs tabular-nums">{formatDate(data.startedAt)}</span>
+        </FieldRow>
+      )}
+      {data.completedAt && (
+        <>
+          <FieldRow label="Completed">
+            <span className="text-xs tabular-nums">{formatDate(data.completedAt)}</span>
+          </FieldRow>
+          <FieldRow label="Good Qty">
+            <span className="font-mono tabular-nums text-xs">{String(data.completedQty ?? "—")}</span>
+          </FieldRow>
+          {data.scrapQty && (
+            <FieldRow label="Scrap Qty">
+              <span className="font-mono tabular-nums text-xs text-amber-600 dark:text-amber-400">{String(data.scrapQty)}</span>
+            </FieldRow>
+          )}
+        </>
+      )}
+
+      {/* 2. Operator sub-group */}
+      <SubGroupLabel label="Operator" />
+      <FieldRow label="Operator">
+        <Print3DOperatorPicker
+          assignedUserId={data.assignedUserId}
+          workOrderId={workOrderId}
+          batchId={batchId}
+        />
+      </FieldRow>
+
+      {/* 3. Process Notes */}
+      <ProcessNotesSubGroup workOrderId={workOrderId} stepId={data.print3dStepId} />
     </div>
   );
 }

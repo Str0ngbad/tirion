@@ -62,6 +62,28 @@ Phase 9 wires a checklist rather than re-deriving each lens cold.
 
 ---
 
+## 3D Print (Phase 8)
+
+- **blockPrint3D, operator-initiated** (print failure / filament jam / dimensional error /
+  mid-run stop — note + Local/Escalated; preBlockerState=Started): must transition Started →
+  Blocked and create a standard blocker record. Currently throws the guarded seam error.
+  Seam: `lib/print-3d/service.ts`, `requirePrint3DBlocker` via `blockPrint3D`.
+- **completePrint3D, standalone WO under-demand** (goodQty < demand → complete-with-shortfall
+  + under-production blocker): must write a partial completion and create the standard
+  under-production blocker. Currently throws the guarded seam error without writing any state.
+  Seam: `lib/print-3d/service.ts`, `requirePrint3DBlocker` via `completePrint3D` under-demand branch.
+- **completePrint3D, batch under-satisfaction** (batch total good < total demand): batch blocks
+  as a unit; member-satisfaction allocation and shortfall handling DEFERRED ENTIRELY to Phase 9.
+  Seam: `lib/print-3d/service.ts`, `requirePrint3DBlocker` via `completePrint3D` (batch) under-demand branch.
+- **UI:** Block button (Phase 9 tooltip) and under-demand completion surface the seam.
+- **Phase 9 wiring:** Also add `Blocked` to `getPrint3DViewData` candidacy filter
+  (`state: { in: ["Ready", "Started", "Blocked"] }`) once the blocker subsystem lands,
+  so blocked print steps appear in the grid.
+- **Trigger:** Phase 9 blocker subsystem lands. Replace `requirePrint3DBlocker` body
+  with real blocker creation; remove the `Print3DBlockerCreationNotAvailableError` throw.
+
+---
+
 ## Receiving (Phase 7)
 
 - **markReceived, Short branch** (received < ordered, nothing further coming):

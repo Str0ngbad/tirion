@@ -13,6 +13,7 @@ import { buildReceiveProcess } from "./process-builders/receive";
 import { buildMachineProcess } from "./process-builders/machine";
 import { buildBlackenProcess } from "./process-builders/blacken";
 import { buildPaintProcess } from "./process-builders/paint";
+import { buildPrint3DProcess } from "./process-builders/print-3d";
 import { fetchMachineHistory } from "@/lib/queries/machine-history";
 import type { WorkOrderDetail, DetailRoutingStep, BatchContextData } from "./types";
 
@@ -21,6 +22,7 @@ const RECEIVE_CODE = "RECEIVE";
 const MACHINE_CODE = "MACHINE";
 const BLACKEN_CODE = "BLACKEN";
 const PAINT_CODE = "PAINT";
+const PRINT_3D_CODE = "PRINT_3D";
 const ACTIVE_STATES = new Set(["Ready", "Started"]);
 
 function topLevelRef(
@@ -318,6 +320,23 @@ export async function getWorkOrderDetail(
       })
     : undefined;
 
+  // PRINT_3D process layer
+  const print3dStep = wo.steps.find((s) => s.processType.processCode === PRINT_3D_CODE);
+  const print3dProcess = print3dStep
+    ? buildPrint3DProcess({
+        print3dStep: {
+          workOrderStepId: print3dStep.workOrderStepId,
+          state: print3dStep.state,
+          startedAt: print3dStep.startedAt ?? null,
+          completedAt: print3dStep.completedAt ?? null,
+          completedQty: print3dStep.completedQty ?? null,
+          scrapQty: print3dStep.scrapQty ?? null,
+          assignedUserId: print3dStep.assignedUserId ?? null,
+          assignedUser: print3dStep.assignedUser ?? null,
+        },
+      })
+    : undefined;
+
   return {
     wo: {
       workOrderId: wo.workOrderId,
@@ -361,6 +380,7 @@ export async function getWorkOrderDetail(
       ...(machineProcess ? { MACHINE: machineProcess } : {}),
       ...(blackenProcess ? { BLACKEN: blackenProcess } : {}),
       ...(paintProcess ? { PAINT: paintProcess } : {}),
+      ...(print3dProcess ? { PRINT_3D: print3dProcess } : {}),
     },
     part: partLayer,
     entityAuditLog,

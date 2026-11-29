@@ -141,12 +141,24 @@ export type PaintProcessData = {
   completedAt: Date | null;
 };
 
+export type Print3DProcessData = {
+  print3dStepId: number;
+  print3dStepState: string;
+  startedAt: Date | null;
+  completedAt: Date | null;
+  completedQty: Decimal | null;
+  scrapQty: Decimal | null;
+  assignedUserId: number | null;
+  assignedUserDisplayName: string | null;
+};
+
 export type ProcessLayerData = {
   PURCHASE?: PurchaseProcessData;
   RECEIVE?: ReceiveProcessData;
   MACHINE?: MachineProcessData;
   BLACKEN?: BlackenProcessData;
   PAINT?: PaintProcessData;
+  PRINT_3D?: Print3DProcessData;
 };
 
 export type WONoteEntry = {
