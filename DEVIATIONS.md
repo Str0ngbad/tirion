@@ -2849,3 +2849,43 @@ None — UI/read-path change; no business-logic or transaction tests apply per t
 approach. Type-check green.
 
 ---
+
+## 2026-11-28 — Defer machine-scheduling fields (machine req/assign, time estimates, eng notes) to Rev 2
+
+**Phase:** Phase 8 — Machining Lens
+**Spec section:** spec/machining_lens_spec.md
+**Discovered by:** Owner decision at Machining Lens kickoff.
+**Status:** Resolved — deferred by owner decision
+**Commit:** 7f8e36126df8b32cec0b2d84c825686a9224c5a7
+
+### What was discovered
+
+The original machining_lens_spec.md included machine-scheduling fields in
+the Rev 1 Grid Columns table and Side Panel process section: Machine Required,
+Machine Assignment, Setup Time Estimate (engineering estimate + operator
+revision), Machining Time Estimate (engineering + operator revision), and
+Engineering Notes.
+
+These fields require a scheduling subsystem (machine capacity model, time-block
+reservation, operator-revision storage on the routing template step) that is not
+in Rev 1 scope. The spec also incorrectly claimed Machining was "the first
+process lens built" and "establishes the pattern" — Purchasing (Phase 6) and
+Receiving (Phase 7) already established the pattern.
+
+### Resolution
+
+Owner decision: remove machine-scheduling fields from Rev 1 scope. Keep in Rev 1:
+Operator Assignment (WorkOrderStep.assignedUserId), Process Sub-Status,
+Previous Production History (read-only), Process Notes.
+Fix the stale "first lens / establishes the pattern" claim.
+Deferred fields explicitly noted in spec with "Deferred to Rev 2" callouts.
+
+### Files affected
+
+spec/machining_lens_spec.md
+
+### Tests reconciled?
+
+None — spec-only fold; no business-logic or transaction tests apply.
+
+---
