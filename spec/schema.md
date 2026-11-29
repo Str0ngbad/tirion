@@ -304,10 +304,11 @@ list):**
 **Notes:**
 - ProcessTypes are locked in Rev 1 — view-only via the configuration surface.
   See `configuration_management_spec.md`.
-- Five of the nine ProcessTypes have dedicated execution lenses (Purchasing,
-  Receiving, Machining, Assembly, Distribution). The other four (Weld,
-  Blacken, Paint, 3D Print) appear in routing templates but are managed
-  via Operations Lens / Project View with anchor + filter support.
+- All nine ProcessTypes have dedicated execution lenses (Purchasing,
+  Receiving, Machining, Blacken, Paint, 3D Print, Weld, Assembly,
+  Distribution). See `spec/process_lens_addendum.md` for lens shapes.
+  Previously five had lenses; the remaining four now have lenses per the
+  owner decision documented in that addendum.
 - Inspect and Finish are NOT Rev 1 ProcessTypes (no execution lenses
   defined; would create orphaned types).
 - StockFulfillment is NOT a ProcessType — it is a planning gate, not a

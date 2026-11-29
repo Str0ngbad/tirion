@@ -488,6 +488,10 @@ Build the remaining process-specific execution lenses per their specs.
 
 **Tasks:**
 - Machining Lens per `spec/machining_lens_spec.md`
+- Blacken Lens per `spec/process_lens_addendum.md` (outside-vendor; Ready → Sent → Received → Complete)
+- Paint Lens per `spec/process_lens_addendum.md` (single-stage: Ready → Complete)
+- 3D Print Lens per `spec/process_lens_addendum.md` (Ready → Started → Complete + scrap)
+- Weld Lens per `spec/process_lens_addendum.md` (children-gated; spec detail deferred to Assembly build)
 - Assembly Lens per `spec/assembly_lens_spec.md`
 - Distribution Lens per `spec/distribution_lens_spec.md`
 - Operations Lens per `spec/operations_lens_spec.md` (cross-process view)
@@ -495,7 +499,7 @@ Build the remaining process-specific execution lenses per their specs.
   state-change modal, inline edits)
 
 **Exit criteria:**
-- All execution lenses functional
+- All nine execution lenses functional
 - Step state transitions work correctly across all process types
 - Operations Lens shows shop state across all processes
 - Purchasing → Receiving → execution flow is end-to-end functional
