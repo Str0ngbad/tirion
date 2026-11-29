@@ -49,6 +49,19 @@ Phase 9 wires a checklist rather than re-deriving each lens cold.
 
 ---
 
+## Paint (Phase 8)
+
+- **blockPaint, operator-initiated** (quality issue / surface defect / rework needed — note +
+  Local/Escalated; preBlockerState=Ready): must transition Ready → Blocked and create a standard
+  blocker record. Currently throws the guarded seam error.
+  Seam: `lib/paint/service.ts`, `requirePaintBlocker` via `blockPaint`.
+- **Phase 9 wiring:** Also add `Blocked` to `getPaintViewData` candidacy filter
+  (`state: { in: ["Waiting", "Ready", "Blocked"] }`) once the blocker subsystem lands.
+- **Trigger:** Phase 9 blocker subsystem lands. Replace `requirePaintBlocker` body
+  with real blocker creation; remove the `PaintBlockerCreationNotAvailableError` throw.
+
+---
+
 ## Receiving (Phase 7)
 
 - **markReceived, Short branch** (received < ordered, nothing further coming):

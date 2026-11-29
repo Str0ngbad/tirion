@@ -5,7 +5,7 @@ import { ExternalLink, ChevronDown, ChevronRight, Check } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { CollapsibleSection } from "./collapsible-section";
-import type { ProcessLayerData, PurchaseProcessData, ReceiveProcessData, MachineProcessData, BlackenProcessData, StepNoteEntry } from "@/lib/detail/types";
+import type { ProcessLayerData, PurchaseProcessData, ReceiveProcessData, MachineProcessData, BlackenProcessData, PaintProcessData, StepNoteEntry } from "@/lib/detail/types";
 import {
   useMarkOnHand,
   useUpdateSubStatus,
@@ -827,7 +827,39 @@ export function PanelProcessSection({ process, activeProcessCode, workOrderId, b
     );
   }
 
+  if (activeProcessCode === "PAINT" && process.PAINT) {
+    return (
+      <CollapsibleSection id="section-paint" title="Paint" defaultExpanded={true}>
+        <PaintContent data={process.PAINT} workOrderId={workOrderId} />
+      </CollapsibleSection>
+    );
+  }
+
   return null;
+}
+
+function PaintContent({
+  data,
+  workOrderId,
+}: {
+  data: PaintProcessData;
+  workOrderId: number;
+}) {
+  return (
+    <div className="flex flex-col">
+      <SubGroupLabel label="Status" />
+      <FieldRow label="State">
+        <span className="text-xs">{data.paintStepState}</span>
+      </FieldRow>
+      {data.completedAt && (
+        <FieldRow label="Completed">
+          <span className="text-xs tabular-nums">{formatDate(data.completedAt)}</span>
+        </FieldRow>
+      )}
+
+      <ProcessNotesSubGroup workOrderId={workOrderId} stepId={data.paintStepId} />
+    </div>
+  );
 }
 
 function BlackenContent({

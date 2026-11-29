@@ -235,6 +235,9 @@ async function seedAuditActions() {
     { actionName: "BlackenSent", category: "WO", description: "Blacken step transitioned Ready → Started: parts sent to outside blackener (sentQty recorded)" },
     { actionName: "BlackenReceived", category: "WO", description: "Blacken step transitioned Started → Complete: parts received back from blackener (completedQty recorded)" },
 
+    // Paint (1)
+    { actionName: "PaintCompleted", category: "WO", description: "Paint step transitioned Ready → Complete: single-stage paint operation marked done" },
+
     // Notes (3)
     { actionName: "WorkOrderNoteAdded", category: "WO", description: "Note added to a Work Order" },
     { actionName: "WorkOrderNoteEdited", category: "WO", description: "Work Order note text edited in place" },

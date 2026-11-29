@@ -134,11 +134,19 @@ export type BlackenProcessData = {
   completedAt: Date | null;
 };
 
+export type PaintProcessData = {
+  paintStepId: number;
+  paintStepState: string;
+  startedAt: Date | null;
+  completedAt: Date | null;
+};
+
 export type ProcessLayerData = {
   PURCHASE?: PurchaseProcessData;
   RECEIVE?: ReceiveProcessData;
   MACHINE?: MachineProcessData;
   BLACKEN?: BlackenProcessData;
+  PAINT?: PaintProcessData;
 };
 
 export type WONoteEntry = {

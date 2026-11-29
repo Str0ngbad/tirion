@@ -24,6 +24,7 @@ export type DetailPanelSurface =
   | "receiving"
   | "machining"
   | "blacken"
+  | "paint"
   | "assembly"
   | "distribution"
   | "partsMaster"
@@ -40,6 +41,7 @@ const SURFACE_PROCESS: Partial<Record<DetailPanelSurface, string>> = {
   receiving: "RECEIVE",
   machining: "MACHINE",
   blacken: "BLACKEN",
+  paint: "PAINT",
   assembly: "ASSEMBLY",
   distribution: "DISTRIBUTION",
 };
