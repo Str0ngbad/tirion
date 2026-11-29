@@ -11,7 +11,8 @@ import {
 import { buildPurchaseProcess } from "./process-builders/purchase";
 import { buildReceiveProcess } from "./process-builders/receive";
 import { buildMachineProcess } from "./process-builders/machine";
-import type { WorkOrderDetail, DetailRoutingStep, BatchContextData, MachineHistoryEntry } from "./types";
+import { fetchMachineHistory } from "@/lib/queries/machine-history";
+import type { WorkOrderDetail, DetailRoutingStep, BatchContextData } from "./types";
 
 const PURCHASE_CODE = "PURCHASE";
 const RECEIVE_CODE = "RECEIVE";
@@ -266,29 +267,7 @@ export async function getWorkOrderDetail(
   const machineStep = wo.steps.find((s) => s.processType.processCode === MACHINE_CODE);
   let machineProcess = undefined;
   if (machineStep) {
-    const history = await prisma.workOrderStep.findMany({
-      where: {
-        processType: { processCode: MACHINE_CODE },
-        state: "Complete",
-        workOrder: { partId: wo.partId },
-        NOT: { workOrderId: wo.workOrderId },
-      },
-      include: {
-        workOrder: { include: { project: { select: { projectNumber: true } } } },
-        assignedUser: { select: { displayName: true } },
-      },
-      orderBy: { completedAt: "desc" },
-      take: 50,
-    });
-
-    const historyEntries: MachineHistoryEntry[] = history.map((h) => ({
-      workOrderId: h.workOrderId,
-      projectNumber: h.workOrder.project.projectNumber,
-      completedAt: h.completedAt!,
-      completedQty: h.completedQty!,
-      scrapQty: h.scrapQty ?? null,
-      operatorDisplayName: h.assignedUser?.displayName ?? null,
-    }));
+    const historyEntries = await fetchMachineHistory(wo.partId, [wo.workOrderId]);
 
     machineProcess = buildMachineProcess({
       machineStep: {
