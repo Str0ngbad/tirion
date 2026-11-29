@@ -317,7 +317,7 @@ function UpstreamStatus({ purchaseState, receiveState }: { purchaseState: string
 // ─── Main page ────────────────────────────────────────────────────────────────
 
 export default function MachiningPage() {
-  const { data, isLoading, isError } = useMachiningViewData();
+  const { data, isLoading, isFetching, isError } = useMachiningViewData();
   const startMachining = useStartMachining();
   const completeMachining = useCompleteMachining();
   const updateSubStatus = useUpdateMachiningSubStatus();
@@ -508,11 +508,11 @@ export default function MachiningPage() {
               Failed to load machining data.
             </div>
           )}
-          {!isLoading && !isError && filteredRows.length === 0 && (
+          {!isLoading && !isFetching && !isError && filteredRows.length === 0 && (
             <div className="flex flex-col items-center justify-center h-48 gap-2 text-muted-foreground">
               <Wrench className="h-8 w-8 opacity-30" />
-              <p className="text-sm">No machining work orders ready or in progress.</p>
-              <p className="text-xs opacity-70">Rows appear here when a Machine step reaches Ready or Started.</p>
+              <p className="text-sm">No machining work orders in progress.</p>
+              <p className="text-xs opacity-70">Rows appear here when a Machine step is Waiting, Ready, or Started.</p>
             </div>
           )}
           {!isLoading && !isError && filteredRows.length > 0 && (

@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { apiFetch } from "./client";
 
 export type MachiningRowWire = {
@@ -51,6 +51,7 @@ export function useMachiningViewData() {
     queryKey: [MACHINING_QUERY_KEY],
     queryFn: () => apiFetch<MachiningViewResponse>("/api/v1/machining"),
     staleTime: 0,
+    placeholderData: keepPreviousData,
   });
 }
 
