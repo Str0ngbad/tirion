@@ -22,27 +22,40 @@ unattended runtime, and operator bandwidth.
 
 ## Visibility Rules
 
-A Production Row appears in the Machining Lens when ALL of the following
-are true:
+The Machining Lens operates as a **pipeline view**: rows appear as soon as the
+Machine step is in Waiting, Ready, or Started state, so production managers can
+see what is coming before it is executable. This differs from lenses that show only
+the active step (Purchasing, Receiving).
+
+A Production Row appears in the Machining Lens when ALL of the following are true:
 - WOStatus = `Open`
-- Active routing step has `processType = Machine`
-- Active step state is Ready or Started
+- The WO has a Machine step whose state is `Waiting`, `Ready`, or `Started`
 - Parent Project is Active (not Archived)
 - WO is not Cancelled
 
-**Clarification:** "Active routing step has processType = Machine" means the Machine
-step IS the active step — its state is therefore Ready or Started. A Machine step in
-state Waiting is not the active step (an upstream step is still active), so the WO
-does not appear here; it appears in whichever upstream lens owns that step. A Blocked
-Machine step is excluded in Rev 1 because the blocker subsystem (Phase 9) is not yet
-built; once Phase 9 lands, Blocked rows will be added to this lens (see
-BLOCKER_SEAMS.md Machining section).
+**State meanings in this lens:**
+- **Waiting** — upstream steps are not yet complete; material may still be in
+  purchasing or receiving. The row is a planning row: all fields are read-only
+  (no Start action). Waiting rows are hidden by the "Include Waiting" toolbar toggle
+  when operators want to see only executable work.
+- **Ready** — all prior steps are complete; the Machine step can begin. Start action
+  is available.
+- **Started** — machining is in progress. Complete and Block actions are available.
+
+**Toolbar toggle — Include Waiting (default ON):** When ON, Waiting rows are
+visible alongside Ready and Started. When OFF, Waiting rows are hidden client-side.
+The toggle default is ON because production managers use this lens for queue planning.
+Machinists who want only actionable work toggle it OFF.
 
 A Production Row leaves this lens when:
 - The Machine step is marked Complete (advances to next step), OR
 - The Machine step is Skipped (e.g., cascade-skip from upstream Fulfill from
   Stock — handled in Stock Fulfillment, not here), OR
 - The WO is Cancelled (terminal state — excluded from operational visibility)
+
+**Blocked state (Phase 9):** A Blocked Machine step is excluded in Rev 1 because the
+blocker subsystem is not yet built. Once Phase 9 lands, Blocked rows will be added
+here (see BLOCKER_SEAMS.md Machining section).
 
 Cancelled WOs are excluded from this lens entirely.
 
@@ -58,22 +71,24 @@ WO is the unit when standalone.
 
 ## Grid Columns
 
-| Column | Notes |
-|--------|-------|
-| Part Number | |
-| Part Name | |
-| Project ID | |
-| Quantity | WO demand quantity |
-| Raw Material Specification | From Part's MaterialSpec |
-| Material Allocated | Whether material is reserved for this WO |
-| Material ETA | If material not yet received |
-| Purchasing / Receiving Status | Upstream state context |
-| Priority | Global WO priority |
-| Due Date | |
-| Process State | Waiting / Ready / Started / Complete / Blocked |
-| Operator Assignment | Who is running this WO (WorkOrderStep.assignedUserId) |
-| Process Sub-Status | Operator context within a state |
-| Flag Indicator | Row Indicators per `terminology_lock.md` Cluster 9: Red Flag (Blocker), Yellow Flag (Definition Change Flag). White Flag (Supply Order Exception) does NOT apply in this lens. Display order: Red → Yellow |
+| Column | Default Visible | Notes |
+|--------|-----------------|-------|
+| Part Number | Yes | |
+| Part Name | Yes | |
+| Project ID | Yes | |
+| Quantity | Yes | WO demand quantity |
+| Raw Material Spec | Yes | Combined: `stockSize materialSpecName` from Part's stockSize + MaterialSpec |
+| Length | Yes | Part's blankLength (per-piece blank length) |
+| Proc Type | Yes | Part's ProcurementCategory name |
+| Next Process | Yes | Process step after Machine in the routing (ProcessTypeChip, xs size) |
+| Material Allocated | No | Whether material is reserved for this WO |
+| Material ETA | No | If material not yet received |
+| Purchasing / Receiving Status | No | Upstream state context |
+| Priority | Yes | Global WO priority |
+| Due Date | Yes | |
+| Process State | Yes | Waiting / Ready / Started / Blocked; actions gated by state (see Operator Actions) |
+| Process Sub-Status | No | Operator context within a state |
+| Flag Indicator | Yes | Row Indicators per `terminology_lock.md` Cluster 9: Red Flag (Blocker), Yellow Flag (Definition Change Flag). White Flag (Supply Order Exception) does NOT apply in this lens. Display order: Red → Yellow |
 
 **Deferred to Rev 2:** Machine Required, Machine Assignment, Setup Time Estimate (engineering + operator revision), Machining Time Estimate (engineering + operator revision). These machine-scheduling fields require a scheduling subsystem not in Rev 1 scope.
 
@@ -97,6 +112,7 @@ process type color throughout the system).
 ## Operator Actions
 
 **State transitions (in grid or side panel):**
+- Waiting → no transition available (read-only planning row; Start is gated to Ready)
 - Ready → Started (begin setup/machining)
 - Started → Complete (opens completion dialog)
 - Started → Blocked (opens blocker creation)
