@@ -2849,3 +2849,115 @@ None — UI/read-path change; no business-logic or transaction tests apply per t
 approach. Type-check green.
 
 ---
+
+## 2026-11-28 — Defer machine-scheduling fields (machine req/assign, time estimates, eng notes) to Rev 2
+
+**Phase:** Phase 8 — Machining Lens
+**Spec section:** spec/machining_lens_spec.md
+**Discovered by:** Owner decision at Machining Lens kickoff.
+**Status:** Resolved — deferred by owner decision
+**Commit:** 7f8e36126df8b32cec0b2d84c825686a9224c5a7
+
+### What was discovered
+
+The original machining_lens_spec.md included machine-scheduling fields in
+the Rev 1 Grid Columns table and Side Panel process section: Machine Required,
+Machine Assignment, Setup Time Estimate (engineering estimate + operator
+revision), Machining Time Estimate (engineering + operator revision), and
+Engineering Notes.
+
+These fields require a scheduling subsystem (machine capacity model, time-block
+reservation, operator-revision storage on the routing template step) that is not
+in Rev 1 scope. The spec also incorrectly claimed Machining was "the first
+process lens built" and "establishes the pattern" — Purchasing (Phase 6) and
+Receiving (Phase 7) already established the pattern.
+
+### Resolution
+
+Owner decision: remove machine-scheduling fields from Rev 1 scope. Keep in Rev 1:
+Operator Assignment (WorkOrderStep.assignedUserId), Process Sub-Status,
+Previous Production History (read-only), Process Notes.
+Fix the stale "first lens / establishes the pattern" claim.
+Deferred fields explicitly noted in spec with "Deferred to Rev 2" callouts.
+
+### Files affected
+
+spec/machining_lens_spec.md
+
+### Tests reconciled?
+
+None — spec-only fold; no business-logic or transaction tests apply.
+
+---
+
+## Machining Lens: batch scrap attribution — lead member only
+
+**Phase:** 8
+**Spec ref:** spec/machining_lens_spec.md
+**Commit:** 2c8b42d
+**Status:** Captured — gap note
+
+### Discovery
+
+The spec does not specify how total scrap quantity should be attributed across batch
+members when completing a batch machine step.
+
+### Analysis
+
+The `scrapQty` field lives on `WorkOrderStep` (per-step). For a batch completion the
+caller provides one aggregate scrap qty. The simplest defensible approach is to record
+the whole batch scrap on the lead member's step (index 0) and leave other members at
+null, matching how `completedQty` is recorded per-member.
+
+### Resolution
+
+Recorded lead-member-only as working assumption. If Phase 9 / reporting needs
+per-member scrap tracking, this entry will be revisited.
+
+---
+
+## 2026-11-28 — Broaden Machining visibility to a pipeline (include Waiting, toggle to hide)
+
+**Phase:** Phase 8 — Machining Lens
+**Spec section:** spec/machining_lens_spec.md
+**Discovered by:** Implementation — building the candidacy query exposed a planning gap.
+**Status:** Resolved — spec updated and implementation complete (commit 1118fd3).
+**Commit:** c4eb01204ddf2273f09b58d03b2bce27e1741b0b
+
+### What was discovered
+
+The original Visibility Rules limited the Machining Lens to Ready and Started steps
+only. During implementation, it became clear this creates a blind spot: production
+managers and lead machinists need to see what is coming (Waiting steps) alongside
+what is executable, in order to plan machine utilization and anticipate material
+readiness. The original "active step only" rule is correct for Purchasing and
+Receiving (where the lens only owns actionable rows), but Machining benefits from a
+pipeline view because setup sequencing and unattended-runtime planning require
+forward visibility.
+
+Additionally, the original spec did not describe the Raw Material Spec column as
+combined (stockSize + materialSpecName), and did not list Length, Proc Type, or Next
+Process as columns — all of which are directly available on the Part relation and
+provide useful planning context in the queue.
+
+### Resolution
+
+Spec updated to pipeline model: a row appears when the Machine step is Waiting,
+Ready, or Started. Waiting rows are read-only (no Start action). Toolbar toggle
+"Include Waiting" (default ON) lets operators filter to executable-only. Grid column
+table updated to reflect new columns (Length, Proc Type, Next Process) and correct
+default-visible set. Implementation in feat commit follows.
+
+### Files affected
+
+- `spec/machining_lens_spec.md` — Visibility Rules, Grid Columns, Operator Actions
+- `lib/machining/service.ts` — candidacy filter extended to include Waiting
+- `lib/machining/types.ts` — new fields: blankLength, procurementCategoryName, nextProcess
+- `lib/api/machining.ts` — MachiningRowWire extended with same 3 fields
+- `app/(machining)/machining/page.tsx` — columns, toggle, ProcessStateCell gating
+
+### Tests reconciled?
+
+_Update or add tests for the changed behavior, or note why none are needed._
+
+---

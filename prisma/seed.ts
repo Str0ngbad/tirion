@@ -225,6 +225,12 @@ async function seedAuditActions() {
     { actionName: "ProcessTypeSubStatusesReordered", category: "Configuration", description: "ProcessTypeSubStatus displayOrder values updated via drag-to-reorder" },
     { actionName: "ProcurementCategoriesReordered", category: "Configuration", description: "ProcurementCategory displayOrder values updated via drag-to-reorder" },
 
+    // Machining (4)
+    { actionName: "MachineStarted", category: "WO", description: "Machine step transitioned Ready → Started (machining begun)" },
+    { actionName: "MachineCompleted", category: "WO", description: "Machine step transitioned Started → Complete with completedQty and scrapQty recorded" },
+    { actionName: "MachineSubStatusUpdated", category: "WO", description: "Machine step sub-status or note updated from the Machining Lens" },
+    { actionName: "OperatorAssigned", category: "WO", description: "Operator assigned or cleared on a Machine step (WorkOrderStep.assignedUserId)" },
+
     // Notes (3)
     { actionName: "WorkOrderNoteAdded", category: "WO", description: "Note added to a Work Order" },
     { actionName: "WorkOrderNoteEdited", category: "WO", description: "Work Order note text edited in place" },

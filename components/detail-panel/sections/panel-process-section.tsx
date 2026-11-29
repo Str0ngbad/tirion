@@ -5,7 +5,7 @@ import { ExternalLink, ChevronDown, ChevronRight, Check } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { CollapsibleSection } from "./collapsible-section";
-import type { ProcessLayerData, PurchaseProcessData, ReceiveProcessData, StepNoteEntry } from "@/lib/detail/types";
+import type { ProcessLayerData, PurchaseProcessData, ReceiveProcessData, MachineProcessData, StepNoteEntry } from "@/lib/detail/types";
 import {
   useMarkOnHand,
   useUpdateSubStatus,
@@ -16,6 +16,8 @@ import {
   useAddStepNote,
   useVendorList,
 } from "@/lib/api/detail-panel";
+import { useSetOperatorAssignment } from "@/lib/api/machining";
+import { useUsers } from "@/lib/api/users";
 
 // ─── Shared primitives ─────────────────────────────────────────────────────────
 
@@ -617,6 +619,160 @@ function ReceivingContent({
   );
 }
 
+// ─── Machining section content ─────────────────────────────────────────────────
+
+function OperatorPicker({
+  assignedUserId,
+  workOrderId,
+  batchId,
+}: {
+  assignedUserId: number | null;
+  workOrderId: number;
+  batchId?: number | null;
+}) {
+  const setOperator = useSetOperatorAssignment();
+  const { data: users } = useUsers({ active: "true" });
+  const [open, setOpen] = useState(false);
+  const isLoading = setOperator.isPending;
+
+  const currentUser = users?.find((u) => u.userId === assignedUserId);
+
+  return (
+    <div className="relative inline-block">
+      <button
+        type="button"
+        disabled={isLoading}
+        onClick={() => setOpen((p) => !p)}
+        className="inline-flex items-center gap-1 text-xs border border-border/60 rounded px-1.5 py-0.5 hover:bg-muted/40 transition-colors disabled:opacity-50 max-w-[180px] truncate"
+      >
+        <span className="truncate">{isLoading ? "Saving…" : (currentUser?.displayName ?? "(unassigned)")}</span>
+        <ChevronDown className="h-3 w-3 text-muted-foreground shrink-0" />
+      </button>
+      {open && (
+        <div className="absolute left-0 top-full mt-0.5 z-50 bg-popover border border-border rounded shadow-md py-0.5 min-w-[180px] max-h-56 overflow-auto">
+          <button
+            type="button"
+            className="w-full text-left px-3 py-1.5 text-xs hover:bg-muted/60 text-muted-foreground"
+            onClick={() => { setOpen(false); setOperator.mutate({ workOrderId, userId: null, batchId }); }}
+          >
+            (unassigned)
+          </button>
+          {(users ?? []).map((u) => (
+            <button
+              key={u.userId}
+              type="button"
+              className={`w-full text-left px-3 py-1.5 text-xs hover:bg-muted/60 ${u.userId === assignedUserId ? "font-medium" : ""}`}
+              onClick={() => { setOpen(false); setOperator.mutate({ workOrderId, userId: u.userId, batchId }); }}
+            >
+              {u.displayName}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MachiningContent({
+  data,
+  workOrderId,
+  batchId,
+}: {
+  data: MachineProcessData;
+  workOrderId: number;
+  batchId?: number | null;
+}) {
+  const [historyExpanded, setHistoryExpanded] = useState(false);
+
+  return (
+    <div className="flex flex-col">
+
+      {/* 1. Status sub-group ──────────────────────────────────────── */}
+      <SubGroupLabel label="Status" />
+      <FieldRow label="State">
+        <span className="text-xs">{data.machineStepState}</span>
+      </FieldRow>
+      {data.startedAt && (
+        <FieldRow label="Started">
+          <span className="text-xs tabular-nums">{formatDate(data.startedAt)}</span>
+        </FieldRow>
+      )}
+      {data.completedAt && (
+        <>
+          <FieldRow label="Completed">
+            <span className="text-xs tabular-nums">{formatDate(data.completedAt)}</span>
+          </FieldRow>
+          <FieldRow label="Good Qty">
+            <span className="font-mono tabular-nums text-xs">{String(data.completedQty ?? "—")}</span>
+          </FieldRow>
+          {data.scrapQty && (
+            <FieldRow label="Scrap Qty">
+              <span className="font-mono tabular-nums text-xs text-amber-600 dark:text-amber-400">{String(data.scrapQty)}</span>
+            </FieldRow>
+          )}
+        </>
+      )}
+
+      {/* 2. Operator sub-group ────────────────────────────────────── */}
+      <SubGroupLabel label="Operator" />
+      <FieldRow label="Operator">
+        <OperatorPicker
+          assignedUserId={data.assignedUserId}
+          workOrderId={workOrderId}
+          batchId={batchId}
+        />
+      </FieldRow>
+
+      {/* 3. Previous Production History (collapsed) ──────────────── */}
+      <div className="border-t border-border/30 mt-2 pt-2">
+        <button
+          type="button"
+          onClick={() => setHistoryExpanded((p) => !p)}
+          className="w-full flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70 hover:text-foreground/80 transition-colors mb-1"
+        >
+          <span>Previous Production History</span>
+          {historyExpanded ? (
+            <ChevronDown className="h-3 w-3" />
+          ) : (
+            <ChevronRight className="h-3 w-3" />
+          )}
+        </button>
+        {historyExpanded && (
+          <div className="flex flex-col gap-1.5">
+            {data.previousProductionHistory.length === 0 ? (
+              <p className="text-xs text-muted-foreground/40 italic">No prior runs for this part.</p>
+            ) : (
+              data.previousProductionHistory.map((h, i) => (
+                <div key={i} className="text-xs bg-muted/20 rounded p-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-muted-foreground">{h.projectNumber}</span>
+                    <span className="text-muted-foreground/60">{formatDate(h.completedAt)}</span>
+                  </div>
+                  <div className="flex items-center gap-3 mt-0.5">
+                    <span>Good: <strong className="tabular-nums">{String(h.completedQty)}</strong></span>
+                    {h.scrapQty && (
+                      <span className="text-amber-600 dark:text-amber-400">Scrap: <strong className="tabular-nums">{String(h.scrapQty)}</strong></span>
+                    )}
+                  </div>
+                  {h.operatorDisplayName && (
+                    <p className="text-[10px] text-muted-foreground mt-0.5">{h.operatorDisplayName}</p>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* 4. Process Notes (collapsed, append-only) ────────────────── */}
+      <ProcessNotesSubGroup
+        workOrderId={workOrderId}
+        stepId={data.machineStepId}
+      />
+    </div>
+  );
+}
+
 // ─── Main export ───────────────────────────────────────────────────────────────
 
 type Props = {
@@ -644,6 +800,18 @@ export function PanelProcessSection({ process, activeProcessCode, workOrderId, b
       <CollapsibleSection id="section-receiving" title="Receiving" defaultExpanded={true}>
         <ReceivingContent
           data={process.RECEIVE}
+          workOrderId={workOrderId}
+          batchId={batchId}
+        />
+      </CollapsibleSection>
+    );
+  }
+
+  if (activeProcessCode === "MACHINE" && process.MACHINE) {
+    return (
+      <CollapsibleSection id="section-machining" title="Machining" defaultExpanded={true}>
+        <MachiningContent
+          data={process.MACHINE}
           workOrderId={workOrderId}
           batchId={batchId}
         />

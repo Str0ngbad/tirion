@@ -1162,7 +1162,7 @@ export default function ReceivingPage() {
           </span>
         );
       case "project":
-        return <ProjectBadge projectNumbers={row.projectNumbers} projectColors={row.projectColors} />;
+        return <ProjectBadge projectNumbers={row.projectNumbers} projectColors={row.projectColors} batchId={row.batchId} />;
       case "batch":
         return row.rowType === "Batch"
           ? <span className="text-muted-foreground">Batch({row.workOrderIds.length})</span>
