@@ -2849,3 +2849,49 @@ None — UI/read-path change; no business-logic or transaction tests apply per t
 approach. Type-check green.
 
 ---
+
+## 2026-11-29 — All nine ProcessTypes get dedicated Rev 1 lenses (was five)
+
+**Phase:** Phase 8 — Machining Lens and Remaining Execution Lenses
+**Spec section:** spec/configuration_management_spec.md
+**Discovered by:** Owner review during Machining lens build
+**Status:** Resolved — spec updated, addendum created (commit 65d05d2)
+**Commit:** 65d05d23c455addb0fcb68fef20819fe3f85b621
+
+### What was discovered
+
+The original spec limited dedicated execution lenses to five ProcessTypes
+(Purchasing, Receiving, Machining, Assembly, Distribution) and managed the
+other four (Weld, Blacken, Paint, 3D Print) via Operations Lens / Project
+View. The stated reasons were operator computer-literacy constraints and
+a Rev 2 deferral for 3D Print — all org-specific idiosyncrasies.
+
+Owner decision: these rationales do not belong in a portfolio build. All
+nine processes get first-class execution lenses in Rev 1.
+
+### Resolution
+
+- Revised `spec/configuration_management_spec.md` ProcessTypes section:
+  all nine have dedicated lenses; superseded rationale preserved as a
+  noted-not-standing block.
+- Revised `spec/schema.md` ProcessType notes: same correction.
+- Updated `BUILD_ROADMAP.md` Phase 8: added Blacken, Paint, 3D Print, Weld.
+- Created `spec/process_lens_addendum.md` documenting lens shapes:
+  Blacken (outside-vendor Ready→Sent→Received→Complete, no scrap),
+  Paint (single-stage Ready→Complete, no qty),
+  3D Print (Ready→Started→Complete + scrap, no raw-material column),
+  Weld (children-gated, detail deferred to Assembly build).
+  Also documents children gate as shared WO-level behavior with an open
+  question on current enforcement.
+
+### Files affected
+
+spec/configuration_management_spec.md, spec/schema.md, BUILD_ROADMAP.md,
+spec/process_lens_addendum.md (new)
+
+### Tests reconciled?
+
+Documentation-only change. No code, schema, or business logic touched.
+No tests apply.
+
+---
