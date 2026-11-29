@@ -3007,3 +3007,35 @@ default-visible set. Implementation in feat commit follows.
 _Update or add tests for the changed behavior, or note why none are needed._
 
 ---
+
+---
+
+## Distribution demand semantics — Cycle 1 scope cut
+
+**Phase:** 8
+**Deviates-From:** spec/distribution_lens_spec.md
+**Commit:** f77c80a
+**Status:** Accepted scope cut (not a defect)
+
+### What the spec says
+
+Distribution Rules §"Produced ≥ Demand": "System allocates quantities to projects in priority order" — implying cross-project pooling where a single produced batch is rationed across all projects demanding the same part, filling highest-priority projects first, with the residual going to stock.
+
+### What was built
+
+`distribute()` treats the WO's own `quantity` (standalone) or Σ of batch-member quantities (batch) as the total demand. When produced ≥ demand, each demanding WO/member is filled in full and the remainder routes to `Part.stockCount`. There is no cross-project pooling, no priority-order rationing.
+
+### Why this is acceptable for Rev 1
+
+Full cross-project allocation requires a material-handling model (OnHand / Allocated / Available slots) to know which of several open WOs for the same part are "consuming" a given production run. That model is explicitly deferred to Rev 2 per `BUILD_ROADMAP.md`. In Rev 1 a WO is compiled against specific demand; the production run that fulfils it was started for that WO, so the WO/batch is the natural demand boundary. Excess → `Part.stockCount` is consistent with the spec's own note ("stock quantities updated") and resolves the open question flagged in `spec/open-questions.md` around cross-project stock attribution.
+
+**Priority clarification:** priority governs ONLY rationing under shortfall. When produced ≥ demand, every demanding WO is filled in full — priority is therefore irrelevant in the happy path. Priority-order rationing is the Phase 9 split/adjust/reorder path (shortfall → Blocked), not an in-lens allocation step in Cycle 1.
+
+### Resolution path
+
+Rev 2 material-handling model. No code changes needed in Rev 1. `distribute()` already seams to Phase 9 on shortfall — that seam is the correct intercept point for future cross-project rationing logic.
+
+### Files affected
+
+- `lib/distribution/service.ts` — `distribute()`
+

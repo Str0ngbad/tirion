@@ -67,9 +67,13 @@ defined in Stock Fulfillment spec — same UX, same audit logging.
 ## Distribution Rules
 
 **If Produced Quantity ≥ Total Demand:**
-1. System allocates quantities to projects in priority order
-2. Excess supply routes to stock
-3. Operator confirms the distribution breakdown
+1. ~~System allocates quantities to projects in priority order~~ *(Priority governs rationing under
+   shortfall only — see below. When produced ≥ demand every demanding WO/member is filled in full;
+   order is irrelevant. Cross-project pooling across unrelated WOs is Rev-2 material-handling scope;
+   see DEVIATIONS.md "Distribution demand semantics".)*
+2. Excess supply routes to stock (`Part.stockCount += remainder`)
+3. ~~Operator confirms the distribution breakdown~~ *(Rev 1: single-click distribute action; no
+   per-project breakdown confirmation UI. Confirmation UI is Cycle 2 / Phase 9.)*
 4. Row is marked Complete and removed from the lens
 
 **If Produced Quantity < Total Demand:**
