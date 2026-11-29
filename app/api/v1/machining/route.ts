@@ -22,6 +22,7 @@ export async function GET(_request: NextRequest) {
     const serializedRows = rows.map((row) => ({
       ...row,
       quantity: row.quantity.toString(),
+      blankLength: row.blankLength?.toString() ?? null,
       dueDate: row.dueDate?.toISOString() ?? null,
       startedAt: row.startedAt?.toISOString() ?? null,
       materialEta: row.materialEta?.toISOString() ?? null,

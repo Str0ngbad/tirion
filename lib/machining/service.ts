@@ -10,21 +10,22 @@ import {
   BlockerCreationNotAvailableError,
 } from "@/lib/errors/machining-errors";
 import type { MachiningRow } from "./types";
+import type { StepState } from "@/lib/types/step-state";
 
 const MACHINE_CODE = "MACHINE";
 const PURCHASE_CODE = "PURCHASE";
 const RECEIVE_CODE = "RECEIVE";
 
 const TERMINAL_STEP_STATES = new Set(["Complete", "Skipped"]);
-// Active step states shown in the Machining Lens grid
-const ACTIVE_STEP_STATES = new Set(["Ready", "Started"]);
+// Pipeline step states shown in the Machining Lens grid (Waiting = planning row)
+const PIPELINE_STEP_STATES: StepState[] = ["Waiting", "Ready", "Started"];
+// States where a Start/Complete action is valid (Waiting is read-only planning)
+const ACTIVE_STEP_STATES = new Set<StepState>(["Ready", "Started"]);
 
 // ─── getMachiningViewData ─────────────────────────────────────────────────────
 
 export async function getMachiningViewData(): Promise<MachiningRow[]> {
-  // Fetch Open WOs in Active projects whose Machine step is Ready or Started
-  // (the active/candidacy filter). Waiting = upstream incomplete → not shown.
-  // Blocked = routes to seam → excluded until Phase 9 surfaces them.
+  // Pipeline candidacy: Waiting (planning), Ready, or Started. Blocked excluded until Phase 9.
   const wos = await prisma.workOrder.findMany({
     where: {
       status: "Open",
@@ -32,7 +33,7 @@ export async function getMachiningViewData(): Promise<MachiningRow[]> {
       steps: {
         some: {
           processType: { processCode: MACHINE_CODE },
-          state: { in: ["Ready", "Started"] },
+          state: { in: PIPELINE_STEP_STATES },
         },
       },
     },
@@ -43,7 +44,9 @@ export async function getMachiningViewData(): Promise<MachiningRow[]> {
           partNumber: true,
           partName: true,
           stockSize: true,
+          blankLength: true,
           materialSpec: { select: { materialName: true } },
+          procurementCategory: { select: { categoryName: true } },
         },
       },
       project: { select: { projectNumber: true, projectId: true, color: true } },
@@ -114,6 +117,9 @@ export async function getMachiningViewData(): Promise<MachiningRow[]> {
       partName: first.part.partName,
       stockSize: first.part.stockSize ?? null,
       materialSpecName: first.part.materialSpec?.materialName ?? null,
+      blankLength: first.part.blankLength ?? null,
+      procurementCategoryName: first.part.procurementCategory?.categoryName ?? null,
+      nextProcess: deriveNextProcess(first.steps, MACHINE_CODE),
       projectNumbers: [...new Set(members.map((m) => m.project.projectNumber))],
       projectColors: Object.fromEntries(members.map((m) => [m.project.projectNumber, m.project.color ?? null])),
       quantity: totalQty,
@@ -153,6 +159,9 @@ export async function getMachiningViewData(): Promise<MachiningRow[]> {
       partName: wo.part.partName,
       stockSize: wo.part.stockSize ?? null,
       materialSpecName: wo.part.materialSpec?.materialName ?? null,
+      blankLength: wo.part.blankLength ?? null,
+      procurementCategoryName: wo.part.procurementCategory?.categoryName ?? null,
+      nextProcess: deriveNextProcess(wo.steps, MACHINE_CODE),
       projectNumbers: [wo.project.projectNumber],
       projectColors: { [wo.project.projectNumber]: wo.project.color ?? null },
       quantity: wo.quantity,
@@ -176,6 +185,18 @@ export async function getMachiningViewData(): Promise<MachiningRow[]> {
   }
 
   return rows;
+}
+
+function deriveNextProcess(
+  steps: { stepIndex: number; processType: { processCode: string; processName: string } }[],
+  afterCode: string
+): string | null {
+  const afterStep = steps.find((s) => s.processType.processCode === afterCode);
+  if (!afterStep) return null;
+  const next = steps
+    .filter((s) => s.stepIndex > afterStep.stepIndex)
+    .sort((a, b) => a.stepIndex - b.stepIndex)[0];
+  return next?.processType.processName ?? null;
 }
 
 type WOWithAllocations = {

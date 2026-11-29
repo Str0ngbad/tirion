@@ -53,6 +53,10 @@ import {
   Wrench,
 } from "lucide-react";
 import { LensCardView } from "@/components/lens/lens-card-view";
+import ProcessTypeChip from "@/components/process-type-chip";
+import type { ProcessTypeKey } from "@/lib/process-types";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
 
 // ─── Column definitions ───────────────────────────────────────────────────────
 
@@ -61,7 +65,10 @@ const MCH_COLUMNS: LensColumnMeta[] = [
   { id: "partName",      label: "Part Name",          width: 180, align: "left",   sortable: false, filterable: false, dataType: "text"    },
   { id: "project",       label: "Project",            width: 80,  align: "left",   sortable: false, filterable: false, dataType: "text"    },
   { id: "quantity",      label: "Qty",                width: 60,  align: "right",  sortable: false, filterable: false, dataType: "numeric" },
-  { id: "materialSpec",  label: "Raw Material Spec",  width: 140, align: "left",   sortable: false, filterable: false, dataType: "text"    },
+  { id: "materialSpec",  label: "Raw Material Spec",  width: 160, align: "left",   sortable: false, filterable: false, dataType: "text"    },
+  { id: "blankLength",   label: "Length",             width: 80,  align: "right",  sortable: false, filterable: false, dataType: "numeric" },
+  { id: "procType",      label: "Proc Type",          width: 110, align: "left",   sortable: false, filterable: false, dataType: "text"    },
+  { id: "nextProcess",   label: "Next Process",       width: 110, align: "left",   sortable: false, filterable: false, dataType: "text"    },
   { id: "matAllocated",  label: "Mat. Alloc.",        width: 80,  align: "center", sortable: false, filterable: false, dataType: "text"    },
   { id: "materialEta",   label: "Material ETA",       width: 100, align: "left",   sortable: false, filterable: false, dataType: "text"    },
   { id: "upstreamState", label: "Purch/Recv Status",  width: 130, align: "left",   sortable: false, filterable: false, dataType: "text"    },
@@ -72,7 +79,7 @@ const MCH_COLUMNS: LensColumnMeta[] = [
   { id: "indicators",    label: "",                   width: 44,  align: "left",   sortable: false, filterable: false, dataType: "text",    noDrag: true, noMenu: true },
 ];
 
-const HIDDEN_BY_DEFAULT = new Set(["materialSpec", "matAllocated", "materialEta", "upstreamState", "subStatus"]);
+const HIDDEN_BY_DEFAULT = new Set(["matAllocated", "materialEta", "upstreamState", "subStatus"]);
 const PICKER_EXCLUDED = new Set(["processState", "subStatus", "indicators"]);
 
 const DEFAULT_VISIBLE = new Set<string>(
@@ -218,6 +225,10 @@ function ProcessStateCell({
   onStart: (row: MachiningRowWire) => void;
   onOpenComplete: (row: MachiningRowWire) => void;
 }) {
+  if (row.processState === "Waiting") {
+    return <span className="text-xs text-muted-foreground">Waiting</span>;
+  }
+
   if (row.processState === "Ready") {
     return (
       <Button
@@ -327,6 +338,7 @@ export default function MachiningPage() {
   const [completeTarget, setCompleteTarget] = useState<MachiningRowWire | null>(null);
   const [visibleCols, setVisibleCols] = useState<Set<string>>(DEFAULT_VISIBLE);
   const [columnOrder, setColumnOrder] = useState<string[]>(() => MCH_COLUMNS.map((c) => c.id));
+  const [includeWaiting, setIncludeWaiting] = useState(true);
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
@@ -334,12 +346,18 @@ export default function MachiningPage() {
   const subStatuses = data?.subStatuses ?? [];
 
   const filteredRows = useMemo(() => {
-    if (!search) return rows;
-    const q = search.toLowerCase();
-    return rows.filter(
-      (r) => r.partNumber.toLowerCase().includes(q) || r.partName.toLowerCase().includes(q)
-    );
-  }, [rows, search]);
+    let result = rows;
+    if (!includeWaiting) {
+      result = result.filter((r) => r.processState !== "Waiting");
+    }
+    if (search) {
+      const q = search.toLowerCase();
+      result = result.filter(
+        (r) => r.partNumber.toLowerCase().includes(q) || r.partName.toLowerCase().includes(q)
+      );
+    }
+    return result;
+  }, [rows, search, includeWaiting]);
 
   const visibleColumns = useMemo(() => {
     const visible = MCH_COLUMNS.filter((c) => visibleCols.has(c.id));
@@ -427,8 +445,24 @@ export default function MachiningPage() {
         return <ProjectBadge projectNumbers={row.projectNumbers} projectColors={row.projectColors} />;
       case "quantity":
         return <span className="tabular-nums">{parseFloat(row.quantity)}</span>;
-      case "materialSpec":
-        return row.materialSpecName ?? <span className="text-muted-foreground/40">—</span>;
+      case "materialSpec": {
+        const parts = [row.stockSize, row.materialSpecName].filter(Boolean);
+        return parts.length > 0
+          ? <span className="text-xs">{parts.join(" ")}</span>
+          : <span className="text-muted-foreground/40">—</span>;
+      }
+      case "blankLength":
+        return row.blankLength !== null
+          ? <span className="tabular-nums text-xs">{parseFloat(row.blankLength)}</span>
+          : <span className="text-muted-foreground/40">—</span>;
+      case "procType":
+        return row.procurementCategoryName
+          ? <span className="text-xs">{row.procurementCategoryName}</span>
+          : <span className="text-muted-foreground/40">—</span>;
+      case "nextProcess":
+        return row.nextProcess
+          ? <ProcessTypeChip processType={row.nextProcess as ProcessTypeKey} size="xs" abbreviate={false} />
+          : <span className="text-muted-foreground/40">—</span>;
       case "matAllocated":
         return row.materialAllocated
           ? <span className="text-xs text-emerald-600 dark:text-emerald-400">Yes</span>
@@ -488,6 +522,17 @@ export default function MachiningPage() {
             onClick={(e) => e.stopPropagation()}
           />
 
+          <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+            <Switch
+              id="include-waiting"
+              checked={includeWaiting}
+              onCheckedChange={setIncludeWaiting}
+              className="scale-75"
+            />
+            <Label htmlFor="include-waiting" className="text-xs text-muted-foreground cursor-pointer select-none">
+              Include Waiting
+            </Label>
+          </div>
           <div className="flex-1" />
           <ColumnPicker visibleCols={visibleCols} onToggle={toggleCol} />
         </div>

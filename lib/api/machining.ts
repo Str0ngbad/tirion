@@ -13,6 +13,9 @@ export type MachiningRowWire = {
   partName: string;
   stockSize: string | null;
   materialSpecName: string | null;
+  blankLength: string | null;   // Decimal → string
+  procurementCategoryName: string | null;
+  nextProcess: string | null;
   projectNumbers: string[];
   projectColors: Record<string, string | null>;
   quantity: string;         // Decimal → string

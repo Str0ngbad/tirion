@@ -25,6 +25,9 @@ export type MachiningRow = {
   partName: string;
   stockSize: string | null;
   materialSpecName: string | null;
+  blankLength: Decimal | null;
+  procurementCategoryName: string | null;
+  nextProcess: string | null;
   // Project
   projectNumbers: string[];
   projectColors: Record<string, string | null>;
