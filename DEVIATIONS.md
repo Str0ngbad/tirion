@@ -57,6 +57,49 @@ If reverted (the deviation turned out to be wrong), explain.]
 
 ## Deviations
 
+## 2026-11-29 — Distribution ancestry depth: one-level breadcrumb only
+
+**Phase:** Phase 5 (Distribution lens — Cycle 2)
+**Spec section:** spec/distribution_lens_spec.md — Detail Panel → Parent Ancestry
+**Discovered by:** Claude Code
+**Status:** Resolved-Accepted
+**Commit:** (populated by commit hook)
+
+### What the spec says
+
+The Distribution detail panel should show a "Parent Ancestry" breadcrumb
+tracing the full multi-level WO ancestry chain (e.g. Project → Assembly WO
+→ Sub-assembly WO → THIS WO).
+
+### What was discovered
+
+The `WorkOrder` model exposes only `parentWO` (a single immediate-parent
+relation), not a recursive ancestry chain. Fetching full ancestry would
+require a recursive CTE or multiple round-trips — neither of which the
+existing detail service (`wo-detail-service.ts`) is structured to perform.
+
+As a result, the breadcrumb can only show one level up: the immediate parent
+WO. For the most common cases in Rev 1 (top-level WOs with no parent, and
+first-child WOs with one parent), this displays correctly. Only deeper
+hierarchies (depth ≥ 3) are misrepresented.
+
+### Resolution
+
+Accepted for Rev 1. One-level breadcrumb implemented using the available
+`parentWO` relation. A comment in `lib/detail/types.ts`
+(`DistributionProcessData.parentWO`) cross-references this entry. Full
+recursive ancestry is a Rev 2 scope item — when added, it requires a
+recursive CTE in the detail service and an updated breadcrumb component.
+
+### Files affected
+
+- `lib/detail/types.ts` — `DistributionProcessData.parentWO` comment
+- `lib/detail/process-builders/distribution.ts` — `parentWO` field
+- `lib/detail/wo-detail-service.ts` — `parentWO` query and pass-through
+- `components/detail-panel/sections/panel-process-section.tsx` — one-level breadcrumb render
+
+---
+
 ## 2026-05-27 — Vendor detail panel: Active Work summary added
 
 **Phase:** Mockup track (Vendor Configuration Grid)

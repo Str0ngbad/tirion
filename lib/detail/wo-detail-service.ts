@@ -363,6 +363,16 @@ export async function getWorkOrderDetail(
         demandQty: wo.quantity,
         inStockQty: wo.part.stockCount ?? new Prisma.Decimal(0),
         inventoryLocation: wo.part.inventoryLocation ?? null,
+        partId: wo.part.partId,
+        partNumber: wo.part.partNumber,
+        partName: wo.part.partName,
+        parentWO: wo.parentWO
+          ? {
+              workOrderId: wo.parentWO.workOrderId,
+              partNumber: wo.parentWO.part.partNumber,
+              partName: wo.parentWO.part.partName,
+            }
+          : null,
       })
     : undefined;
 

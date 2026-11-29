@@ -16,10 +16,17 @@ export type DistributionProcessCtx = {
   demandQty: Decimal;
   inStockQty: Decimal;
   inventoryLocation: string | null;
+  partId: number;
+  partNumber: string;
+  partName: string;
+  parentWO: { workOrderId: number; partNumber: string; partName: string } | null;
 };
 
 export function buildDistributionProcess(ctx: DistributionProcessCtx): DistributionProcessData {
-  const { distributionStep, producingStep, demandQty, inStockQty, inventoryLocation } = ctx;
+  const {
+    distributionStep, producingStep, demandQty, inStockQty, inventoryLocation,
+    partId, partNumber, partName, parentWO,
+  } = ctx;
   return {
     distributionStepId: distributionStep.workOrderStepId,
     distributionStepState: distributionStep.state,
@@ -29,5 +36,9 @@ export function buildDistributionProcess(ctx: DistributionProcessCtx): Distribut
     inventoryLocation,
     completedAt: distributionStep.completedAt,
     producingStepName: producingStep?.processType.processName ?? null,
+    partId,
+    partNumber,
+    partName,
+    parentWO,
   };
 }

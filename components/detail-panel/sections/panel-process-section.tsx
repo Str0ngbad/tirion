@@ -1,9 +1,10 @@
 "use client";
 
 import { useState, useRef } from "react";
-import { ExternalLink, ChevronDown, ChevronRight, Check } from "lucide-react";
+import { ExternalLink, ChevronDown, ChevronRight, Check, ArrowRight } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { Button } from "@/components/ui/button";
 import { CollapsibleSection } from "./collapsible-section";
 import type { ProcessLayerData, PurchaseProcessData, ReceiveProcessData, MachineProcessData, BlackenProcessData, PaintProcessData, Print3DProcessData, DistributionProcessData, StepNoteEntry } from "@/lib/detail/types";
 import {
@@ -19,6 +20,10 @@ import {
 import { useSetOperatorAssignment } from "@/lib/api/machining";
 import { useSetPrint3DOperator } from "@/lib/api/print-3d";
 import { useUsers } from "@/lib/api/users";
+import { useReconcileStock } from "@/lib/api/stock-fulfillment";
+import { useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import ReconcileStockModal from "@/components/stock-fulfillment/reconcile-stock-modal";
 
 // ─── Shared primitives ─────────────────────────────────────────────────────────
 
@@ -891,7 +896,11 @@ export function PanelProcessSection({ process, activeProcessCode, workOrderId, b
   if (activeProcessCode === "DISTRIBUTION" && process.DISTRIBUTION) {
     return (
       <CollapsibleSection id="section-distribution" title="Distribution" defaultExpanded={true}>
-        <DistributionContent data={process.DISTRIBUTION} />
+        <DistributionContent
+          data={process.DISTRIBUTION}
+          workOrderId={workOrderId}
+          batchId={batchId}
+        />
       </CollapsibleSection>
     );
   }
@@ -1015,7 +1024,43 @@ function BlackenContent({
   );
 }
 
-function DistributionContent({ data }: { data: DistributionProcessData }) {
+function DistributionContent({
+  data,
+  workOrderId,
+  batchId,
+}: {
+  data: DistributionProcessData;
+  workOrderId: number;
+  batchId?: number | null;
+}) {
+  const [showReconcile, setShowReconcile] = useState(false);
+  const reconcileStock = useReconcileStock();
+  const qc = useQueryClient();
+
+  const totalProduced = data.totalProduced ? Number(data.totalProduced) : null;
+  const demand = Number(data.demandQty);
+  const inStock = Number(data.inStockQty);
+  const remainder = totalProduced !== null && totalProduced > demand
+    ? totalProduced - demand
+    : null;
+
+  function handleReconcileConfirm(newStockCount: number, reason: string) {
+    reconcileStock.mutate(
+      { partId: data.partId, newStockCount, reason },
+      {
+        onSuccess: () => {
+          // Refresh both the distribution lens and the detail panel
+          void qc.invalidateQueries({ queryKey: ["distribution"] });
+          void qc.invalidateQueries({ queryKey: ["workOrderDetail", workOrderId] });
+          if (batchId) void qc.invalidateQueries({ queryKey: ["batchDetail", batchId] });
+          setShowReconcile(false);
+          toast.success("Stock reconciled");
+        },
+        onError: (err) => toast.error(`Reconcile failed: ${err.message}`),
+      }
+    );
+  }
+
   return (
     <div className="flex flex-col">
       <SubGroupLabel label="Status" />
@@ -1028,27 +1073,65 @@ function DistributionContent({ data }: { data: DistributionProcessData }) {
         </FieldRow>
       )}
 
-      <SubGroupLabel label="Allocation" />
+      <SubGroupLabel label="Distribution Breakdown" />
       {data.producingStepName && (
         <FieldRow label="Produced By">
           <span className="text-xs">{data.producingStepName}</span>
         </FieldRow>
       )}
       <FieldRow label="Produced">
-        <span className="font-mono tabular-nums text-xs">{data.totalProduced !== null ? String(data.totalProduced) : "—"}</span>
+        <span className="font-mono tabular-nums text-xs">{totalProduced !== null ? totalProduced : <Dash />}</span>
       </FieldRow>
       <FieldRow label="Demand">
-        <span className="font-mono tabular-nums text-xs">{String(data.demandQty)}</span>
+        <span className="font-mono tabular-nums text-xs">{demand}</span>
       </FieldRow>
+      {remainder !== null && (
+        <FieldRow label="Remainder →Stock">
+          <span className="font-mono tabular-nums text-xs text-emerald-600 dark:text-emerald-400">+{remainder}</span>
+        </FieldRow>
+      )}
+
+      {/* Parent Ancestry breadcrumb — one level (see DEVIATIONS.md "Distribution ancestry depth") */}
+      {data.parentWO && (
+        <>
+          <SubGroupLabel label="Parent Ancestry" />
+          <div className="flex items-center gap-1 text-xs text-muted-foreground flex-wrap">
+            <span className="font-mono">{data.parentWO.partNumber}</span>
+            <span className="text-muted-foreground/50">{data.parentWO.partName}</span>
+            <ArrowRight className="h-3 w-3 shrink-0 text-muted-foreground/40" />
+            <span className="font-semibold text-foreground">THIS WO</span>
+          </div>
+        </>
+      )}
 
       <SubGroupLabel label="Stock" />
       <FieldRow label="In Stock">
-        <span className="font-mono tabular-nums text-xs">{String(data.inStockQty)}</span>
+        <span className="font-mono tabular-nums text-xs">{inStock}</span>
       </FieldRow>
       {data.inventoryLocation && (
         <FieldRow label="Location">
           <span className="text-xs">{data.inventoryLocation}</span>
         </FieldRow>
+      )}
+      <div className="mt-2">
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-7 text-xs"
+          onClick={() => setShowReconcile(true)}
+        >
+          Reconcile Stock
+        </Button>
+      </div>
+
+      {showReconcile && (
+        <ReconcileStockModal
+          partNumber={data.partNumber}
+          partName={data.partName}
+          currentStockCount={inStock}
+          onClose={() => setShowReconcile(false)}
+          onConfirm={handleReconcileConfirm}
+        />
       )}
     </div>
   );

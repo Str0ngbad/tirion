@@ -288,6 +288,10 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
         demandQty: totalBatchQty,
         inStockQty: batch.part.stockCount ?? new Prisma.Decimal(0),
         inventoryLocation: batch.part.inventoryLocation ?? null,
+        partId: batch.part.partId,
+        partNumber: batch.part.partNumber,
+        partName: batch.part.partName,
+        parentWO: null, // batches have no parentWO at the batch level
       })
     : undefined;
 

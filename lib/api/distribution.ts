@@ -1,5 +1,26 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 
+export type DistributionRowWire = {
+  rowId: string;
+  rowType: "WO" | "Batch";
+  workOrderIds: number[];
+  batchId: number | null;
+  partId: number;
+  partNumber: string;
+  partName: string;
+  inventoryLocation: string | null;
+  inStockQty: string;      // Decimal serialized
+  totalProduced: string;   // Decimal serialized
+  demandQty: string;       // Decimal serialized
+  priority: number | null;
+  dueDate: string | null;
+  projectNumbers: string[];
+  processState: string;
+  distributionStepId: number;
+  distributionStepIds: number[];
+  indicators: Array<{ type: "red" | "yellow"; label: string }>;
+};
+
 export function useDistributionViewData() {
   return useQuery({
     queryKey: ["distribution"],

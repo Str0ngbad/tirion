@@ -161,6 +161,12 @@ export type DistributionProcessData = {
   inventoryLocation: string | null;
   completedAt: Date | null;
   producingStepName: string | null;
+  // Panel enrichment — part identity and ancestry for Reconcile Stock + breadcrumb
+  partId: number;
+  partNumber: string;
+  partName: string;
+  // See DEVIATIONS.md "Distribution ancestry depth" — only immediate parent available
+  parentWO: { workOrderId: number; partNumber: string; partName: string } | null;
 };
 
 export type ProcessLayerData = {
