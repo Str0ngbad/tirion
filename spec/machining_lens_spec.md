@@ -55,20 +55,19 @@ WO is the unit when standalone.
 | Part Number | |
 | Part Name | |
 | Project ID | |
-| Quantity | WO quantity |
+| Quantity | WO demand quantity |
 | Raw Material Specification | From Part's MaterialSpec |
 | Material Allocated | Whether material is reserved for this WO |
 | Material ETA | If material not yet received |
 | Purchasing / Receiving Status | Upstream state context |
-| Machine Required | From Part or operator entry |
-| Machine Assignment | Which machine is assigned |
-| Setup Time Estimate | Engineering estimate; operator may revise |
-| Machining Time Estimate | Engineering estimate; operator may revise |
 | Priority | Global WO priority |
 | Due Date | |
 | Process State | Waiting / Ready / Started / Complete / Blocked |
-| Process Sub-Status | Free text operator context |
+| Operator Assignment | Who is running this WO (WorkOrderStep.assignedUserId) |
+| Process Sub-Status | Operator context within a state |
 | Flag Indicator | Row Indicators per `terminology_lock.md` Cluster 9: Red Flag (Blocker), Yellow Flag (Definition Change Flag). White Flag (Supply Order Exception) does NOT apply in this lens. Display order: Red → Yellow |
+
+**Deferred to Rev 2:** Machine Required, Machine Assignment, Setup Time Estimate (engineering + operator revision), Machining Time Estimate (engineering + operator revision). These machine-scheduling fields require a scheduling subsystem not in Rev 1 scope.
 
 The left-edge crescent color identifies this as a Machining row (consistent
 process type color throughout the system).
@@ -126,42 +125,14 @@ and Dependency Context per the shared structure):
 
 | Field | Editability | Notes |
 |-------|-------------|-------|
-| Machine Required | Read-only | From routing template snapshot. Optional — may be blank. See Design Note below |
-| Machine Assignment | Editable per step state and permission | Specific machine within the Machine Required type. Optional — may be blank |
-| Setup Time Estimate (Engineering) | Read-only | From routing template snapshot |
-| Setup Time Estimate (Operator Revision) | Editable | Stored alongside engineering estimate; never overwrites it. Both are persisted |
-| Machining Time Estimate (Engineering) | Read-only | From routing template snapshot |
-| Machining Time Estimate (Operator Revision) | Editable | Same pattern as Setup Time |
-| Operator Assignment | Editable | Optional — who's running this WO |
+| Operator Assignment | Editable | Optional — who's running this WO (WorkOrderStep.assignedUserId) |
 | Process Sub-Status | Editable | Per ProcessTypeSubStatus seed |
-| Engineering Notes | Read-only | From routing template snapshot |
 | Previous Production History (collapsed by default) | Read-only | How many of this Part have been made before, when, by whom |
 | Process Notes | Editable, append-only | Free text; timestamped and attributed; newest at top. Scoped to the Machining step |
 
-**Revision Information:** dropped from Rev 1. Adds value only alongside
-features that aren't in Rev 1 scope (formal engineering change control).
+**Deferred to Rev 2:** Machine Required (read-only from template snapshot), Machine Assignment (editable, specific machine within type), Setup Time Estimate (engineering read-only + operator revision), Machining Time Estimate (engineering read-only + operator revision), Engineering Notes (read-only from template snapshot). These fields require a scheduling subsystem not in Rev 1 scope.
 
-### Design Note: Optional Machine Fields
-
-Machine Required and Machine Assignment are optional fields. They may be
-blank without preventing any operational action.
-
-These fields exist now to enable progressive data collection that supports
-future scheduling models. The system architecture is designed to eventually
-handle a spectrum of scheduling approaches:
-
-- **Job-shop traditional** (current dominant mode): work flows through
-  available machines as operators choose; assignment is informal
-- **Machine-time-block scheduling**: specific machines are reserved for
-  specific WOs in specific time windows; assignment is formal and
-  schedule-driven
-- **Blended modes**: some machines treated as time-block resources, others
-  as job-shop pool; some WOs scheduled tightly, others flexibly
-
-Capturing Machine Assignment data when it's available (even when not
-strictly required) provides the historical signal that future scheduling
-features can build on. This is intentional foundation work — not all small
-shops need it now, but the data path exists when they're ready.
+**Revision Information:** dropped from Rev 1. Adds value only alongside features that aren't in Rev 1 scope (formal engineering change control).
 
 ---
 
@@ -179,20 +150,20 @@ blocker creation and resolution workflows.
 
 ---
 
-## Configurable Lens Component
+## Lens Pattern
 
-The Machining Lens is the first process lens built and establishes the pattern for
-all other process execution lenses. The base lens component is configurable by
-ProcessType — other lenses (Purchasing, Receiving, Assembly, Distribution) render
-through the same component with process-specific column additions.
+The Machining Lens is built after the Purchasing (Phase 6) and Receiving (Phase 7)
+lenses and conforms to the execution-lens pattern they established. It does not
+introduce a new pattern.
 
-Machining-specific additions beyond the base lens:
-- Machine Required column
-- Machine Assignment column
-- Setup Time Estimate column
-- Machining Time Estimate column
-- Previous quantities produced in side panel
-- Operator assignment in side panel
+Machining-specific content beyond the shared lens structure (Rev 1 scope):
+- Operator Assignment (grid column + side panel)
+- Process Sub-Status (grid column + side panel)
+- Previous Production History (side panel, read-only, collapsed by default)
+
+Deferred to Rev 2: machine-scheduling fields (Machine Required/Assignment,
+Setup/Machining Time Estimates, Engineering Notes) — see Grid Columns and
+Side Panel sections above.
 
 ---
 
