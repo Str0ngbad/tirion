@@ -17,7 +17,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const supplyOrderId = parseInt(id, 10);
     if (isNaN(supplyOrderId)) {
       return NextResponse.json(
-        { error: { code: "INVALID_ID", message: "Invalid supply order ID" } },
+        { error: { code: "VALIDATION_ERROR", message: "Invalid supply order ID" } },
         { status: 400 }
       );
     }

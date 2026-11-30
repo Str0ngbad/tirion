@@ -10,7 +10,33 @@ artifact match the decision.
 
 ---
 
+## Assembly invariant #6 reverse trigger — unwired (owed)
+
+- **Owed:** `recomputeAssemblyFirstStepReadiness` implements the reverse direction (Ready→Waiting when a child's completion is reversed) but nothing calls it in Rev 1 — no rollback or Return-to-Stock path exists yet. When those land: (1) wire `recomputeAssemblyFirstStepReadiness` into the rollback/Return-to-Stock path, and (2) decide the Started/Blocked assembly case: a first step in progress or blocked when a child reversal fires means recompute must handle states beyond Ready/Waiting (currently it only reverts Ready→Waiting, and only when the step is already in one of those two states).
+- **Locked invariant:** state_model.md invariant #6 (child reversal cascades up to parent Assembly first step).
+- **Provenance:** fa02d8a + 0b54dd1 (assembly-aware readiness cascade). Note in `step-completion.ts` REVERSE TRIGGER NOTE comment.
+- **Status:** Owed — trigger unwired; Rev 1 is safe because no rollback exists. Wire and decide the Started/Blocked case when rollback lands.
+
+---
+
+## Distribution lens — card-only view (intentional divergence from shared Card/Grid pattern)
+
+- **Decision:** Distribution renders card view only; the Card/Grid view-mode switcher present on Machining and other lenses has been removed.
+- **Provenance:** `distribution_lens_spec.md` defines "Grid Columns" as a data-column list (what fields to show), not a mandate for a table/grid view mode. The spec is view-agnostic. Card-only was chosen because the Distribution workflow is single-action-per-row (Distribute button) with an always-open side panel; a data-dense grid adds no value and the toggle adds visual noise.
+- **Status:** Intentional; note here rather than DEVIATIONS.md because spec is silent, not contradicted.
+
+---
+
 ## Build behind spec (code owed)
+
+### Full recursive parent-ancestry chain in detail panel *(owed — Rev-1 interim)*
+
+- **Owed:** Recursive WO ancestry fetch via a CTE in `lib/detail/wo-detail-service.ts`, updated `DistributionProcessData` type, and an updated breadcrumb component in `components/detail-panel/sections/panel-process-section.tsx`.
+- **Decision:** One-level breadcrumb (immediate parent only) shipped for Rev 1 because `WorkOrder` exposes only a single `parentWO` relation; a full recursive chain requires a CTE or multiple round-trips — neither of which the detail service is structured to perform. This is a scope cut, not a permanent design choice.
+- **Impact:** WOs at depth ≥ 3 show a truncated ancestry trail. Most Rev-1 WOs are depth 1 or 2, so the visible impact is minor.
+- **Provenance:** DEVIATIONS.md "2026-11-29 — Distribution ancestry depth: one-level breadcrumb only." Status updated to Resolved-Interim; this entry is the owed-work tracker.
+
+---
 
 ### CompletedQty wiring at Purchase and Receive completion *(resolved)*
 
@@ -70,3 +96,19 @@ artifact match the decision.
 - **Provenance:** 2026-07-09 session — receiving-surface design pass.
 
 *(Session design notes retired — fold landed 2026-07-10. See spec/receiving_lens_spec.md and DEVIATIONS.md entries 2026-07-10.)*
+
+---
+
+## Assembler Review Flag — Operations Lens surfacing deferred *(owed)*
+
+- **Owed:** When an Assembly WO has an open `AssemblerReviewFlag`, the Operations Lens should surface an indicator on that row (consistent with the Assembly Lens "Review" red dot). This was scoped to Assembly Lens + Project View in Assembly Cycle 3 because the Operations Lens is not yet built.
+- **Decision:** Operations Lens surfacing deferred to whenever that lens ships. The flag model and service are complete; the surfacing is a one-line indicator addition once the lens exists.
+- **Provenance:** Assembly Cycle 3 scope decision — 2026-11-30.
+- **Status:** Owed — wire when Operations Lens lands.
+
+---
+
+## Assembly Lens — indicator color/shape scheme
+
+- Assembly indicators are Red=Blocker / Amber=Review / Yellow=DCF, extending spec §71's Red/Yellow enumeration. Amber is distinguished from Red by shape (Flag icon vs. AlertCircle) — shape distinction confirmed sufficient; no additional color was needed.
+- **Provenance:** feat/assembly-lens presentation cycle — 2026-11-30.

@@ -11,6 +11,7 @@ export interface NavCategory {
   id: "production" | "configuration";
   label: string;
   surfaces: NavSurface[];
+  hiddenForRoles?: UserRole[];
 }
 
 export interface NavDirectLink {
@@ -46,31 +47,20 @@ export const NAV_ITEMS: NavItem[] = [
     hiddenForRoles: ["Operator"],
   },
   {
-    type: "link",
-    slug: "purchasing",
-    label: "Purchasing",
-    href: "/purchasing",
-    hiddenForRoles: ["Operator"],
-  },
-  {
-    type: "link",
-    slug: "receiving",
-    label: "Receiving",
-    href: "/receiving",
-    hiddenForRoles: ["Operator"],
-  },
-  {
-    type: "link",
-    slug: "machining",
-    label: "Machining",
-    href: "/machining",
-    hiddenForRoles: ["Operator"],
-  },
-  {
     type: "category",
     id: "production",
     label: "Production Views",
-    surfaces: [],
+    hiddenForRoles: ["Operator"],
+    surfaces: [
+      { slug: "purchasing", label: "Purchasing", href: "/purchasing" },
+      { slug: "receiving",  label: "Receiving",  href: "/receiving"  },
+      { slug: "machining",  label: "Machining",  href: "/machining"  },
+      { slug: "blacken",    label: "Blacken",    href: "/blacken"    },
+      { slug: "paint",      label: "Paint",      href: "/paint"      },
+      { slug: "3d-print",    label: "3D Print",    href: "/3d-print"    },
+      { slug: "distribution", label: "Distribution", href: "/distribution" },
+      { slug: "assembly",     label: "Assembly",     href: "/assembly"     },
+    ],
   },
   {
     type: "category",

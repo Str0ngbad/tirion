@@ -189,11 +189,13 @@ async function seedAuditActions() {
     { actionName: "RoutingTemplateRetired", category: "Definition", description: "Template isActive set to false" },
     { actionName: "RoutingTemplateReactivated", category: "Definition", description: "Template isActive restored to true" },
 
-    // Flag (4)
+    // Flag (6)
     { actionName: "DefinitionChangeFlagCreated", category: "Flag", description: "New definition change flag created (one entry per affected entity)" },
     { actionName: "DefinitionChangeFlagResolved", category: "Flag", description: "Flag resolved (Dismiss or AcceptChange)" },
     { actionName: "DefinitionChangeFlagInheritedViaWOSplit", category: "Flag", description: "Original flag auto-resolved when flagged WO was split; new flags created on resulting WOs" },
     { actionName: "DefinitionChangeFlagAutoResolvedViaBatchDissolution", category: "Flag", description: "Batch flag auto-resolved when batch was dissolved while flag was open" },
+    { actionName: "AssemblerReviewFlagCreated", category: "Flag", description: "Assembler flagged an assembly WO for engineering/management review" },
+    { actionName: "AssemblerReviewFlagResolved", category: "Flag", description: "Manager/Admin resolved an open Assembler Review Flag with a resolution note" },
 
     // Views (3)
     { actionName: "ViewCreated", category: "Views", description: "New View record created" },
@@ -231,6 +233,26 @@ async function seedAuditActions() {
     { actionName: "MachineSubStatusUpdated", category: "WO", description: "Machine step sub-status or note updated from the Machining Lens" },
     { actionName: "OperatorAssigned", category: "WO", description: "Operator assigned or cleared on a Machine step (WorkOrderStep.assignedUserId)" },
 
+    // Blacken (2)
+    { actionName: "BlackenSent", category: "WO", description: "Blacken step transitioned Ready → Started: parts sent to outside blackener (sentQty recorded)" },
+    { actionName: "BlackenReceived", category: "WO", description: "Blacken step transitioned Started → Complete: parts received back from blackener (completedQty recorded)" },
+
+    // Paint (1)
+    { actionName: "PaintCompleted", category: "WO", description: "Paint step transitioned Ready → Complete: single-stage paint operation marked done" },
+
+    // 3D Print (2)
+    { actionName: "Print3DStarted", category: "WO", description: "3D Print step transitioned Ready → Started: print job started" },
+    { actionName: "Print3DCompleted", category: "WO", description: "3D Print step transitioned Started → Complete: print job completed (completedQty + scrapQty recorded)" },
+
+    // Distribution (2)
+    { actionName: "DistributionCompleted", category: "WO", description: "Distribution step completed: produced qty allocated to demand, remainder routed to Part.stockCount" },
+    { actionName: "StepCompletedQtyBackfilled", category: "WO", description: "WorkOrderStep.completedQty backfilled by recovery script (48ab274/74fc475): pre-04697e1 null completedQty corrected from SupplyOrderLine allocation" },
+
+    // Assembly (3)
+    { actionName: "AssemblyStarted", category: "WO", description: "Assemble step transitioned Ready → Started: assembly work begun" },
+    { actionName: "AssemblyCompleted", category: "WO", description: "Assemble step transitioned Started → Complete: assembly finished (completedQty + scrapQty recorded)" },
+    { actionName: "AssemblySubStatusUpdated", category: "WO", description: "Assemble step sub-status or note updated from the Assembly Lens" },
+
     // Notes (3)
     { actionName: "WorkOrderNoteAdded", category: "WO", description: "Note added to a Work Order" },
     { actionName: "WorkOrderNoteEdited", category: "WO", description: "Work Order note text edited in place" },
@@ -245,7 +267,7 @@ async function seedAuditActions() {
     });
   }
 
-  console.log(`  AuditActions: ${auditActions.length} records`);
+  console.log(`  AuditActions: ${auditActions.length} records`); // expected 110
 }
 
 // ─── Views ────────────────────────────────────────────────────────────────────
@@ -374,7 +396,7 @@ async function verify() {
   console.log("\nVerification:");
   console.log(`  ProcessTypes:           ${processTypeCount} (expected = 9)`);
   console.log(`  ProcessTypeSubStatuses: ${subStatusCount} (expected = 16)`);
-  console.log(`  AuditActions:           ${auditActionCount} (expected = 103)`);
+  console.log(`  AuditActions:           ${auditActionCount} (expected = 108)`);
   console.log(`  ProcurementCategories:  ${procurementCategoryCount} (expected = 4)`);
   console.log(`  Views:                  ${viewCount} (expected = 5)`);
   console.log(`  Admin user present:     ${userCount === 1 ? "yes" : "NO — check seed"}`);

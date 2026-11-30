@@ -20,7 +20,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     if (isNaN(workOrderId) || isNaN(workOrderStepId)) {
       return NextResponse.json(
-        { error: { code: "INVALID_ID", message: "Invalid work order or step ID" } },
+        { error: { code: "VALIDATION_ERROR", message: "Invalid work order or step ID" } },
         { status: 400 }
       );
     }

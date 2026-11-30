@@ -12,6 +12,20 @@ to write it later.
 
 ---
 
+## sanity.test.ts — Part table query (RESOLVED 2026-11-30)
+
+- **Test:** `"can read the Part table (expects empty initially)"` in `tests/sanity.test.ts`
+- **Status:** RESOLVED — quarantine removed, test restored.
+- **Root cause:** The `test` Neon branch (`ep-lively-glade-ajbjwn00`) was a stale fork stuck at the
+  init migration (2026-05-10). It had never received any of the 22 subsequent migrations since
+  creation. `prisma migrate status` reported "up to date" because it queries `DIRECT_URL` from
+  `.env` (the `dev` branch), not the test branch — the CLI was correct about its target.
+- **Fix:** Ran `npx prisma migrate deploy` with `DIRECT_URL` overridden to the test branch's direct
+  URL. All 22 missing migrations applied; test branch now has all 23 at "Database schema is up to date!"
+- **Future prevention:** See CLAUDE.md "Keeping the test Neon branch current."
+
+---
+
 ## Entry Template
 
 ```markdown
@@ -37,6 +51,35 @@ to write it later.
 ---
 
 ## Backlog
+
+---
+
+## Assembly Lens — updateAssemblySubStatus integration test
+
+**Type:** Integration
+**Area:** `lib/assembly/service.ts`
+**Why deferred:** Deferred per Rev 1 testing approach; mocking Prisma's processType
+and processTypeSubStatus lookups alongside the transaction requires significant
+test scaffolding beyond the existing happy-path coverage.
+
+### What to test
+
+`updateAssemblySubStatus` with an invalid sub-status ID (one that belongs to a
+different process type, e.g. PURCHASE) should throw `InvalidSubStatusError`.
+
+### Test outline
+
+1. Mock `prisma.workOrder.findUnique` returning a valid Open Assembly WO with an ASSEMBLE step.
+2. Mock `prisma.processType.findUniqueOrThrow` returning the ASSEMBLE processType (processTypeId: 10).
+3. Mock `prisma.processTypeSubStatus.findUnique` returning a sub-status with `processTypeId: 99` (wrong process).
+4. Assert that `updateAssemblySubStatus(woId, wrongSubStatusId, null, userId)` rejects with `InvalidSubStatusError`.
+5. Also test: `subStatusId: null` skips the ownership check and writes successfully.
+6. Also test: valid sub-status (correct processTypeId) completes without error.
+
+### Notes
+
+- Mirrors the pattern in `tests/assembly-service.test.ts`.
+- The ownership validation was added in the reviewer-fixes commit following c3d3b7a.
 
 ---
 
@@ -995,3 +1038,32 @@ Unit test: given a step array with processCode/stepIndex, deriveNextProcess(step
 returns the processName of the step with the next-highest stepIndex after the MACHINE step.
 Cases: step immediately after MACHINE, multiple steps after MACHINE (picks closest), no step
 after MACHINE (returns null), MACHINE step missing (returns null).
+
+## updateAssemblySubStatus — transactional audit write (Cycle 2 reviewer finding)
+
+- **Function:** `lib/assembly/service.ts` → `updateAssemblySubStatus`
+- **What to test:** Integration test: given a valid assembly WO with an Assemble step,
+  calling `updateAssemblySubStatus(workOrderId, subStatusId, note, userId)` writes the
+  updated `subStatusId`/`subStatusNote` to `WorkOrderStep` and creates one `WorkOrderStep`-
+  scoped `AuditLog` entry with action `AssemblySubStatusUpdated`, in a single transaction.
+  Also: calling with `subStatusId` belonging to a different process type (e.g. PURCHASE)
+  throws `InvalidSubStatusError` before any write.
+  Deferred because the transactional path requires a real DB; pattern is identical to
+  `MachineSubStatusUpdated` test pattern — reuse.
+
+## Assembly Lens processState column — naming hygiene [Low]
+
+- **Surface:** `app/(assembly)/assembly/page.tsx` — column key `processState` in the
+  Assembly Lens grid.
+- **What to test / flag:** The column key uses a generic name (`processState`) but the
+  column was repurposed during cycle 4; child rows now return `null` from it while the
+  content moved to `componentsReady`. If the column key is ever renamed or the
+  `renderCell` switch gains a new case, the naming mismatch could mislead. This is a
+  naming/documentation concern, not a logic bug — no test is strictly needed, but
+  consider renaming the key to `stepState` (parent rows) in a future cleanup pass.
+  Severity: Low — no current functional impact.
+
+## getAssemblyViewData — indicator derivation
+Service: lib/assembly/service.ts. Test that open Blockers + open DCFs appear in the
+indicators array (type red/yellow) and that resolved ones are excluded. Borderline
+CRUD view-data, deferred per Rev 1 testing approach. Commit: edfbcc9.

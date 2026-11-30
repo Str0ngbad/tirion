@@ -66,7 +66,30 @@ export async function getProjectById(projectId: number) {
     },
   });
   if (!project) throw new ProjectNotFoundError(projectId);
-  return project;
+
+  // Collect top-level indices that have at least one open assembler review flag.
+  const openFlagIndices = new Set<number>();
+  if (project.topLevelItems.length > 0) {
+    const wosWithOpenFlags = await prisma.workOrder.findMany({
+      where: {
+        projectId,
+        topLevelIndex: { not: null },
+        assemblerReviewFlags: { some: { resolvedAt: null } },
+      },
+      select: { topLevelIndex: true },
+    });
+    for (const wo of wosWithOpenFlags) {
+      if (wo.topLevelIndex !== null) openFlagIndices.add(wo.topLevelIndex);
+    }
+  }
+
+  return {
+    ...project,
+    topLevelItems: project.topLevelItems.map((item) => ({
+      ...item,
+      hasOpenReviewFlag: openFlagIndices.has(item.topLevelIndex),
+    })),
+  };
 }
 
 // ─── Create / Update / Delete ─────────────────────────────────────────────────

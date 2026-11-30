@@ -23,6 +23,9 @@ export type DetailPanelSurface =
   | "purchasing"
   | "receiving"
   | "machining"
+  | "blacken"
+  | "paint"
+  | "3d-print"
   | "assembly"
   | "distribution"
   | "partsMaster"
@@ -31,13 +34,16 @@ export type DetailPanelSurface =
 type Props = {
   entity: DetailPanelEntity;
   surface: DetailPanelSurface;
-  onClose: () => void;
+  onClose?: () => void;
 };
 
 const SURFACE_PROCESS: Partial<Record<DetailPanelSurface, string>> = {
   purchasing: "PURCHASE",
   receiving: "RECEIVE",
   machining: "MACHINE",
+  blacken: "BLACKEN",
+  paint: "PAINT",
+  "3d-print": "PRINT_3D",
   assembly: "ASSEMBLY",
   distribution: "DISTRIBUTION",
 };
@@ -98,7 +104,7 @@ function WOPanel({
 }: {
   id: number;
   surface: DetailPanelSurface;
-  onClose: () => void;
+  onClose?: () => void;
 }) {
   const { data, isLoading, isError } = useWorkOrderDetail(id);
   const layers = layersFor(surface);
@@ -199,7 +205,11 @@ function WOPanel({
             )}
 
             {/* Section 7: Definition Flags — deferred */}
-            <PanelDefinitionFlags flags={wo.definitionFlags} />
+            <PanelDefinitionFlags
+              flags={wo.definitionFlags}
+              workOrderId={wo.workOrderId}
+              processCode={activeProcessCode}
+            />
 
             {/* Section 8: Blocker — deferred */}
             <PanelBlocker blocker={wo.blocker} />
@@ -256,7 +266,7 @@ function BatchPanel({
 }: {
   id: number;
   surface: DetailPanelSurface;
-  onClose: () => void;
+  onClose?: () => void;
 }) {
   const { data, isLoading, isError } = useBatchDetail(id);
   const layers = layersFor(surface);

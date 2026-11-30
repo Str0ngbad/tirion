@@ -242,6 +242,7 @@ model WorkOrder {
   steps           WorkOrderStep[]
   supplyOrderAllocations SupplyOrderLineAllocation[]
   woNotes         WorkOrderNote[]
+  assemblerReviewFlags AssemblerReviewFlag[]
 }
 
 enum WOStatus {
@@ -265,6 +266,7 @@ model WorkOrderStep {
   completedQty           Decimal?
   scrapQty               Decimal?
   notes                  String?
+  sentQty                Decimal?   // qty sent to outside vendor (Blacken lens: Ready → Started)
   stagedAt               DateTime?  // null = not yet staged; stamped by markStaged for handling steps
   stagedByUserId         Int?       // user who acknowledged physical handoff
 
@@ -388,6 +390,21 @@ enum FlagResolution {
   AcceptChange   // Apply the change to the affected entity via change-type-specific workflow
 }
 
+model AssemblerReviewFlag {
+  flagId             Int       @id @default(autoincrement())
+  workOrderId        Int
+  note               String    // required at creation; records the assembler's concern
+  createdAt          DateTime  @default(now())
+  createdByUserId    Int
+  resolvedAt         DateTime?
+  resolvedByUserId   Int?
+  resolutionNote     String?   // required when resolved
+
+  workOrder  WorkOrder @relation(fields: [workOrderId], references: [workOrderId])
+  createdBy  User      @relation("ARFCreator", fields: [createdByUserId], references: [userId])
+  resolvedBy User?     @relation("ARFResolver", fields: [resolvedByUserId], references: [userId])
+}
+
 model SupplyOrder {
   supplyOrderId Int           @id @default(autoincrement())
   vendorId      Int
@@ -468,6 +485,8 @@ model User {
   projectsEdited       Project[]              @relation("ProjectLastEditor")
   flagsCreated         DefinitionChangeFlag[] @relation("FlagCreator")
   flagsResolved        DefinitionChangeFlag[] @relation("FlagResolver")
+  assemblerReviewFlagsCreated  AssemblerReviewFlag[] @relation("ARFCreator")
+  assemblerReviewFlagsResolved AssemblerReviewFlag[] @relation("ARFResolver")
   auditLogs            AuditLog[]
   woNotesCreated       WorkOrderNote[]        @relation("WONoteCreatedBy")
   woNotesUpdated       WorkOrderNote[]        @relation("WONoteUpdatedBy")

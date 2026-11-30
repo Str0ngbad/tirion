@@ -159,7 +159,7 @@ fi
   printf -- '---\n\n'
   printf '## Open DEVIATIONS stubs\n\n'
   if [ -f "$REPO_ROOT/DEVIATIONS.md" ]; then
-    OPEN_STUBS=$(awk '/^\*\*Status:\*\* Captured/{f=1} /^\*\*Commit:\*\*/ && f{print $2; f=0}' \
+    OPEN_STUBS=$(awk '/^\*\*Status:\*\* Captured \(rationale TBD\)/{f=1} /^\*\*Commit:\*\*/ && f{print $2; f=0}' \
       "$REPO_ROOT/DEVIATIONS.md" 2>/dev/null)
     if [ -n "$OPEN_STUBS" ]; then
       while IFS= read -r hash; do

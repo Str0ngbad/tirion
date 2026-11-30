@@ -11,12 +11,23 @@ import {
 import { buildPurchaseProcess } from "./process-builders/purchase";
 import { buildReceiveProcess } from "./process-builders/receive";
 import { buildMachineProcess } from "./process-builders/machine";
+import { buildBlackenProcess } from "./process-builders/blacken";
+import { buildPaintProcess } from "./process-builders/paint";
+import { buildPrint3DProcess } from "./process-builders/print-3d";
+import { buildDistributionProcess } from "./process-builders/distribution";
+import { buildAssemblyProcess } from "./process-builders/assembly";
 import { fetchMachineHistory } from "@/lib/queries/machine-history";
 import type { WorkOrderDetail, DetailRoutingStep, BatchContextData } from "./types";
+import { Prisma } from "@prisma/client";
 
 const PURCHASE_CODE = "PURCHASE";
 const RECEIVE_CODE = "RECEIVE";
 const MACHINE_CODE = "MACHINE";
+const BLACKEN_CODE = "BLACKEN";
+const PAINT_CODE = "PAINT";
+const PRINT_3D_CODE = "PRINT_3D";
+const DISTRIBUTION_CODE = "DISTRIBUTION";
+const ASSEMBLE_CODE = "ASSEMBLE";
 const ACTIVE_STATES = new Set(["Ready", "Started"]);
 
 function topLevelRef(
@@ -103,6 +114,12 @@ export async function getWorkOrderDetail(
             take: 1,
           },
         },
+      },
+      assemblerReviewFlags: {
+        where: { resolvedAt: null },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: { flagId: true, note: true, createdAt: true },
       },
     },
   });
@@ -286,6 +303,109 @@ export async function getWorkOrderDetail(
     });
   }
 
+  // BLACKEN process layer
+  const blackenStep = wo.steps.find((s) => s.processType.processCode === BLACKEN_CODE);
+  const blackenProcess = blackenStep
+    ? buildBlackenProcess({
+        blackenStep: {
+          workOrderStepId: blackenStep.workOrderStepId,
+          state: blackenStep.state,
+          sentQty: blackenStep.sentQty ?? null,
+          completedQty: blackenStep.completedQty ?? null,
+          startedAt: blackenStep.startedAt ?? null,
+          completedAt: blackenStep.completedAt ?? null,
+        },
+      })
+    : undefined;
+
+  // PAINT process layer
+  const paintStep = wo.steps.find((s) => s.processType.processCode === PAINT_CODE);
+  const paintProcess = paintStep
+    ? buildPaintProcess({
+        paintStep: {
+          workOrderStepId: paintStep.workOrderStepId,
+          state: paintStep.state,
+          startedAt: paintStep.startedAt ?? null,
+          completedAt: paintStep.completedAt ?? null,
+        },
+      })
+    : undefined;
+
+  // PRINT_3D process layer
+  const print3dStep = wo.steps.find((s) => s.processType.processCode === PRINT_3D_CODE);
+  const print3dProcess = print3dStep
+    ? buildPrint3DProcess({
+        print3dStep: {
+          workOrderStepId: print3dStep.workOrderStepId,
+          state: print3dStep.state,
+          startedAt: print3dStep.startedAt ?? null,
+          completedAt: print3dStep.completedAt ?? null,
+          completedQty: print3dStep.completedQty ?? null,
+          scrapQty: print3dStep.scrapQty ?? null,
+          assignedUserId: print3dStep.assignedUserId ?? null,
+          assignedUser: print3dStep.assignedUser ?? null,
+        },
+      })
+    : undefined;
+
+  // DISTRIBUTION process layer
+  const distributionStep = wo.steps.find((s) => s.processType.processCode === DISTRIBUTION_CODE);
+  const distProducingStep = distributionStep
+    ? wo.steps
+        .filter((s) => s.stepIndex < distributionStep.stepIndex)
+        .sort((a, b) => b.stepIndex - a.stepIndex)[0]
+    : null;
+  const distributionProcess = distributionStep
+    ? buildDistributionProcess({
+        distributionStep: {
+          workOrderStepId: distributionStep.workOrderStepId,
+          state: distributionStep.state,
+          completedAt: distributionStep.completedAt ?? null,
+        },
+        producingStep: distProducingStep
+          ? {
+              completedQty: distProducingStep.completedQty ?? null,
+              processType: { processName: distProducingStep.processType.processName },
+            }
+          : null,
+        demandQty: wo.quantity,
+        inStockQty: wo.part.stockCount ?? new Prisma.Decimal(0),
+        inventoryLocation: wo.part.inventoryLocation ?? null,
+        partId: wo.part.partId,
+        partNumber: wo.part.partNumber,
+        partName: wo.part.partName,
+        parentWO: wo.parentWO
+          ? {
+              workOrderId: wo.parentWO.workOrderId,
+              partNumber: wo.parentWO.part.partNumber,
+              partName: wo.parentWO.part.partName,
+            }
+          : null,
+      })
+    : undefined;
+
+  // ASSEMBLY process layer
+  const assembleStep = wo.steps.find((s) => s.processType.processCode === ASSEMBLE_CODE);
+  const assemblyProcess = assembleStep
+    ? buildAssemblyProcess({
+        assembleStep: {
+          workOrderStepId: assembleStep.workOrderStepId,
+          state: assembleStep.state,
+          subStatusId: assembleStep.subStatusId,
+          subStatus: assembleStep.subStatus ?? null,
+          subStatusNote: assembleStep.subStatusNote ?? null,
+          startedAt: assembleStep.startedAt ?? null,
+          completedAt: assembleStep.completedAt ?? null,
+          completedQty: assembleStep.completedQty ?? null,
+          scrapQty: assembleStep.scrapQty ?? null,
+          notes: assembleStep.notes ?? null,
+        },
+        componentsComplete: wo.childWOs.filter((c) => c.status === "Complete").length,
+        componentsTotal: wo.childWOs.length,
+        openAssemblerReviewFlag: wo.assemblerReviewFlags[0] ?? null,
+      })
+    : undefined;
+
   return {
     wo: {
       workOrderId: wo.workOrderId,
@@ -327,6 +447,11 @@ export async function getWorkOrderDetail(
       ...(purchaseProcess ? { PURCHASE: purchaseProcess } : {}),
       ...(receiveProcess ? { RECEIVE: receiveProcess } : {}),
       ...(machineProcess ? { MACHINE: machineProcess } : {}),
+      ...(blackenProcess ? { BLACKEN: blackenProcess } : {}),
+      ...(paintProcess ? { PAINT: paintProcess } : {}),
+      ...(print3dProcess ? { PRINT_3D: print3dProcess } : {}),
+      ...(distributionProcess ? { DISTRIBUTION: distributionProcess } : {}),
+      ...(assemblyProcess ? { ASSEMBLY: assemblyProcess } : {}),
     },
     part: partLayer,
     entityAuditLog,

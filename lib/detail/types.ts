@@ -125,10 +125,79 @@ export type MachineProcessData = {
   previousProductionHistory: MachineHistoryEntry[];
 };
 
+export type BlackenProcessData = {
+  blackenStepId: number;
+  blackenStepState: string;
+  sentQty: Decimal | null;      // set after Send (Ready → Started)
+  completedQty: Decimal | null; // set after Receive (Started → Complete)
+  startedAt: Date | null;
+  completedAt: Date | null;
+};
+
+export type PaintProcessData = {
+  paintStepId: number;
+  paintStepState: string;
+  startedAt: Date | null;
+  completedAt: Date | null;
+};
+
+export type Print3DProcessData = {
+  print3dStepId: number;
+  print3dStepState: string;
+  startedAt: Date | null;
+  completedAt: Date | null;
+  completedQty: Decimal | null;
+  scrapQty: Decimal | null;
+  assignedUserId: number | null;
+  assignedUserDisplayName: string | null;
+};
+
+export type DistributionProcessData = {
+  distributionStepId: number;
+  distributionStepState: string;
+  totalProduced: Decimal | null;   // completedQty from the producing step
+  demandQty: Decimal;              // WO.quantity
+  inStockQty: Decimal;             // Part.stockCount at query time
+  inventoryLocation: string | null;
+  completedAt: Date | null;
+  producingStepName: string | null;
+  // Panel enrichment — part identity and ancestry for Reconcile Stock + breadcrumb
+  partId: number;
+  partNumber: string;
+  partName: string;
+  // See DEVIATIONS.md "Distribution ancestry depth" — only immediate parent available
+  parentWO: { workOrderId: number; partNumber: string; partName: string } | null;
+};
+
+export type AssemblyProcessData = {
+  assembleStepId: number;
+  assembleStepState: string;
+  subStatusId: number | null;
+  subStatusName: string | null;
+  subStatusNote: string | null;
+  componentsComplete: number;
+  componentsTotal: number;
+  startedAt: Date | null;
+  completedAt: Date | null;
+  completedQty: Decimal | null;
+  scrapQty: Decimal | null;
+  engineeringNotes: string | null;
+  openAssemblerReviewFlag: {
+    flagId: number;
+    note: string;
+    createdAt: Date;
+  } | null;
+};
+
 export type ProcessLayerData = {
   PURCHASE?: PurchaseProcessData;
   RECEIVE?: ReceiveProcessData;
   MACHINE?: MachineProcessData;
+  BLACKEN?: BlackenProcessData;
+  PAINT?: PaintProcessData;
+  PRINT_3D?: Print3DProcessData;
+  DISTRIBUTION?: DistributionProcessData;
+  ASSEMBLY?: AssemblyProcessData;
 };
 
 export type WONoteEntry = {

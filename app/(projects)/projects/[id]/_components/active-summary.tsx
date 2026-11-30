@@ -23,7 +23,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { Loader2, CheckCircle2, ExternalLink, Clock } from "lucide-react";
+import { Loader2, CheckCircle2, ExternalLink, Clock, Flag } from "lucide-react";
 
 type SavingState = "idle" | "saving" | "error";
 
@@ -58,6 +58,7 @@ export function ActiveSummary({ initialProject }: Props) {
   const [saving, setSaving] = useState<SavingState>("idle");
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [archiving, setArchiving] = useState(false);
+  const [filterOpenFlags, setFilterOpenFlags] = useState(false);
 
   const updateProject = useUpdateProject();
   const archiveProject = useArchiveProject();
@@ -262,52 +263,96 @@ export function ActiveSummary({ initialProject }: Props) {
                     </p>
                   </div>
 
-                  {/* Per-item rows */}
-                  <div className="overflow-x-auto rounded-md border border-border">
-                    <table className="w-full border-collapse text-sm">
-                      <thead>
-                        <tr className="border-b border-border bg-muted/40">
-                          <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground w-28">
-                            Reference
-                          </th>
-                          <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground w-28">
-                            Part #
-                          </th>
-                          <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">
-                            Part Name
-                          </th>
-                          <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground w-20">
-                            Type
-                          </th>
-                          <th className="px-3 py-2 text-right text-xs font-medium text-muted-foreground w-16">
-                            Qty
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {topLevelItems.map((tl) => (
-                          <tr
-                            key={tl.topLevelItemId}
-                            className="border-b border-border/50 last:border-0"
-                          >
-                            <td className="px-3 py-2 font-mono text-xs text-muted-foreground">
-                              {formatRef(project.projectNumber, tl.topLevelIndex)}
-                            </td>
-                            <td className="px-3 py-2 font-mono text-xs">
-                              {tl.part.partNumber}
-                            </td>
-                            <td className="px-3 py-2 text-sm">{tl.part.partName}</td>
-                            <td className="px-3 py-2 text-xs text-muted-foreground">
-                              {tl.part.partType}
-                            </td>
-                            <td className="px-3 py-2 text-right text-xs tabular-nums">
-                              {parseFloat(tl.quantity)}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                  {/* Filter toggle */}
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setFilterOpenFlags((v) => !v)}
+                      className={`flex items-center gap-1.5 rounded px-2 py-1 text-xs transition-colors ${
+                        filterOpenFlags
+                          ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-400"
+                          : "bg-muted text-muted-foreground hover:bg-muted/80"
+                      }`}
+                    >
+                      <Flag className="h-3 w-3" />
+                      WOs with open Review Flags
+                    </button>
                   </div>
+
+                  {/* Per-item rows */}
+                  {(() => {
+                    const visibleItems = filterOpenFlags
+                      ? topLevelItems.filter((tl) => tl.hasOpenReviewFlag)
+                      : topLevelItems;
+                    return (
+                      <div className="overflow-x-auto rounded-md border border-border">
+                        <table className="w-full border-collapse text-sm">
+                          <thead>
+                            <tr className="border-b border-border bg-muted/40">
+                              <th className="w-6 px-3 py-2" />
+                              <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground w-28">
+                                Reference
+                              </th>
+                              <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground w-28">
+                                Part #
+                              </th>
+                              <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">
+                                Part Name
+                              </th>
+                              <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground w-20">
+                                Type
+                              </th>
+                              <th className="px-3 py-2 text-right text-xs font-medium text-muted-foreground w-16">
+                                Qty
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {visibleItems.length === 0 ? (
+                              <tr>
+                                <td colSpan={6} className="px-3 py-4 text-center text-xs text-muted-foreground">
+                                  No items match the current filter.
+                                </td>
+                              </tr>
+                            ) : (
+                              visibleItems.map((tl) => (
+                                <tr
+                                  key={tl.topLevelItemId}
+                                  className="border-b border-border/50 last:border-0"
+                                >
+                                  <td className="px-3 py-2 w-6">
+                                    {tl.hasOpenReviewFlag && (
+                                      <TooltipProvider>
+                                        <Tooltip>
+                                          <TooltipTrigger asChild>
+                                            <Flag className="h-4 w-4 fill-amber-400/30 text-amber-500" />
+                                          </TooltipTrigger>
+                                          <TooltipContent>Open Assembler Review Flag</TooltipContent>
+                                        </Tooltip>
+                                      </TooltipProvider>
+                                    )}
+                                  </td>
+                                  <td className="px-3 py-2 font-mono text-xs text-muted-foreground">
+                                    {formatRef(project.projectNumber, tl.topLevelIndex)}
+                                  </td>
+                                  <td className="px-3 py-2 font-mono text-xs">
+                                    {tl.part.partNumber}
+                                  </td>
+                                  <td className="px-3 py-2 text-sm">{tl.part.partName}</td>
+                                  <td className="px-3 py-2 text-xs text-muted-foreground">
+                                    {tl.part.partType}
+                                  </td>
+                                  <td className="px-3 py-2 text-right text-xs tabular-nums">
+                                    {parseFloat(tl.quantity)}
+                                  </td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
             </section>

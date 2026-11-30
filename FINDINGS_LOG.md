@@ -12,6 +12,12 @@ testing. Entries survive across sessions and context turnover.
 
 ---
 
+## 2026-11-29 — Distribution UX cleanup
+
+- **[FINDING] keepPreviousData / persistent-panel pattern not shared across lenses** — Machining required the same fix (keepPreviousData + isFetching guard + advance-on-action) that Distribution later needed independently; each lens currently owns its own query hook and page state, so there is no shared abstraction to inherit the pattern. Future lenses (Assembly, Operations) will recur unless a shared `useLensQuery` wrapper is introduced. Deferred — not now. — Open
+
+---
+
 ## 2026-07-06 — Purchasing SO processing + Receiving surface verification
 
 ### Purchasing surface — friction found while processing SOs
@@ -255,3 +261,28 @@ correction skipped). The hygiene pass should fix the loop-closure, not just the 
   for 7 weeks despite being documented. Direct evidence for why the loop-closure machinery
   (SOP §5) must pair every logged finding with an enforced reopen-trigger. Feeds the hygiene
   pass.
+
+---
+
+## distribute() batch demand vs. completion skew (f77c80a)
+
+**Surfaced:** 2026-11-29
+**Severity:** Inert under Rev 1 lockstep batches; guard required before Phase 9 enables batch splitting.
+
+`distribute()` computes `totalDemand = Σ all non-cancelled batch-member quantities`, but the
+completion loop skips members whose DISTRIBUTION step is already in a terminal state
+(`TERMINAL_STEP_STATES`). If a batch is later split in Phase 9 and some members are individually
+completed before the batch distribute action fires, `totalDemand` will include the quantity of
+those already-terminal members but `completeStepAndAdvance` will not be called for them —
+producing a `remainder` that is too small by those members' quantities, and under-crediting
+`Part.stockCount`.
+
+**Rev 1 impact:** None. Batches in Rev 1 are lockstep; all members share a single step state.
+No member can reach a terminal DISTRIBUTION state independently before the batch distribute action.
+
+**Reopen trigger:** Phase 9 batch-splitting lands. Before wiring split-aware completion, guard
+`totalDemand` to sum only over members whose DISTRIBUTION step will actually be completed in the
+current action (i.e., non-terminal at the moment of dispatch).
+
+**Location:** `lib/distribution/service.ts` — `distribute()`, batch path.
+

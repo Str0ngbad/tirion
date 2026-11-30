@@ -8,6 +8,7 @@ import {
   deriveReadyAfterCompletion,
   completeStepAndAdvance,
   transitionWorkOrdersToOpen,
+  recomputeAssemblyFirstStepReadiness,
   NotImplementedError,
   type StepSnapshot,
 } from "@/lib/work-orders/step-completion";
@@ -105,6 +106,7 @@ function makeTx(opts: {
   step?: ReturnType<typeof makeStep>;
   woPartType?: string;
   steps?: ReturnType<typeof makeStep>[];
+  parentWoId?: number | null;
 }) {
   const step = opts.step ?? makeStep(10, 2, "Ready");
   const woSteps = opts.steps ?? [makeStep(1, 1, "Complete"), step];
@@ -120,9 +122,11 @@ function makeTx(opts: {
       findUniqueOrThrow: vi.fn().mockResolvedValue({
         workOrderId: 99,
         status: "Open",
+        parentWoId: opts.parentWoId ?? null,
         part: { partType },
         steps: woSteps,
       }),
+      findFirst: vi.fn().mockResolvedValue(null), // forward cascade: no parent Assembly by default
       update: vi.fn().mockResolvedValue({}),
     },
     auditAction: {
@@ -272,16 +276,31 @@ describe("completeStepAndAdvance — WO completion", () => {
 
 // ─── transitionWorkOrdersToOpen ──────────────────────────────────────────────
 
-function makeTxForOpen(stepsPerWO: Record<number, ReturnType<typeof makeStep>[]>) {
+function makeTxForOpen(
+  stepsPerWO: Record<number, ReturnType<typeof makeStep>[]>,
+  partTypePerWO?: Record<number, string>
+) {
   const tx = {
     workOrder: {
       updateMany: vi.fn().mockResolvedValue({}),
+      findUniqueOrThrow: vi.fn().mockImplementation(
+        ({ where }: { where: { workOrderId: number } }) => {
+          const woId = where.workOrderId;
+          return Promise.resolve({
+            workOrderId: woId,
+            part: { partType: partTypePerWO?.[woId] ?? "Part" },
+            steps: stepsPerWO[woId] ?? [],
+          });
+        }
+      ),
+      findMany: vi.fn().mockResolvedValue([]), // child WOs query in recomputeAssemblyFirstStepReadiness
     },
     workOrderStep: {
       findMany: vi.fn().mockImplementation(({ where }: { where: { workOrderId: number } }) =>
         Promise.resolve(stepsPerWO[where.workOrderId] ?? [])
       ),
       updateMany: vi.fn().mockResolvedValue({}),
+      update: vi.fn().mockResolvedValue({}), // used by recomputeAssemblyFirstStepReadiness
     },
   };
   return tx as unknown as import("@prisma/client").Prisma.TransactionClient;
@@ -355,30 +374,38 @@ describe("transitionWorkOrdersToOpen", () => {
   });
 });
 
-// ─── completeStepAndAdvance — Assembly first-step guard ───────────────────────
+// ─── completeStepAndAdvance — Assembly WO completion ─────────────────────────
 
-describe("completeStepAndAdvance — Assembly first-step guard", () => {
-  it("throws NotImplementedError when completing the first step of an Assembly WO", async () => {
+describe("completeStepAndAdvance — Assembly WO first-step completion", () => {
+  it("completes the first step of an Assembly WO without throwing (guard removed)", async () => {
+    // Assembly WO: single Assemble step (index 1, Ready). After completion,
+    // WO transitions to Complete. No parent WO.
     const tx = makeTx({
-      step: makeStep(10, 1, "Ready"), // first step (lowest stepIndex)
+      step: makeStep(10, 1, "Ready"),
+      woPartType: "Assembly",
+      steps: [makeStep(10, 1, "Ready")],
+    });
+
+    const result = await completeStepAndAdvance(tx, { workOrderStepId: 10, actingUserId: 1 });
+    expect(result.woCompleted).toBe(true);
+  });
+
+  it("promotes a subsequent step after completing the first Assembly step", async () => {
+    // Assembly WO with two steps: index 1 (Assemble, Ready) and index 2 (Waiting).
+    const tx = makeTx({
+      step: makeStep(10, 1, "Ready"),
       woPartType: "Assembly",
       steps: [makeStep(10, 1, "Ready"), makeStep(20, 2, "Waiting")],
     });
+    const txMock = tx as any;
 
-    await expect(
-      completeStepAndAdvance(tx, { workOrderStepId: 10, actingUserId: 1 })
-    ).rejects.toBeInstanceOf(NotImplementedError);
-  });
+    await completeStepAndAdvance(tx, { workOrderStepId: 10, actingUserId: 1 });
 
-  it("does NOT throw for Assembly WO when completing a non-first step", async () => {
-    const tx = makeTx({
-      step: makeStep(20, 2, "Ready"), // second step — not first
-      woPartType: "Assembly",
-      steps: [makeStep(10, 1, "Complete"), makeStep(20, 2, "Ready")],
-    });
-
-    await expect(
-      completeStepAndAdvance(tx, { workOrderStepId: 20, actingUserId: 1 })
-    ).resolves.toBeDefined();
+    expect(txMock.workOrderStep.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { workOrderStepId: { in: [20] } },
+        data: { state: "Ready" },
+      })
+    );
   });
 });

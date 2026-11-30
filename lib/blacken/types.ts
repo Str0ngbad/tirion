@@ -1,0 +1,52 @@
+import type { Prisma } from "@prisma/client";
+import type { StepState } from "@/lib/types/step-state";
+
+type Decimal = Prisma.Decimal;
+
+export type RoutingStep = {
+  stepIndex: number;
+  processTypeName: string;
+};
+
+export type RowIndicator = {
+  type: "red" | "yellow";
+  label: string;
+};
+
+export type BlackenRow = {
+  rowId: string; // "WO-{workOrderId}" | "B-{batchId}"
+  rowType: "WO" | "Batch";
+  workOrderIds: number[];
+  batchId: number | null;
+  // Part
+  partId: number;
+  partNumber: string;
+  partName: string;
+  stockSize: string | null;
+  materialSpecName: string | null;
+  blankLength: Decimal | null;
+  procurementCategoryName: string | null;
+  nextProcess: string | null;
+  // Project
+  projectNumbers: string[];
+  projectColors: Record<string, string | null>;
+  // Demand
+  quantity: Decimal;
+  priority: number | null;
+  dueDate: Date | null;
+  // Blacken step state
+  blackenStepId: number; // first member for batch
+  blackenStepIds: number[];
+  processState: StepState;
+  sentQty: Decimal | null;    // set on Ready → Started (Send action)
+  startedAt: Date | null;     // stamped on Send
+  // Upstream context
+  materialAllocated: boolean;
+  materialEta: Date | null;
+  purchaseStepState: StepState | null;
+  receiveStepState: StepState | null;
+  // Routing
+  routingSteps: RoutingStep[];
+  // Indicators
+  indicators: RowIndicator[];
+};

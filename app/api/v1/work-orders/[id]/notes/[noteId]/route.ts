@@ -19,7 +19,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     const woNoteId = parseInt(noteId, 10);
     if (isNaN(workOrderId) || isNaN(woNoteId)) {
       return NextResponse.json(
-        { error: { code: "INVALID_ID", message: "Invalid work order or note ID" } },
+        { error: { code: "VALIDATION_ERROR", message: "Invalid work order or note ID" } },
         { status: 400 }
       );
     }

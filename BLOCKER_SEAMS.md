@@ -30,6 +30,77 @@ Phase 9 wires a checklist rather than re-deriving each lens cold.
 
 ---
 
+## Blacken (Phase 8)
+
+- **blockBlacken, operator-initiated** (damage / contamination / rework needed — note +
+  Local/Escalated; preBlockerState=Started): must transition Started → Blocked and create
+  a standard blocker record.
+  Currently throws the guarded seam error.
+  Seam: `lib/blacken/service.ts`, `requireBlackenBlocker` via `blockBlacken`.
+- **receiveFromBlackener, abnormal-loss** (receivedQty < sentQty — chemical process loss
+  beyond tolerance): must write a partial completion and create an abnormal-loss blocker.
+  Currently throws the guarded seam error without writing any state.
+  Seam: `lib/blacken/service.ts`, `requireBlackenBlocker` via `receiveFromBlackener` under-demand branch.
+- **UI:** Block action and under-demand receive surface the seam.
+- **Phase 9 wiring:** Also add `Blocked` to `getBlackenViewData` candidacy filter
+  (`state: { in: ["Ready", "Started", "Blocked"] }`) once the blocker subsystem lands.
+- **Trigger:** Phase 9 blocker subsystem lands. Replace `requireBlackenBlocker` body
+  with real blocker creation; remove the `BlackenBlockerCreationNotAvailableError` throw.
+
+---
+
+## Paint (Phase 8)
+
+- **blockPaint, operator-initiated** (quality issue / surface defect / rework needed — note +
+  Local/Escalated; preBlockerState=Ready): must transition Ready → Blocked and create a standard
+  blocker record. Currently throws the guarded seam error.
+  Seam: `lib/paint/service.ts`, `requirePaintBlocker` via `blockPaint`.
+- **Phase 9 wiring:** Also add `Blocked` to `getPaintViewData` candidacy filter
+  (`state: { in: ["Waiting", "Ready", "Blocked"] }`) once the blocker subsystem lands.
+- **Trigger:** Phase 9 blocker subsystem lands. Replace `requirePaintBlocker` body
+  with real blocker creation; remove the `PaintBlockerCreationNotAvailableError` throw.
+
+---
+
+## 3D Print (Phase 8)
+
+- **blockPrint3D, operator-initiated** (print failure / filament jam / dimensional error /
+  mid-run stop — note + Local/Escalated; preBlockerState=Started): must transition Started →
+  Blocked and create a standard blocker record. Currently throws the guarded seam error.
+  Seam: `lib/print-3d/service.ts`, `requirePrint3DBlocker` via `blockPrint3D`.
+- **completePrint3D, standalone WO under-demand** (goodQty < demand → complete-with-shortfall
+  + under-production blocker): must write a partial completion and create the standard
+  under-production blocker. Currently throws the guarded seam error without writing any state.
+  Seam: `lib/print-3d/service.ts`, `requirePrint3DBlocker` via `completePrint3D` under-demand branch.
+- **completePrint3D, batch under-satisfaction** (batch total good < total demand): batch blocks
+  as a unit; member-satisfaction allocation and shortfall handling DEFERRED ENTIRELY to Phase 9.
+  Seam: `lib/print-3d/service.ts`, `requirePrint3DBlocker` via `completePrint3D` (batch) under-demand branch.
+- **UI:** Block button (Phase 9 tooltip) and under-demand completion surface the seam.
+- **Phase 9 wiring:** Also add `Blocked` to `getPrint3DViewData` candidacy filter
+  (`state: { in: ["Ready", "Started", "Blocked"] }`) once the blocker subsystem lands,
+  so blocked print steps appear in the grid.
+- **Trigger:** Phase 9 blocker subsystem lands. Replace `requirePrint3DBlocker` body
+  with real blocker creation; remove the `Print3DBlockerCreationNotAvailableError` throw.
+
+---
+
+## Distribution (Phase 8)
+
+- **blockDistribution, operator-initiated** (quality issue / shortfall / rework needed — note +
+  Local/Escalated; preBlockerState=Ready): must transition Ready → Blocked and create a standard
+  blocker record. Currently throws the guarded seam error.
+  Seam: `lib/distribution/service.ts`, `requireDistributionBlocker` via `blockDistribution`.
+- **distribute(), shortfall** (totalProduced < totalDemand): must write a partial completion and
+  create an under-production blocker. Currently throws the guarded seam error without writing any state.
+  Seam: `lib/distribution/service.ts`, `requireDistributionBlocker` via `distribute` shortfall branch.
+- **Phase 9 wiring:** Also add `Blocked` to `getDistributionViewData` candidacy filter
+  (`state: { in: ["Ready", "Blocked"] }`) once the blocker subsystem lands,
+  so blocked distribution steps appear in the grid.
+- **Trigger:** Phase 9 blocker subsystem lands. Replace `requireDistributionBlocker` body
+  with real blocker creation; remove the `DistributionBlockerCreationNotAvailableError` throw.
+
+---
+
 ## Receiving (Phase 7)
 
 - **markReceived, Short branch** (received < ordered, nothing further coming):
@@ -42,3 +113,21 @@ Phase 9 wires a checklist rather than re-deriving each lens cold.
 - **UI (Cycle 4):** the forced downward-entry choice offers Partial only until
   the Short seam is wired; the Blocked action is absent until then.
 - **Trigger:** Phase 9 blocker subsystem lands.
+
+---
+
+## Assembly (Phase 8)
+
+- **blockAssembly, operator-initiated** (assembly defect / missing component / rework — note +
+  Local/Escalated; preBlockerState=Started): must transition Started → Blocked and create a standard
+  blocker record. Currently throws the guarded seam error.
+  Seam: `lib/assembly/service.ts`, `blockAssembly`.
+- **completeAssembly, under-demand** (completedQty < demand → complete-with-shortfall + under-
+  production blocker): must write a partial completion and create the standard under-production
+  blocker. Currently throws the guarded seam error without writing any state.
+  Seam: `lib/assembly/service.ts`, `completeAssembly` under-demand branch.
+- **Phase 9 wiring:** `Blocked` state is already included in `getAssemblyViewData` candidacy
+  filter (`state: { in: ["Waiting","Ready","Started","Blocked"] }`), so blocked assembly steps
+  will appear in the grid once the blocker subsystem lands.
+- **Trigger:** Phase 9 blocker subsystem lands. Replace `blockAssembly` and
+  `AssemblyBlockerCreationNotAvailableError` throw in `completeAssembly` with real blocker creation.

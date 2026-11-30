@@ -306,7 +306,7 @@ export function LensGrid<TRow>({
   const virtualRows = virtualizer.getVirtualItems();
 
   return (
-    <div role="table" style={{ width: totalWidth }} className="text-sm">
+    <div role="table" style={{ minWidth: totalWidth, width: "100%" }} className="text-sm">
       {/* Sticky header */}
       <div role="rowgroup" className="sticky top-0 z-10 bg-muted border-b border-border">
         <DndContext

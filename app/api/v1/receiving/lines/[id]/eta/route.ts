@@ -17,7 +17,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     const supplyOrderLineId = parseInt(id, 10);
     if (isNaN(supplyOrderLineId)) {
       return NextResponse.json(
-        { error: { code: "INVALID_ID", message: "Invalid supply order line ID" } },
+        { error: { code: "VALIDATION_ERROR", message: "Invalid supply order line ID" } },
         { status: 400 }
       );
     }

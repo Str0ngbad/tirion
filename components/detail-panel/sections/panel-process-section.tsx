@@ -1,11 +1,12 @@
 "use client";
 
 import { useState, useRef } from "react";
-import { ExternalLink, ChevronDown, ChevronRight, Check } from "lucide-react";
+import { ExternalLink, ChevronDown, ChevronRight, Check, ArrowRight } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { Button } from "@/components/ui/button";
 import { CollapsibleSection } from "./collapsible-section";
-import type { ProcessLayerData, PurchaseProcessData, ReceiveProcessData, MachineProcessData, StepNoteEntry } from "@/lib/detail/types";
+import type { ProcessLayerData, PurchaseProcessData, ReceiveProcessData, MachineProcessData, BlackenProcessData, PaintProcessData, Print3DProcessData, DistributionProcessData, AssemblyProcessData, StepNoteEntry } from "@/lib/detail/types";
 import {
   useMarkOnHand,
   useUpdateSubStatus,
@@ -17,7 +18,14 @@ import {
   useVendorList,
 } from "@/lib/api/detail-panel";
 import { useSetOperatorAssignment } from "@/lib/api/machining";
+import { useUpdateAssemblySubStatus, useAssemblySubStatuses, useCreateAssemblerReviewFlag, useResolveAssemblerReviewFlag, type AssemblySubStatus } from "@/lib/api/assembly";
+import { useSetPrint3DOperator } from "@/lib/api/print-3d";
+import { CURRENT_USER_ROLE } from "@/lib/api/client";
 import { useUsers } from "@/lib/api/users";
+import { useReconcileStock } from "@/lib/api/stock-fulfillment";
+import { useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import ReconcileStockModal from "@/components/stock-fulfillment/reconcile-stock-modal";
 
 // ─── Shared primitives ─────────────────────────────────────────────────────────
 
@@ -621,6 +629,60 @@ function ReceivingContent({
 
 // ─── Machining section content ─────────────────────────────────────────────────
 
+function OperatorPickerBase({
+  assignedUserId,
+  workOrderId,
+  batchId,
+  onSelect,
+  isPending,
+}: {
+  assignedUserId: number | null;
+  workOrderId: number;
+  batchId?: number | null;
+  onSelect: (args: { workOrderId: number; userId: number | null; batchId?: number | null }) => void;
+  isPending: boolean;
+}) {
+  const { data: users } = useUsers({ active: "true" });
+  const [open, setOpen] = useState(false);
+
+  const currentUser = users?.find((u) => u.userId === assignedUserId);
+
+  return (
+    <div className="relative inline-block">
+      <button
+        type="button"
+        disabled={isPending}
+        onClick={() => setOpen((p) => !p)}
+        className="inline-flex items-center gap-1 text-xs border border-border/60 rounded px-1.5 py-0.5 hover:bg-muted/40 transition-colors disabled:opacity-50 max-w-[180px] truncate"
+      >
+        <span className="truncate">{isPending ? "Saving…" : (currentUser?.displayName ?? "(unassigned)")}</span>
+        <ChevronDown className="h-3 w-3 text-muted-foreground shrink-0" />
+      </button>
+      {open && (
+        <div className="absolute left-0 top-full mt-0.5 z-50 bg-popover border border-border rounded shadow-md py-0.5 min-w-[180px] max-h-56 overflow-auto">
+          <button
+            type="button"
+            className="w-full text-left px-3 py-1.5 text-xs hover:bg-muted/60 text-muted-foreground"
+            onClick={() => { setOpen(false); onSelect({ workOrderId, userId: null, batchId }); }}
+          >
+            (unassigned)
+          </button>
+          {(users ?? []).map((u) => (
+            <button
+              key={u.userId}
+              type="button"
+              className={`w-full text-left px-3 py-1.5 text-xs hover:bg-muted/60 ${u.userId === assignedUserId ? "font-medium" : ""}`}
+              onClick={() => { setOpen(false); onSelect({ workOrderId, userId: u.userId, batchId }); }}
+            >
+              {u.displayName}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function OperatorPicker({
   assignedUserId,
   workOrderId,
@@ -631,45 +693,35 @@ function OperatorPicker({
   batchId?: number | null;
 }) {
   const setOperator = useSetOperatorAssignment();
-  const { data: users } = useUsers({ active: "true" });
-  const [open, setOpen] = useState(false);
-  const isLoading = setOperator.isPending;
-
-  const currentUser = users?.find((u) => u.userId === assignedUserId);
-
   return (
-    <div className="relative inline-block">
-      <button
-        type="button"
-        disabled={isLoading}
-        onClick={() => setOpen((p) => !p)}
-        className="inline-flex items-center gap-1 text-xs border border-border/60 rounded px-1.5 py-0.5 hover:bg-muted/40 transition-colors disabled:opacity-50 max-w-[180px] truncate"
-      >
-        <span className="truncate">{isLoading ? "Saving…" : (currentUser?.displayName ?? "(unassigned)")}</span>
-        <ChevronDown className="h-3 w-3 text-muted-foreground shrink-0" />
-      </button>
-      {open && (
-        <div className="absolute left-0 top-full mt-0.5 z-50 bg-popover border border-border rounded shadow-md py-0.5 min-w-[180px] max-h-56 overflow-auto">
-          <button
-            type="button"
-            className="w-full text-left px-3 py-1.5 text-xs hover:bg-muted/60 text-muted-foreground"
-            onClick={() => { setOpen(false); setOperator.mutate({ workOrderId, userId: null, batchId }); }}
-          >
-            (unassigned)
-          </button>
-          {(users ?? []).map((u) => (
-            <button
-              key={u.userId}
-              type="button"
-              className={`w-full text-left px-3 py-1.5 text-xs hover:bg-muted/60 ${u.userId === assignedUserId ? "font-medium" : ""}`}
-              onClick={() => { setOpen(false); setOperator.mutate({ workOrderId, userId: u.userId, batchId }); }}
-            >
-              {u.displayName}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
+    <OperatorPickerBase
+      assignedUserId={assignedUserId}
+      workOrderId={workOrderId}
+      batchId={batchId}
+      onSelect={(args) => setOperator.mutate(args)}
+      isPending={setOperator.isPending}
+    />
+  );
+}
+
+function Print3DOperatorPicker({
+  assignedUserId,
+  workOrderId,
+  batchId,
+}: {
+  assignedUserId: number | null;
+  workOrderId: number;
+  batchId?: number | null;
+}) {
+  const setOperator = useSetPrint3DOperator();
+  return (
+    <OperatorPickerBase
+      assignedUserId={assignedUserId}
+      workOrderId={workOrderId}
+      batchId={batchId}
+      onSelect={(args) => setOperator.mutate(args)}
+      isPending={setOperator.isPending}
+    />
   );
 }
 
@@ -819,5 +871,524 @@ export function PanelProcessSection({ process, activeProcessCode, workOrderId, b
     );
   }
 
+  if (activeProcessCode === "BLACKEN" && process.BLACKEN) {
+    return (
+      <CollapsibleSection id="section-blacken" title="Blacken" defaultExpanded={true}>
+        <BlackenContent data={process.BLACKEN} workOrderId={workOrderId} />
+      </CollapsibleSection>
+    );
+  }
+
+  if (activeProcessCode === "PAINT" && process.PAINT) {
+    return (
+      <CollapsibleSection id="section-paint" title="Paint" defaultExpanded={true}>
+        <PaintContent data={process.PAINT} workOrderId={workOrderId} />
+      </CollapsibleSection>
+    );
+  }
+
+  if (activeProcessCode === "PRINT_3D" && process.PRINT_3D) {
+    return (
+      <CollapsibleSection id="section-3d-print" title="3D Print" defaultExpanded={true}>
+        <Print3DContent data={process.PRINT_3D} workOrderId={workOrderId} batchId={batchId} />
+      </CollapsibleSection>
+    );
+  }
+
+  if (activeProcessCode === "DISTRIBUTION" && process.DISTRIBUTION) {
+    return (
+      <CollapsibleSection id="section-distribution" title="Distribution" defaultExpanded={true}>
+        <DistributionContent
+          data={process.DISTRIBUTION}
+          workOrderId={workOrderId}
+          batchId={batchId}
+        />
+      </CollapsibleSection>
+    );
+  }
+
+  if (activeProcessCode === "ASSEMBLY" && process.ASSEMBLY) {
+    return (
+      <CollapsibleSection id="section-assembly" title="Assembly" defaultExpanded={true}>
+        <AssemblyContent data={process.ASSEMBLY} workOrderId={workOrderId} />
+      </CollapsibleSection>
+    );
+  }
+
   return null;
+}
+
+// ─── Assembly section content ──────────────────────────────────────────────────
+
+function AssemblySubStatusControl({
+  subStatusId,
+  subStatusName,
+  workOrderId,
+}: {
+  subStatusId: number | null;
+  subStatusName: string | null;
+  workOrderId: number;
+}) {
+  const { data: subStatuses } = useAssemblySubStatuses();
+  const updateSubStatus = useUpdateAssemblySubStatus();
+  const [open, setOpen] = useState(false);
+  const isLoading = updateSubStatus.isPending;
+
+  const options = [
+    { id: null, name: "(none)" },
+    ...(subStatuses ?? []).map((s: AssemblySubStatus) => ({ id: s.processTypeSubStatusId, name: s.subStatusName })),
+  ];
+
+  return (
+    <div className="relative inline-block">
+      <button
+        type="button"
+        disabled={isLoading}
+        onClick={() => setOpen((p) => !p)}
+        className="inline-flex items-center gap-1 text-xs border border-border/60 rounded px-1.5 py-0.5 hover:bg-muted/40 transition-colors disabled:opacity-50 max-w-[180px] truncate"
+      >
+        <span className="truncate">{isLoading ? "Saving…" : (subStatusName ?? "(none)")}</span>
+        <ChevronDown className="h-3 w-3 text-muted-foreground shrink-0" />
+      </button>
+      {open && (
+        <div className="absolute left-0 top-full mt-0.5 z-50 bg-popover border border-border rounded shadow-md py-0.5 min-w-[200px]">
+          {options.map((opt) => (
+            <button
+              key={opt.id ?? "none"}
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                updateSubStatus.mutate({ workOrderId, subStatusId: opt.id });
+              }}
+              className={`w-full text-left px-3 py-1.5 text-xs hover:bg-muted/60 transition-colors ${
+                opt.id === subStatusId ? "font-medium text-foreground" : "text-foreground/80"
+              }`}
+            >
+              {opt.name}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AssemblyContent({
+  data,
+  workOrderId,
+}: {
+  data: AssemblyProcessData;
+  workOrderId: number;
+}) {
+  const complete = data.componentsComplete;
+  const total = data.componentsTotal;
+  const ratio = total > 0 ? complete / total : 0;
+
+  return (
+    <div className="flex flex-col">
+      {/* 1. Status sub-group */}
+      <SubGroupLabel label="Status" />
+      <FieldRow label="State">
+        <span className="text-xs">{data.assembleStepState}</span>
+      </FieldRow>
+      {data.startedAt && (
+        <FieldRow label="Started">
+          <span className="text-xs tabular-nums">{formatDate(data.startedAt)}</span>
+        </FieldRow>
+      )}
+      {data.completedAt && (
+        <>
+          <FieldRow label="Completed">
+            <span className="text-xs tabular-nums">{formatDate(data.completedAt)}</span>
+          </FieldRow>
+          <FieldRow label="Good Qty">
+            <span className="font-mono tabular-nums text-xs">{String(data.completedQty ?? "—")}</span>
+          </FieldRow>
+          {data.scrapQty && (
+            <FieldRow label="Scrap Qty">
+              <span className="font-mono tabular-nums text-xs text-amber-600 dark:text-amber-400">{String(data.scrapQty)}</span>
+            </FieldRow>
+          )}
+        </>
+      )}
+
+      {/* 2. Components sub-group */}
+      <SubGroupLabel label="Components" />
+      <FieldRow label="Readiness">
+        <div className="flex items-center gap-2">
+          <span className="font-mono tabular-nums text-xs">{complete}/{total}</span>
+          {total > 0 && (
+            <div className="flex-1 h-1.5 bg-muted rounded-full overflow-hidden max-w-[80px]">
+              <div
+                className={`h-full rounded-full transition-all ${
+                  ratio === 1
+                    ? "bg-emerald-500"
+                    : ratio > 0
+                    ? "bg-amber-400"
+                    : "bg-muted-foreground/30"
+                }`}
+                style={{ width: `${Math.round(ratio * 100)}%` }}
+              />
+            </div>
+          )}
+        </div>
+      </FieldRow>
+
+      {/* 3. Sub-Status */}
+      <SubGroupLabel label="Sub-Status" />
+      <FieldRow label="Sub-Status">
+        <AssemblySubStatusControl
+          subStatusId={data.subStatusId}
+          subStatusName={data.subStatusName}
+          workOrderId={workOrderId}
+        />
+      </FieldRow>
+      {data.subStatusNote && (
+        <FieldRow label="Note">
+          <span className="text-xs whitespace-pre-wrap">{data.subStatusNote}</span>
+        </FieldRow>
+      )}
+
+      {/* 4. Engineering Notes (read-only) */}
+      {data.engineeringNotes && (
+        <>
+          <SubGroupLabel label="Engineering Notes" />
+          <div className="text-xs text-foreground/80 leading-relaxed whitespace-pre-wrap bg-muted/20 rounded p-2">
+            {data.engineeringNotes}
+          </div>
+        </>
+      )}
+
+      {/* 5. Process Notes (append-only) */}
+      <ProcessNotesSubGroup workOrderId={workOrderId} stepId={data.assembleStepId} />
+
+      {/* 6. Assembler Review Flag */}
+      <AssemblerReviewFlagSection data={data} workOrderId={workOrderId} />
+    </div>
+  );
+}
+
+function AssemblerReviewFlagSection({
+  data,
+  workOrderId,
+}: {
+  data: AssemblyProcessData;
+  workOrderId: number;
+}) {
+  const [noteInput, setNoteInput] = useState("");
+  const [resolutionNoteInput, setResolutionNoteInput] = useState("");
+  const createFlag = useCreateAssemblerReviewFlag();
+  const resolveFlag = useResolveAssemblerReviewFlag();
+  const isManagerOrAdmin = CURRENT_USER_ROLE === "Manager" || CURRENT_USER_ROLE === "Admin";
+
+  const openFlag = data.openAssemblerReviewFlag;
+
+  function handleCreate() {
+    if (!noteInput.trim()) return;
+    createFlag.mutate(
+      { workOrderId, note: noteInput.trim() },
+      {
+        onSuccess: () => {
+          setNoteInput("");
+          toast.success("Review flag created");
+        },
+        onError: (err) => toast.error(err.message),
+      }
+    );
+  }
+
+  function handleResolve() {
+    if (!openFlag || !resolutionNoteInput.trim()) return;
+    resolveFlag.mutate(
+      { workOrderId, flagId: openFlag.flagId, resolutionNote: resolutionNoteInput.trim() },
+      {
+        onSuccess: () => {
+          setResolutionNoteInput("");
+          toast.success("Review flag resolved");
+        },
+        onError: (err) => toast.error(err.message),
+      }
+    );
+  }
+
+  return (
+    <>
+      <SubGroupLabel label="Review Flag" />
+      {openFlag ? (
+        <div className="bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-800 rounded p-2.5 mx-2 mb-2">
+          <p className="text-xs font-medium text-red-800 dark:text-red-300">Open Review Flag</p>
+          <p className="text-xs mt-1 whitespace-pre-wrap">{openFlag.note}</p>
+          <p className="text-[10px] text-muted-foreground mt-1">
+            {new Date(openFlag.createdAt).toLocaleDateString()}
+          </p>
+          {isManagerOrAdmin && (
+            <div className="mt-2">
+              <textarea
+                value={resolutionNoteInput}
+                onChange={(e) => setResolutionNoteInput(e.target.value)}
+                placeholder="Resolution note (required)"
+                className="w-full text-xs rounded border border-border bg-background px-2 py-1 resize-none h-16"
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                className="mt-1 h-6 text-xs"
+                disabled={!resolutionNoteInput.trim() || resolveFlag.isPending}
+                onClick={handleResolve}
+              >
+                Resolve Flag
+              </Button>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="px-2 pb-2">
+          <textarea
+            value={noteInput}
+            onChange={(e) => setNoteInput(e.target.value)}
+            placeholder="Describe the concern (required)"
+            className="w-full text-xs rounded border border-border bg-background px-2 py-1 resize-none h-16"
+          />
+          <Button
+            size="sm"
+            variant="outline"
+            className="mt-1 h-6 text-xs"
+            disabled={!noteInput.trim() || createFlag.isPending}
+            onClick={handleCreate}
+          >
+            Flag for Review
+          </Button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function PaintContent({
+  data,
+  workOrderId,
+}: {
+  data: PaintProcessData;
+  workOrderId: number;
+}) {
+  return (
+    <div className="flex flex-col">
+      <SubGroupLabel label="Status" />
+      <FieldRow label="State">
+        <span className="text-xs">{data.paintStepState}</span>
+      </FieldRow>
+      {data.completedAt && (
+        <FieldRow label="Completed">
+          <span className="text-xs tabular-nums">{formatDate(data.completedAt)}</span>
+        </FieldRow>
+      )}
+
+      <ProcessNotesSubGroup workOrderId={workOrderId} stepId={data.paintStepId} />
+    </div>
+  );
+}
+
+function Print3DContent({
+  data,
+  workOrderId,
+  batchId,
+}: {
+  data: Print3DProcessData;
+  workOrderId: number;
+  batchId?: number | null;
+}) {
+  return (
+    <div className="flex flex-col">
+      {/* 1. Status sub-group */}
+      <SubGroupLabel label="Status" />
+      <FieldRow label="State">
+        <span className="text-xs">{data.print3dStepState}</span>
+      </FieldRow>
+      {data.startedAt && (
+        <FieldRow label="Started">
+          <span className="text-xs tabular-nums">{formatDate(data.startedAt)}</span>
+        </FieldRow>
+      )}
+      {data.completedAt && (
+        <>
+          <FieldRow label="Completed">
+            <span className="text-xs tabular-nums">{formatDate(data.completedAt)}</span>
+          </FieldRow>
+          <FieldRow label="Good Qty">
+            <span className="font-mono tabular-nums text-xs">{String(data.completedQty ?? "—")}</span>
+          </FieldRow>
+          {data.scrapQty && (
+            <FieldRow label="Scrap Qty">
+              <span className="font-mono tabular-nums text-xs text-amber-600 dark:text-amber-400">{String(data.scrapQty)}</span>
+            </FieldRow>
+          )}
+        </>
+      )}
+
+      {/* 2. Operator sub-group */}
+      <SubGroupLabel label="Operator" />
+      <FieldRow label="Operator">
+        <Print3DOperatorPicker
+          assignedUserId={data.assignedUserId}
+          workOrderId={workOrderId}
+          batchId={batchId}
+        />
+      </FieldRow>
+
+      {/* 3. Process Notes */}
+      <ProcessNotesSubGroup workOrderId={workOrderId} stepId={data.print3dStepId} />
+    </div>
+  );
+}
+
+function BlackenContent({
+  data,
+  workOrderId,
+}: {
+  data: BlackenProcessData;
+  workOrderId: number;
+}) {
+  return (
+    <div className="flex flex-col">
+      <SubGroupLabel label="Status" />
+      <FieldRow label="State">
+        <span className="text-xs">{data.blackenStepState}</span>
+      </FieldRow>
+      {data.startedAt && (
+        <FieldRow label="Sent">
+          <span className="text-xs tabular-nums">{formatDate(data.startedAt)}</span>
+        </FieldRow>
+      )}
+      {data.sentQty !== null && (
+        <FieldRow label="Sent Qty">
+          <span className="font-mono tabular-nums text-xs">{String(data.sentQty)}</span>
+        </FieldRow>
+      )}
+      {data.completedAt && (
+        <>
+          <FieldRow label="Received">
+            <span className="text-xs tabular-nums">{formatDate(data.completedAt)}</span>
+          </FieldRow>
+          <FieldRow label="Received Qty">
+            <span className="font-mono tabular-nums text-xs">{String(data.completedQty ?? "—")}</span>
+          </FieldRow>
+        </>
+      )}
+
+      <ProcessNotesSubGroup workOrderId={workOrderId} stepId={data.blackenStepId} />
+    </div>
+  );
+}
+
+function DistributionContent({
+  data,
+  workOrderId,
+  batchId,
+}: {
+  data: DistributionProcessData;
+  workOrderId: number;
+  batchId?: number | null;
+}) {
+  const [showReconcile, setShowReconcile] = useState(false);
+  const reconcileStock = useReconcileStock();
+  const qc = useQueryClient();
+
+  const totalProduced = data.totalProduced ? Number(data.totalProduced) : null;
+  const demand = Number(data.demandQty);
+  const inStock = Number(data.inStockQty);
+  const remainder = totalProduced !== null && totalProduced > demand
+    ? totalProduced - demand
+    : null;
+
+  function handleReconcileConfirm(newStockCount: number, reason: string) {
+    reconcileStock.mutate(
+      { partId: data.partId, newStockCount, reason },
+      {
+        onSuccess: () => {
+          // Refresh both the distribution lens and the detail panel
+          void qc.invalidateQueries({ queryKey: ["distribution"] });
+          void qc.invalidateQueries({ queryKey: ["workOrderDetail", workOrderId] });
+          if (batchId) void qc.invalidateQueries({ queryKey: ["batchDetail", batchId] });
+          setShowReconcile(false);
+          toast.success("Stock reconciled");
+        },
+        onError: (err) => toast.error(`Reconcile failed: ${err.message}`),
+      }
+    );
+  }
+
+  return (
+    <div className="flex flex-col">
+      <SubGroupLabel label="Status" />
+      <FieldRow label="State">
+        <span className="text-xs">{data.distributionStepState}</span>
+      </FieldRow>
+      {data.completedAt && (
+        <FieldRow label="Completed">
+          <span className="text-xs tabular-nums">{formatDate(data.completedAt)}</span>
+        </FieldRow>
+      )}
+
+      <SubGroupLabel label="Distribution Breakdown" />
+      {data.producingStepName && (
+        <FieldRow label="Produced By">
+          <span className="text-xs">{data.producingStepName}</span>
+        </FieldRow>
+      )}
+      <FieldRow label="Produced">
+        <span className="font-mono tabular-nums text-xs">{totalProduced !== null ? totalProduced : <Dash />}</span>
+      </FieldRow>
+      <FieldRow label="Demand">
+        <span className="font-mono tabular-nums text-xs">{demand}</span>
+      </FieldRow>
+      {remainder !== null && (
+        <FieldRow label="Remainder →Stock">
+          <span className="font-mono tabular-nums text-xs text-emerald-600 dark:text-emerald-400">+{remainder}</span>
+        </FieldRow>
+      )}
+
+      {/* Parent Ancestry breadcrumb — one level (see DEVIATIONS.md "Distribution ancestry depth") */}
+      {data.parentWO && (
+        <>
+          <SubGroupLabel label="Parent Ancestry" />
+          <div className="flex items-center gap-1 text-xs text-muted-foreground flex-wrap">
+            <span className="font-mono">{data.parentWO.partNumber}</span>
+            <span className="text-muted-foreground/50">{data.parentWO.partName}</span>
+            <ArrowRight className="h-3 w-3 shrink-0 text-muted-foreground/40" />
+            <span className="font-semibold text-foreground">THIS WO</span>
+          </div>
+        </>
+      )}
+
+      <SubGroupLabel label="Stock" />
+      <FieldRow label="In Stock">
+        <span className="font-mono tabular-nums text-xs">{inStock}</span>
+      </FieldRow>
+      {data.inventoryLocation && (
+        <FieldRow label="Location">
+          <span className="text-xs">{data.inventoryLocation}</span>
+        </FieldRow>
+      )}
+      <div className="mt-2">
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-7 text-xs"
+          onClick={() => setShowReconcile(true)}
+        >
+          Reconcile Stock
+        </Button>
+      </div>
+
+      {showReconcile && (
+        <ReconcileStockModal
+          partNumber={data.partNumber}
+          partName={data.partName}
+          currentStockCount={inStock}
+          onClose={() => setShowReconcile(false)}
+          onConfirm={handleReconcileConfirm}
+        />
+      )}
+    </div>
+  );
 }

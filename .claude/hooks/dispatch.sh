@@ -11,6 +11,13 @@ set -uo pipefail
 STDIN=$(cat)
 COMMAND=$(echo "$STDIN" | jq -r '.tool_input.command' 2>&1)
 
+# Debug: log full stdin JSON so we can verify tool_name field for PowerShell matcher
+LOG_FILE=".claude/hook-debug.log"
+echo "[$(date -u +"%Y-%m-%dT%H:%M:%SZ")] dispatch.sh fired" >> "$LOG_FILE"
+echo "  stdin_keys: $(echo "$STDIN" | jq -r 'keys | join(", ")' 2>/dev/null)" >> "$LOG_FILE"
+echo "  tool_name: $(echo "$STDIN" | jq -r '.tool_name // .tool // "unknown"' 2>/dev/null)" >> "$LOG_FILE"
+echo "  command_prefix: $(echo "$COMMAND" | head -c 60)" >> "$LOG_FILE"
+
 if echo "$COMMAND" | grep -q 'git commit'; then
   # Hooks run sequentially. Each gets explicit empty stdin to prevent
   # any accidental consumption from leaking between them.
