@@ -105,3 +105,10 @@ artifact match the decision.
 - **Decision:** Operations Lens surfacing deferred to whenever that lens ships. The flag model and service are complete; the surfacing is a one-line indicator addition once the lens exists.
 - **Provenance:** Assembly Cycle 3 scope decision — 2026-11-30.
 - **Status:** Owed — wire when Operations Lens lands.
+
+---
+
+## Assembly Lens — indicator color/shape scheme
+
+- Assembly indicators are Red=Blocker / Amber=Review / Yellow=DCF, extending spec §71's Red/Yellow enumeration. Amber is distinguished from Red by shape (Flag icon vs. AlertCircle) — shape distinction confirmed sufficient; no additional color was needed.
+- **Provenance:** feat/assembly-lens presentation cycle — 2026-11-30.

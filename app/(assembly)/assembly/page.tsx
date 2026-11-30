@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useCallback } from "react";
+import React, { useState, useMemo, useCallback, useEffect } from "react";
 import { toast } from "sonner";
 import {
   useAssemblyViewData,
@@ -302,7 +302,7 @@ function ChildRow({
       {/* Part #/Name */}
       <span className="font-mono text-[11px] text-muted-foreground shrink-0">{child.partNumber}</span>
       <span
-        className="text-muted-foreground truncate min-w-0 flex-1"
+        className="text-muted-foreground truncate max-w-[180px]"
         onMouseEnter={setTitleIfTruncated}
       >
         {child.partName}
@@ -514,12 +514,24 @@ export default function AssemblyPage() {
     ? { type: "workOrder", id: panelWoId }
     : null;
 
+  // Always keep exactly one item selected — select first assembly WO when nothing is selected
+  // or current selection disappears (e.g. after filter change).
+  useEffect(() => {
+    if (filteredRows.length === 0) return;
+    const woExists = filteredRows.some(
+      (r) => r.workOrderId === panelWoId || r.children.some((c) => c.workOrderId === panelWoId)
+    );
+    if (!woExists) {
+      setPanelWoId(filteredRows[0]!.workOrderId);
+    }
+  }, [filteredRows, panelWoId]);
+
   const handleCardClick = useCallback((woId: number) => {
-    setPanelWoId((prev) => (prev === woId ? null : woId));
+    setPanelWoId(woId);
   }, []);
 
   const handleChildClick = useCallback((woId: number) => {
-    setPanelWoId((prev) => (prev === woId ? null : woId));
+    setPanelWoId(woId);
   }, []);
 
   const handleStart = useCallback((row: AssemblyRowWire) => {
@@ -574,7 +586,7 @@ export default function AssemblyPage() {
   // ─── Layout ─────────────────────────────────────────────────────────────
 
   return (
-    <div className="flex h-screen overflow-hidden bg-background" onClick={() => setPanelWoId(null)}>
+    <div className="flex h-screen overflow-hidden bg-background">
       <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
         {/* Toolbar */}
         <div className="flex items-center gap-2 px-4 py-2.5 border-b border-border shrink-0 flex-wrap">
@@ -586,10 +598,9 @@ export default function AssemblyPage() {
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search part # or name…"
             className="h-8 w-48 text-xs"
-            onClick={(e) => e.stopPropagation()}
           />
 
-          <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+          <div className="flex items-center gap-1.5">
             <Switch
               id="include-waiting"
               checked={includeWaiting}
@@ -602,7 +613,7 @@ export default function AssemblyPage() {
           </div>
 
           {anyExpanded && (
-            <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-1.5">
               <Switch
                 id="show-all-children"
                 checked={showAllChildren}
@@ -619,10 +630,7 @@ export default function AssemblyPage() {
         </div>
 
         {/* Content */}
-        <div
-          className="flex-1 overflow-auto p-3"
-          onClick={(e) => e.stopPropagation()}
-        >
+        <div className="flex-1 overflow-auto p-3">
           {isLoading && (
             <div className="flex items-center justify-center h-32 text-sm text-muted-foreground">
               Loading…
@@ -674,16 +682,12 @@ export default function AssemblyPage() {
         />
       )}
 
-      {/* Detail panel */}
+      {/* Detail panel — always open when data is available; selection managed by useEffect above */}
       {panelEntity && (
-        <div
-          className="w-[380px] shrink-0 border-l border-border overflow-hidden"
-          onClick={(e) => e.stopPropagation()}
-        >
+        <div className="w-[380px] shrink-0 border-l border-border overflow-hidden">
           <DetailPanel
             entity={panelEntity}
             surface="assembly"
-            onClose={() => setPanelWoId(null)}
           />
         </div>
       )}
