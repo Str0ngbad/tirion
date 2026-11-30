@@ -1062,3 +1062,8 @@ after MACHINE (returns null), MACHINE step missing (returns null).
   naming/documentation concern, not a logic bug — no test is strictly needed, but
   consider renaming the key to `stepState` (parent rows) in a future cleanup pass.
   Severity: Low — no current functional impact.
+
+## getAssemblyViewData — indicator derivation
+Service: lib/assembly/service.ts. Test that open Blockers + open DCFs appear in the
+indicators array (type red/yellow) and that resolved ones are excluded. Borderline
+CRUD view-data, deferred per Rev 1 testing approach. Commit: edfbcc9.
