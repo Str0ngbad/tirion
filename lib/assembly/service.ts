@@ -66,6 +66,20 @@ export async function getAssemblyViewData(): Promise<AssemblyRow[]> {
 
   if (wos.length === 0) return [];
 
+  // Secondary queries for indicators whose FKs are polymorphic (no Prisma relation on WorkOrder).
+  // See spec/assembly_lens_spec.md § Indicators: Red = Blocker, Amber = Review, Yellow = DCF.
+  const woIds = wos.map((w) => w.workOrderId);
+  const openBlockers = await prisma.blocker.findMany({
+    where: { entityType: "WorkOrder", entityId: { in: woIds }, resolvedAt: null },
+    select: { entityId: true },
+  });
+  const openDcfs = await prisma.definitionChangeFlag.findMany({
+    where: { affectedEntityType: "WorkOrder", affectedEntityId: { in: woIds }, resolvedAt: null },
+    select: { affectedEntityId: true },
+  });
+  const blockerWoIds = new Set(openBlockers.map((b) => b.entityId));
+  const dcfWoIds = new Set(openDcfs.map((d) => d.affectedEntityId));
+
   // Pre-compute cumulative quantity per assembly part across the pipeline.
   // "Cumulative Qty" = total demand for this assembly part across all pipeline WOs.
   const qtyByPart = new Map<number, Prisma.Decimal>();
@@ -113,9 +127,12 @@ export async function getAssemblyViewData(): Promise<AssemblyRow[]> {
       priority: wo.priority,
       dueDate: wo.dueDate,
       startedAt: assembleStep.startedAt ?? null,
-      indicators: wo.assemblerReviewFlags.length > 0
-        ? [{ type: "amber" as const, label: "Review" }]
-        : [],
+      // Render order: red (Blocker) → amber (Review) → yellow (DCF).
+      indicators: [
+        ...(blockerWoIds.has(wo.workOrderId) ? [{ type: "red" as const, label: "Blocker" }] : []),
+        ...(wo.assemblerReviewFlags.length > 0 ? [{ type: "amber" as const, label: "Review" }] : []),
+        ...(dcfWoIds.has(wo.workOrderId) ? [{ type: "yellow" as const, label: "DCF" }] : []),
+      ],
       children,
     };
   });
