@@ -10,6 +10,14 @@ artifact match the decision.
 
 ---
 
+## Distribution lens — card-only view (intentional divergence from shared Card/Grid pattern)
+
+- **Decision:** Distribution renders card view only; the Card/Grid view-mode switcher present on Machining and other lenses has been removed.
+- **Provenance:** `distribution_lens_spec.md` defines "Grid Columns" as a data-column list (what fields to show), not a mandate for a table/grid view mode. The spec is view-agnostic. Card-only was chosen because the Distribution workflow is single-action-per-row (Distribute button) with an always-open side panel; a data-dense grid adds no value and the toggle adds visual noise.
+- **Status:** Intentional; note here rather than DEVIATIONS.md because spec is silent, not contradicted.
+
+---
+
 ## Build behind spec (code owed)
 
 ### CompletedQty wiring at Purchase and Receive completion *(resolved)*

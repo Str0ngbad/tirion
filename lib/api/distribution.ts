@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api/client";
 
 export type DistributionRowWire = {
@@ -29,6 +29,8 @@ export function useDistributionViewData() {
   return useQuery({
     queryKey: ["distribution"],
     queryFn: () => apiFetch<{ data: DistributionRowWire[] }>("/api/v1/distribution"),
+    staleTime: 0,
+    placeholderData: keepPreviousData,
   });
 }
 

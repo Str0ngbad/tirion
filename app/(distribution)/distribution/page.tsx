@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useCallback, useRef } from "react";
+import React, { useState, useMemo, useCallback, useEffect } from "react";
 import { toast } from "sonner";
 import {
   useDistributionViewData,
@@ -14,8 +14,6 @@ import {
 import { ProjectBadge } from "@/components/lens/project-badge";
 import { IndicatorCell } from "@/components/lens/indicator-cell";
 import { formatDate, setTitleIfTruncated } from "@/lib/lens/date-utils";
-import { LensGrid, type LensGroup } from "@/components/lens/lens-grid";
-import type { LensColumnMeta } from "@/lib/lens/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -31,30 +29,11 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import {
-  LayoutList,
   ShieldAlert,
-  Table as TableIcon,
   Truck,
 } from "lucide-react";
 import { LensCardView } from "@/components/lens/lens-card-view";
-
-// ─── Column definitions ───────────────────────────────────────────────────────
-
-const DIST_COLUMNS: LensColumnMeta[] = [
-  { id: "partNumber",       label: "Part #",           width: 100, align: "left",   sortable: false, filterable: false, dataType: "text"    },
-  { id: "partName",         label: "Part Name",        width: 180, align: "left",   sortable: false, filterable: false, dataType: "text"    },
-  { id: "woId",             label: "WO / Batch",       width: 90,  align: "left",   sortable: false, filterable: false, dataType: "text"    },
-  { id: "locStock",         label: "Location / Stock", width: 140, align: "left",   sortable: false, filterable: false, dataType: "text"    },
-  { id: "totalProduced",    label: "Total Produced",   width: 100, align: "right",  sortable: false, filterable: false, dataType: "numeric" },
-  { id: "demand",           label: "Demand",           width: 80,  align: "right",  sortable: false, filterable: false, dataType: "numeric" },
-  { id: "priority",         label: "Priority",         width: 70,  align: "center", sortable: false, filterable: false, dataType: "numeric" },
-  { id: "dueDate",          label: "Due Date",         width: 90,  align: "left",   sortable: false, filterable: false, dataType: "text"    },
-  { id: "project",          label: "Project",          width: 80,  align: "left",   sortable: false, filterable: false, dataType: "text"    },
-  { id: "processState",     label: "State",            width: 160, align: "left",   sortable: false, filterable: false, dataType: "text",    noDrag: true, noMenu: true },
-  { id: "indicators",       label: "",                 width: 44,  align: "left",   sortable: false, filterable: false, dataType: "text",    noDrag: true, noMenu: true },
-];
-
-const INLINE_EDIT_COLS = new Set(["processState", "indicators"]);
+import type { LensGroup } from "@/components/lens/lens-grid";
 
 // ─── Distribute confirm dialog ────────────────────────────────────────────────
 
@@ -301,19 +280,13 @@ function DistributionCard({
 
 // ─── Main page ────────────────────────────────────────────────────────────────
 
-type ViewMode = "Card" | "Grid";
-
 export default function DistributionPage() {
   const { data, isLoading, isFetching, isError } = useDistributionViewData();
   const distribute = useDistribute();
 
-  const [viewMode, setViewMode] = useState<ViewMode>("Card");
   const [search, setSearch] = useState("");
   const [openRowId, setOpenRowId] = useState<string | null>(null);
   const [distributeTarget, setDistributeTarget] = useState<DistributionRowWire | null>(null);
-  const [columnOrder] = useState<string[]>(() => DIST_COLUMNS.map((c) => c.id));
-
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   const rows: DistributionRowWire[] = data?.data ?? [];
 
@@ -325,10 +298,14 @@ export default function DistributionPage() {
     );
   }, [rows, search]);
 
-  const visibleColumns = useMemo(
-    () => [...DIST_COLUMNS].sort((a, b) => columnOrder.indexOf(a.id) - columnOrder.indexOf(b.id)),
-    [columnOrder]
-  );
+  // Always keep exactly one row selected: select first when nothing is selected or current row disappears.
+  useEffect(() => {
+    if (filteredRows.length === 0) return;
+    const rowExists = filteredRows.some((r) => r.rowId === openRowId);
+    if (!rowExists) {
+      setOpenRowId(filteredRows[0]!.rowId);
+    }
+  }, [filteredRows, openRowId]);
 
   const openRow = rows.find((r) => r.rowId === openRowId);
   const panelEntity: DetailPanelEntity | null = openRow
@@ -338,7 +315,7 @@ export default function DistributionPage() {
     : null;
 
   const handleRowClick = useCallback((row: DistributionRowWire) => {
-    setOpenRowId((prev) => (prev === row.rowId ? null : row.rowId));
+    setOpenRowId(row.rowId);
   }, []);
 
   const handleDistribute = useCallback((
@@ -346,12 +323,16 @@ export default function DistributionPage() {
     confirmedProducedQty?: number,
     adjustmentNote?: string
   ) => {
+    // Compute next candidate before the row disappears after refetch.
+    const idx = filteredRows.findIndex((r) => r.rowId === row.rowId);
+    const nextRow = filteredRows[idx + 1] ?? filteredRows[idx - 1] ?? null;
+
     distribute.mutate(
       { workOrderId: row.workOrderIds[0]!, confirmedProducedQty, adjustmentNote },
       {
         onSuccess: () => {
           toast.success(`Distributed: ${row.partNumber}`);
-          setOpenRowId(null);
+          setOpenRowId(nextRow?.rowId ?? null);
         },
         onError: (err) => {
           const isSeam =
@@ -366,120 +347,34 @@ export default function DistributionPage() {
         },
       }
     );
-  }, [distribute]);
-
-  // ─── LensGrid groups ────────────────────────────────────────────────────
+  }, [distribute, filteredRows]);
 
   const lensGroups = useMemo<LensGroup<DistributionRowWire>[]>(
     () => [{ key: "all", rows: filteredRows, expanded: true, renderHeader: () => null }],
     [filteredRows]
   );
 
-  // ─── Cell renderer ──────────────────────────────────────────────────────
-
-  function renderDistributionCell(row: DistributionRowWire, columnId: string): React.ReactNode {
-    switch (columnId) {
-      case "partNumber":
-        return <span className="font-mono">{row.partNumber}</span>;
-      case "partName":
-        return (
-          <span className="truncate max-w-[180px] inline-block" onMouseEnter={setTitleIfTruncated}>
-            {row.partName}
-          </span>
-        );
-      case "woId":
-        return (
-          <span className="font-mono text-xs text-muted-foreground">
-            {row.rowType === "Batch" ? `B-${row.batchId}` : `WO-${row.workOrderIds[0]}`}
-          </span>
-        );
-      case "locStock":
-        return (
-          <span className="flex flex-col leading-tight">
-            <span className="text-xs truncate" onMouseEnter={setTitleIfTruncated}>
-              {row.inventoryLocation ?? <span className="text-muted-foreground/40">—</span>}
-            </span>
-            <span className="text-[11px] tabular-nums text-muted-foreground/60">{parseFloat(row.inStockQty)} in stock</span>
-          </span>
-        );
-      case "totalProduced": {
-        const p = parseFloat(row.totalProduced);
-        const d = parseFloat(row.demandQty);
-        return (
-          <span className={["font-mono tabular-nums font-semibold", p < d ? "text-destructive" : ""].join(" ")}>
-            {p}
-          </span>
-        );
-      }
-      case "demand":
-        return <span className="tabular-nums">{parseFloat(row.demandQty)}</span>;
-      case "priority":
-        return row.priority !== null
-          ? <span className="tabular-nums">P{row.priority}</span>
-          : <span className="text-muted-foreground/40">—</span>;
-      case "dueDate":
-        return row.dueDate
-          ? <span className="text-xs tabular-nums">{formatDate(row.dueDate)}</span>
-          : <span className="text-muted-foreground/40">—</span>;
-      case "project":
-        return <ProjectBadge projectNumbers={row.projectNumbers} projectColors={row.projectColors} batchId={row.batchId} />;
-      case "processState":
-        return (
-          <ProcessStateCell row={row} onOpenDistribute={(r) => setDistributeTarget(r)} />
-        );
-      case "indicators":
-        return <IndicatorCell indicators={row.indicators} />;
-      default:
-        return null;
-    }
-  }
-
   // ─── Layout ─────────────────────────────────────────────────────────────
 
   return (
-    <div className="flex h-screen overflow-hidden bg-background" onClick={() => setOpenRowId(null)}>
+    <div className="flex h-screen overflow-hidden bg-background">
       <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
         {/* Toolbar */}
         <div className="flex items-center gap-2 px-4 py-2.5 border-b border-border shrink-0 flex-wrap">
           <Truck className="h-4 w-4 text-muted-foreground shrink-0" />
           <h1 className="text-sm font-semibold mr-2">Distribution</h1>
 
-          {/* View toggle */}
-          <div className="flex items-center rounded-md border border-border overflow-hidden shrink-0">
-            <button
-              type="button"
-              title="Card view"
-              onClick={() => setViewMode("Card")}
-              className={["p-1.5 transition-colors", viewMode === "Card" ? "bg-primary text-primary-foreground" : "bg-background text-muted-foreground hover:text-foreground"].join(" ")}
-            >
-              <LayoutList className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              title="Grid view"
-              onClick={() => setViewMode("Grid")}
-              className={["p-1.5 transition-colors border-l border-border", viewMode === "Grid" ? "bg-primary text-primary-foreground" : "bg-background text-muted-foreground hover:text-foreground"].join(" ")}
-            >
-              <TableIcon className="h-3.5 w-3.5" />
-            </button>
-          </div>
-
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search part # or name…"
             className="h-8 w-48 text-xs"
-            onClick={(e) => e.stopPropagation()}
           />
           <div className="flex-1" />
         </div>
 
         {/* Content */}
-        <div
-          ref={scrollContainerRef}
-          className="flex-1 overflow-auto"
-          onClick={(e) => e.stopPropagation()}
-        >
+        <div className="flex-1 overflow-auto">
           {isLoading && (
             <div className="flex items-center justify-center h-32 text-sm text-muted-foreground">
               Loading…
@@ -498,34 +393,18 @@ export default function DistributionPage() {
             </div>
           )}
           {!isLoading && !isError && filteredRows.length > 0 && (
-            viewMode === "Card" ? (
-              <LensCardView
-                groups={lensGroups}
-                getRowKey={(row) => row.rowId}
-                renderCard={(row) => (
-                  <DistributionCard
-                    row={row}
-                    isOpen={openRowId === row.rowId}
-                    onRowClick={handleRowClick}
-                    onOpenDistribute={(r) => setDistributeTarget(r)}
-                  />
-                )}
-              />
-            ) : (
-              <LensGrid
-                groups={lensGroups}
-                columns={visibleColumns}
-                sorts={[]}
-                filters={[]}
-                scrollContainerRef={scrollContainerRef}
-                renderCell={renderDistributionCell}
-                getRowKey={(row) => row.rowId}
-                isRowSelected={(row) => row.rowId === openRowId}
-                onRowClick={handleRowClick}
-                inlineEditColumns={INLINE_EDIT_COLS}
-                onColumnReorder={() => {}}
-              />
-            )
+            <LensCardView
+              groups={lensGroups}
+              getRowKey={(row) => row.rowId}
+              renderCard={(row) => (
+                <DistributionCard
+                  row={row}
+                  isOpen={openRowId === row.rowId}
+                  onRowClick={handleRowClick}
+                  onOpenDistribute={(r) => setDistributeTarget(r)}
+                />
+              )}
+            />
           )}
         </div>
       </div>
@@ -540,19 +419,17 @@ export default function DistributionPage() {
         />
       )}
 
-      {/* Detail panel */}
-      {panelEntity && (
-        <div
-          className="w-[380px] shrink-0 border-l border-border overflow-hidden"
-          onClick={(e) => e.stopPropagation()}
-        >
+      {/* Detail panel — always visible; no close affordance */}
+      <div
+        className="w-[380px] shrink-0 border-l border-border overflow-hidden"
+      >
+        {panelEntity && (
           <DetailPanel
             entity={panelEntity}
             surface="distribution"
-            onClose={() => setOpenRowId(null)}
           />
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

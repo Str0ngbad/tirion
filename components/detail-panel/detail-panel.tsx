@@ -34,7 +34,7 @@ export type DetailPanelSurface =
 type Props = {
   entity: DetailPanelEntity;
   surface: DetailPanelSurface;
-  onClose: () => void;
+  onClose?: () => void;
 };
 
 const SURFACE_PROCESS: Partial<Record<DetailPanelSurface, string>> = {
@@ -104,7 +104,7 @@ function WOPanel({
 }: {
   id: number;
   surface: DetailPanelSurface;
-  onClose: () => void;
+  onClose?: () => void;
 }) {
   const { data, isLoading, isError } = useWorkOrderDetail(id);
   const layers = layersFor(surface);
@@ -262,7 +262,7 @@ function BatchPanel({
 }: {
   id: number;
   surface: DetailPanelSurface;
-  onClose: () => void;
+  onClose?: () => void;
 }) {
   const { data, isLoading, isError } = useBatchDetail(id);
   const layers = layersFor(surface);

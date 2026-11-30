@@ -12,6 +12,12 @@ testing. Entries survive across sessions and context turnover.
 
 ---
 
+## 2026-11-29 — Distribution UX cleanup
+
+- **[FINDING] keepPreviousData / persistent-panel pattern not shared across lenses** — Machining required the same fix (keepPreviousData + isFetching guard + advance-on-action) that Distribution later needed independently; each lens currently owns its own query hook and page state, so there is no shared abstraction to inherit the pattern. Future lenses (Assembly, Operations) will recur unless a shared `useLensQuery` wrapper is introduced. Deferred — not now. — Open
+
+---
+
 ## 2026-07-06 — Purchasing SO processing + Receiving surface verification
 
 ### Purchasing surface — friction found while processing SOs

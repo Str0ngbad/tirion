@@ -22,7 +22,7 @@ type Props = {
   indicators: Indicator[];
   // IDs of sections that are actually rendering — drives JUMP TO nav
   sectionIds?: { id: string; label: string }[];
-  onClose: () => void;
+  onClose?: () => void;
 };
 
 function WOStatusBadge({ status }: { status: string }) {
@@ -117,13 +117,15 @@ export function PanelHeader({
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={onClose}
-          className="shrink-0 p-1 rounded hover:bg-muted/60 text-muted-foreground hover:text-foreground transition-colors mt-0.5"
-        >
-          <X className="h-4 w-4" />
-        </button>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            className="shrink-0 p-1 rounded hover:bg-muted/60 text-muted-foreground hover:text-foreground transition-colors mt-0.5"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        )}
       </div>
 
       {/* ── Status + indicators row ───────────────────────────────── */}
