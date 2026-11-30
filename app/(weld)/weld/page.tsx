@@ -1,0 +1,626 @@
+"use client";
+
+import React, { useState, useMemo, useCallback, useEffect } from "react";
+import { toast } from "sonner";
+import {
+  useWeldViewData,
+  useStartWeld,
+  useCompleteWeld,
+  type WeldRowWire,
+  type WeldChildItemWire,
+} from "@/lib/api/weld";
+import {
+  DetailPanel,
+  type DetailPanelEntity,
+} from "@/components/detail-panel/detail-panel";
+import { ProjectBadge } from "@/components/lens/project-badge";
+import { IndicatorCell } from "@/components/lens/indicator-cell";
+import { formatDate, setTitleIfTruncated } from "@/lib/lens/date-utils";
+import ProcessTypeChip from "@/components/process-type-chip";
+import type { ProcessTypeKey } from "@/lib/process-types";
+import { ALL_PROCESS_TYPES } from "@/lib/process-types";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
+  ChevronDown,
+  ChevronRight,
+  Play,
+  CheckSquare,
+  ShieldAlert,
+  Layers,
+} from "lucide-react";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
+
+// ─── Components Ready cell ────────────────────────────────────────────────────
+
+function ComponentsReadyCell({ complete, total }: { complete: number; total: number }) {
+  if (total === 0) return <span className="text-muted-foreground/40 text-xs">—</span>;
+
+  const pct = Math.round((complete / total) * 100);
+  const isReady = complete === total;
+
+  return (
+    <div className="flex flex-col gap-0.5">
+      <span className={`text-xs font-medium tabular-nums ${isReady ? "text-emerald-600 dark:text-emerald-400" : ""}`}>
+        {complete}/{total}
+      </span>
+      <div className="h-1 w-full max-w-[80px] rounded-full bg-muted overflow-hidden">
+        <div
+          className={`h-full rounded-full transition-all ${isReady ? "bg-emerald-500" : pct >= 80 ? "bg-amber-400" : "bg-blue-400"}`}
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
+// ─── Complete dialog ──────────────────────────────────────────────────────────
+
+function CompleteDialog({
+  row,
+  open,
+  onClose,
+  onSubmit,
+}: {
+  row: WeldRowWire;
+  open: boolean;
+  onClose: () => void;
+  onSubmit: (completedQty: number, scrapQty: number) => void;
+}) {
+  const demand = parseFloat(row.quantity);
+  const [goodQty, setGoodQty] = useState(String(demand));
+  const [scrapQty, setScrapQty] = useState("0");
+
+  const good = parseFloat(goodQty || "0");
+  const belowDemand = good < demand;
+
+  function handleSubmit() {
+    if (belowDemand) return;
+    const scrap = parseFloat(scrapQty || "0");
+    onSubmit(good, scrap);
+    onClose();
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="sm:max-w-[400px]" onClick={(e) => e.stopPropagation()}>
+        <DialogHeader>
+          <DialogTitle className="text-sm">Complete Weld</DialogTitle>
+        </DialogHeader>
+        <div className="flex flex-col gap-3 py-2">
+          <p className="text-xs text-muted-foreground">
+            Assembly: <strong>{row.assemblyName}</strong> ({row.assemblyNumber}) · Demand: {demand}
+          </p>
+          <div className="flex flex-col gap-1">
+            <label className="text-xs font-medium">Good qty completed</label>
+            <Input
+              type="number"
+              min="0"
+              step="0.001"
+              value={goodQty}
+              onChange={(e) => setGoodQty(e.target.value)}
+              className="h-8 text-xs"
+              autoFocus
+            />
+            {belowDemand && (
+              <p className="text-xs text-destructive">
+                Completing below demand requires a blocker (available in Phase 9).
+              </p>
+            )}
+          </div>
+          <div className="flex flex-col gap-1">
+            <label className="text-xs font-medium">Scrap qty</label>
+            <Input
+              type="number"
+              min="0"
+              step="0.001"
+              value={scrapQty}
+              onChange={(e) => setScrapQty(e.target.value)}
+              className="h-8 text-xs"
+            />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
+          <Button size="sm" disabled={belowDemand || good <= 0} onClick={handleSubmit}>
+            Complete
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ─── Weld state cell ──────────────────────────────────────────────────────────
+
+function WeldStateCell({
+  row,
+  onStart,
+  onOpenComplete,
+}: {
+  row: WeldRowWire;
+  onStart: (row: WeldRowWire) => void;
+  onOpenComplete: (row: WeldRowWire) => void;
+}) {
+  const state = row.weldStepState;
+
+  if (state === "Waiting") {
+    return <span className="text-xs text-muted-foreground">Waiting</span>;
+  }
+
+  if (state === "Ready") {
+    return (
+      <Button
+        size="sm"
+        variant="outline"
+        className="h-6 text-xs px-2 gap-1 border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-700 dark:text-emerald-400 dark:hover:bg-emerald-950/20"
+        onClick={(e) => { e.stopPropagation(); onStart(row); }}
+      >
+        <Play className="h-3 w-3" />
+        Start
+      </Button>
+    );
+  }
+
+  if (state === "Started") {
+    return (
+      <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+        <Button
+          size="sm"
+          className="h-6 text-xs px-2 gap-1"
+          onClick={(e) => { e.stopPropagation(); onOpenComplete(row); }}
+        >
+          <CheckSquare className="h-3 w-3" />
+          Complete
+        </Button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-6 text-xs px-2 gap-1 opacity-40 cursor-not-allowed"
+                disabled
+                onClick={(e) => e.stopPropagation()}
+              >
+                <ShieldAlert className="h-3 w-3" />
+                Block
+              </Button>
+            </span>
+          </TooltipTrigger>
+          <TooltipContent side="bottom" className="text-xs">
+            Available in Phase 9
+          </TooltipContent>
+        </Tooltip>
+      </div>
+    );
+  }
+
+  return <span className="text-xs text-muted-foreground">{state}</span>;
+}
+
+// ─── Child row ────────────────────────────────────────────────────────────────
+
+// Column widths shared between parent card and child rows.
+const COL_FLAGS_W = 52;
+const COL_PROJ_W = 160;
+const COL_DUE_W = 90;
+const COL_ACTION_W = 190;
+
+function ChildRow({
+  child,
+  isSelected,
+  onChildClick,
+}: {
+  child: WeldChildItemWire;
+  isSelected: boolean;
+  onChildClick: (woId: number) => void;
+}) {
+  const colorMap: Record<string, string> = {
+    Open: "bg-blue-400",
+    Complete: "bg-emerald-500",
+    Cancelled: "bg-muted-foreground/30",
+  };
+  const dotColor = colorMap[child.status] ?? "bg-amber-400";
+  const qty = parseFloat(child.quantity);
+
+  return (
+    <div
+      className={[
+        "flex items-center rounded cursor-pointer select-none transition-colors text-xs",
+        isSelected
+          ? "bg-blue-50/40 dark:bg-blue-950/20 border border-blue-400/40"
+          : "hover:bg-muted/40",
+      ].join(" ")}
+      onClick={(e) => { e.stopPropagation(); onChildClick(child.workOrderId); }}
+    >
+      {/* Col 1 — Part #/Name: pl-9 indents content to align under parent name (flex-1) */}
+      <div className="flex-1 min-w-0 flex items-center gap-1.5 py-1.5 pl-9 pr-2.5">
+        <span className={`h-2 w-2 rounded-full shrink-0 ${dotColor}`} />
+        <span className="font-mono text-[11px] text-muted-foreground shrink-0">{child.partNumber}</span>
+        <span className="text-muted-foreground truncate" onMouseEnter={setTitleIfTruncated}>
+          {child.partName}
+        </span>
+      </div>
+
+      {/* Col 2 — Flags spacer: same width as parent flags cell */}
+      <div className="shrink-0" style={{ width: COL_FLAGS_W }} />
+
+      {/* Col 3 — Project + Qty: same width as parent project/comp-ready cell */}
+      <div className="shrink-0 flex items-center gap-2 px-3 py-1.5" style={{ width: COL_PROJ_W }}>
+        <ProjectBadge
+          projectNumbers={[child.projectNumber]}
+          projectColors={{ [child.projectNumber]: child.projectColor }}
+          batchId={null}
+        />
+        <span className="text-[10px] text-muted-foreground tabular-nums">× {qty}</span>
+      </div>
+
+      {/* Col 4 — Process chip: same width as parent due-date/priority cell */}
+      <div className="shrink-0 flex items-center px-3 py-1.5" style={{ width: COL_DUE_W }}>
+        {child.activeStep && (ALL_PROCESS_TYPES as string[]).includes(child.activeStep) && (
+          <ProcessTypeChip processType={child.activeStep as ProcessTypeKey} size="xs" />
+        )}
+      </div>
+
+      {/* Col 5 — Status: same width as parent action/state cell */}
+      <div className="shrink-0 flex items-center px-3 py-1.5" style={{ width: COL_ACTION_W }}>
+        <span className="text-muted-foreground/70">{child.status}</span>
+      </div>
+    </div>
+  );
+}
+
+// ─── Weld card ────────────────────────────────────────────────────────────────
+
+type WeldCardProps = {
+  row: WeldRowWire;
+  isSelected: boolean;
+  isExpanded: boolean;
+  showAllChildren: boolean;
+  panelWoId: number | null;
+  onCardClick: (woId: number) => void;
+  onChildClick: (woId: number) => void;
+  onToggleExpand: (woId: number) => void;
+  onStart: (row: WeldRowWire) => void;
+  onOpenComplete: (row: WeldRowWire) => void;
+};
+
+function WeldCard({
+  row,
+  isSelected,
+  isExpanded,
+  showAllChildren,
+  panelWoId,
+  onCardClick,
+  onChildClick,
+  onToggleExpand,
+  onStart,
+  onOpenComplete,
+}: WeldCardProps) {
+  const hasChildren = row.children.length > 0;
+  const visibleChildren = showAllChildren
+    ? row.children
+    : row.children.filter((c) => c.status !== "Complete");
+
+  return (
+    <div className="flex flex-col">
+      {/* Main card */}
+      <div
+        className={[
+          "group flex items-stretch rounded-md border cursor-pointer select-none transition-colors overflow-hidden",
+          isSelected
+            ? "border-l-[3px] border-l-blue-400 border-t-blue-400/40 border-r-blue-400/40 border-b-blue-400/40 bg-blue-50/20 dark:bg-blue-950/10"
+            : "border-border hover:bg-muted/40",
+        ].join(" ")}
+        onClick={(e) => { e.stopPropagation(); onCardClick(row.workOrderId); }}
+      >
+        {/* 1. Part #/Name with expand control */}
+        <div className="flex-1 min-w-0 flex items-center gap-1.5 py-2.5 px-2.5">
+          {hasChildren ? (
+            <button
+              type="button"
+              className="shrink-0 flex items-center justify-center h-5 w-5 rounded hover:bg-muted/60 transition-colors"
+              onClick={(e) => { e.stopPropagation(); onToggleExpand(row.workOrderId); }}
+              aria-label={isExpanded ? "Collapse children" : "Expand children"}
+            >
+              {isExpanded
+                ? <ChevronDown className="h-3 w-3 text-muted-foreground" />
+                : <ChevronRight className="h-3 w-3 text-muted-foreground" />
+              }
+            </button>
+          ) : (
+            <span className="shrink-0 w-5" />
+          )}
+          <div className="flex flex-col min-w-0">
+            <span className="font-mono text-[11px] text-muted-foreground leading-tight">{row.assemblyNumber}</span>
+            <span
+              className="text-xs font-medium leading-tight truncate"
+              onMouseEnter={setTitleIfTruncated}
+            >
+              {row.assemblyName}
+            </span>
+          </div>
+        </div>
+
+        {/* 2. Flags — indicator cell; fixed width matches COL_FLAGS_W used by child rows */}
+        <div
+          className="shrink-0 flex items-center border-l border-border/40 px-2.5"
+          style={{ width: COL_FLAGS_W }}
+        >
+          <IndicatorCell indicators={row.indicators} />
+        </div>
+
+        {/* 3. Project / Qty / Components Ready */}
+        <div
+          className="shrink-0 flex flex-col justify-center border-l border-border/40 px-3 py-2"
+          style={{ width: COL_PROJ_W }}
+        >
+          <ComponentsReadyCell complete={row.componentsComplete} total={row.componentsTotal} />
+          <div className="flex items-center gap-2 mt-1">
+            <ProjectBadge
+              projectNumbers={[row.projectNumber]}
+              projectColors={{ [row.projectNumber]: row.projectColor }}
+              batchId={null}
+            />
+            <span className="text-[10px] text-muted-foreground">× {parseFloat(row.quantity)}</span>
+          </div>
+        </div>
+
+        {/* 4. Priority / Due Date */}
+        <div
+          className="shrink-0 flex flex-col justify-center border-l border-border/40 px-3 py-2"
+          style={{ width: COL_DUE_W }}
+        >
+          {row.dueDate ? (
+            <span className="text-xs tabular-nums">{formatDate(row.dueDate)}</span>
+          ) : (
+            <span className="text-muted-foreground/40 text-xs">—</span>
+          )}
+          {row.priority !== null ? (
+            <span className="text-[10px] text-muted-foreground mt-0.5">P{row.priority}</span>
+          ) : null}
+        </div>
+
+        {/* 5. Action/State */}
+        <div
+          className="shrink-0 flex items-center border-l border-border/40 px-3"
+          style={{ width: COL_ACTION_W }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <WeldStateCell row={row} onStart={onStart} onOpenComplete={onOpenComplete} />
+        </div>
+      </div>
+
+      {/* Children flat list */}
+      {isExpanded && visibleChildren.length > 0 && (
+        <div className="flex flex-col gap-0.5 mt-0.5 mb-0.5">
+          {visibleChildren.map((child) => (
+            <ChildRow
+              key={child.workOrderId}
+              child={child}
+              isSelected={panelWoId === child.workOrderId}
+              onChildClick={onChildClick}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Main page ────────────────────────────────────────────────────────────────
+
+export default function WeldPage() {
+  const { data, isLoading, isFetching, isError } = useWeldViewData();
+  const startWeld = useStartWeld();
+  const completeWeld = useCompleteWeld();
+
+  const [search, setSearch] = useState("");
+  const [panelWoId, setPanelWoId] = useState<number | null>(null);
+  const [completeTarget, setCompleteTarget] = useState<WeldRowWire | null>(null);
+  const [includeWaiting, setIncludeWaiting] = useState(true);
+  const [expandedRowIds, setExpandedRowIds] = useState<Set<number>>(new Set());
+  const [showAllChildren, setShowAllChildren] = useState(false);
+
+  const rows = data?.data ?? [];
+
+  const filteredRows = useMemo(() => {
+    let result = rows;
+    if (!includeWaiting) {
+      result = result.filter((r) => r.weldStepState !== "Waiting");
+    }
+    if (search) {
+      const q = search.toLowerCase();
+      result = result.filter(
+        (r) => r.assemblyNumber.toLowerCase().includes(q) || r.assemblyName.toLowerCase().includes(q)
+      );
+    }
+    return result;
+  }, [rows, search, includeWaiting]);
+
+  const panelEntity: DetailPanelEntity | null = panelWoId
+    ? { type: "workOrder", id: panelWoId }
+    : null;
+
+  // Always keep exactly one item selected — select first weld WO when nothing is selected
+  // or current selection disappears (e.g. after filter change).
+  useEffect(() => {
+    if (filteredRows.length === 0) return;
+    const woExists = filteredRows.some(
+      (r) => r.workOrderId === panelWoId || r.children.some((c) => c.workOrderId === panelWoId)
+    );
+    if (!woExists) {
+      setPanelWoId(filteredRows[0]!.workOrderId);
+    }
+  }, [filteredRows, panelWoId]);
+
+  const handleCardClick = useCallback((woId: number) => {
+    setPanelWoId(woId);
+  }, []);
+
+  const handleChildClick = useCallback((woId: number) => {
+    setPanelWoId(woId);
+  }, []);
+
+  const handleStart = useCallback((row: WeldRowWire) => {
+    startWeld.mutate(
+      { workOrderId: row.workOrderId },
+      {
+        onSuccess: () => toast.success(`Started: ${row.assemblyNumber}`),
+        onError: (err) => toast.error(`Failed: ${err.message}`),
+      }
+    );
+  }, [startWeld]);
+
+  const handleComplete = useCallback((row: WeldRowWire, completedQty: number, scrapQty: number) => {
+    completeWeld.mutate(
+      { workOrderId: row.workOrderId, completedQty, scrapQty },
+      {
+        onSuccess: () => toast.success(`Completed: ${row.assemblyNumber}`),
+        onError: (err) => {
+          const isSeam =
+            (err as { code?: string }).code === "NOT_IMPLEMENTED" ||
+            err.message.includes("NOT_IMPLEMENTED");
+          if (isSeam) {
+            toast.info("Under-demand completion requires a blocker (Phase 9).");
+          } else {
+            toast.error(`Failed: ${err.message}`);
+          }
+        },
+      }
+    );
+  }, [completeWeld]);
+
+  const toggleExpand = useCallback((workOrderId: number) => {
+    setExpandedRowIds((prev) => {
+      const next = new Set(prev);
+      next.has(workOrderId) ? next.delete(workOrderId) : next.add(workOrderId);
+      return next;
+    });
+  }, []);
+
+  const anyExpanded = expandedRowIds.size > 0;
+
+  // ─── Layout ─────────────────────────────────────────────────────────────
+
+  return (
+    <div className="flex h-screen overflow-hidden bg-background">
+      <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
+        {/* Toolbar */}
+        <div className="flex items-center gap-2 px-4 py-2.5 border-b border-border shrink-0 flex-wrap">
+          <Layers className="h-4 w-4 text-muted-foreground shrink-0" />
+          <h1 className="text-sm font-semibold mr-2">Weld</h1>
+
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search part # or name…"
+            className="h-8 w-48 text-xs"
+          />
+
+          <div className="flex items-center gap-1.5">
+            <Switch
+              id="include-waiting"
+              checked={includeWaiting}
+              onCheckedChange={setIncludeWaiting}
+              className="scale-75"
+            />
+            <Label htmlFor="include-waiting" className="text-xs text-muted-foreground cursor-pointer select-none">
+              Include Waiting
+            </Label>
+          </div>
+
+          {anyExpanded && (
+            <div className="flex items-center gap-1.5">
+              <Switch
+                id="show-all-children"
+                checked={showAllChildren}
+                onCheckedChange={setShowAllChildren}
+                className="scale-75"
+              />
+              <Label htmlFor="show-all-children" className="text-xs text-muted-foreground cursor-pointer select-none">
+                Show complete
+              </Label>
+            </div>
+          )}
+
+          <div className="flex-1" />
+        </div>
+
+        {/* Content */}
+        <div className="flex-1 overflow-auto p-3">
+          {isLoading && (
+            <div className="flex items-center justify-center h-32 text-sm text-muted-foreground">
+              Loading…
+            </div>
+          )}
+          {isError && (
+            <div className="flex items-center justify-center h-32 text-sm text-destructive">
+              Failed to load weld data.
+            </div>
+          )}
+          {!isLoading && !isFetching && !isError && filteredRows.length === 0 && (
+            <div className="flex flex-col items-center justify-center h-48 gap-2 text-muted-foreground">
+              <Layers className="h-8 w-8 opacity-30" />
+              <p className="text-sm">No weld work orders in progress.</p>
+              <p className="text-xs opacity-70">Rows appear here when a Weld step is Waiting, Ready, or Started.</p>
+            </div>
+          )}
+          {!isLoading && !isError && filteredRows.length > 0 && (
+            <div className="flex flex-col gap-1.5">
+              {filteredRows.map((row) => (
+                <WeldCard
+                  key={row.workOrderId}
+                  row={row}
+                  isSelected={panelWoId === row.workOrderId}
+                  isExpanded={expandedRowIds.has(row.workOrderId)}
+                  showAllChildren={showAllChildren}
+                  panelWoId={panelWoId}
+                  onCardClick={handleCardClick}
+                  onChildClick={handleChildClick}
+                  onToggleExpand={toggleExpand}
+                  onStart={handleStart}
+                  onOpenComplete={(r) => setCompleteTarget(r)}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Complete dialog */}
+      {completeTarget && (
+        <CompleteDialog
+          row={completeTarget}
+          open={!!completeTarget}
+          onClose={() => setCompleteTarget(null)}
+          onSubmit={(completedQty, scrapQty) => handleComplete(completeTarget, completedQty, scrapQty)}
+        />
+      )}
+
+      {/* Detail panel — always open when data is available; selection managed by useEffect above */}
+      {panelEntity && (
+        <div className="w-[380px] shrink-0 border-l border-border overflow-hidden">
+          <DetailPanel
+            entity={panelEntity}
+            surface="weld"
+          />
+        </div>
+      )}
+    </div>
+  );
+}
