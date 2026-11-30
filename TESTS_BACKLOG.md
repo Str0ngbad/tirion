@@ -54,6 +54,35 @@ to write it later.
 
 ---
 
+## Assembly Lens — updateAssemblySubStatus integration test
+
+**Type:** Integration
+**Area:** `lib/assembly/service.ts`
+**Why deferred:** Deferred per Rev 1 testing approach; mocking Prisma's processType
+and processTypeSubStatus lookups alongside the transaction requires significant
+test scaffolding beyond the existing happy-path coverage.
+
+### What to test
+
+`updateAssemblySubStatus` with an invalid sub-status ID (one that belongs to a
+different process type, e.g. PURCHASE) should throw `InvalidSubStatusError`.
+
+### Test outline
+
+1. Mock `prisma.workOrder.findUnique` returning a valid Open Assembly WO with an ASSEMBLE step.
+2. Mock `prisma.processType.findUniqueOrThrow` returning the ASSEMBLE processType (processTypeId: 10).
+3. Mock `prisma.processTypeSubStatus.findUnique` returning a sub-status with `processTypeId: 99` (wrong process).
+4. Assert that `updateAssemblySubStatus(woId, wrongSubStatusId, null, userId)` rejects with `InvalidSubStatusError`.
+5. Also test: `subStatusId: null` skips the ownership check and writes successfully.
+6. Also test: valid sub-status (correct processTypeId) completes without error.
+
+### Notes
+
+- Mirrors the pattern in `tests/assembly-service.test.ts`.
+- The ownership validation was added in the reviewer-fixes commit following c3d3b7a.
+
+---
+
 ## Post-build cleanup — topLevelRef used as identity (recurring bug)
 
 **Type:** Refactor / Hardening (not a test — structural rename)

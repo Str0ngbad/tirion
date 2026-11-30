@@ -47,21 +47,23 @@ export type AssemblyViewResponse = {
 
 const ASSEMBLY_QUERY_KEY = "assemblyViewData";
 
-export function useAssemblySubStatuses() {
-  return useQuery<AssemblyViewResponse, Error, AssemblySubStatus[]>({
-    queryKey: [ASSEMBLY_QUERY_KEY],
-    queryFn: () => apiFetch<AssemblyViewResponse>("/api/v1/assembly"),
-    select: (data) => data.subStatuses,
-    staleTime: 60_000,
-  });
-}
-
 export function useAssemblyViewData() {
   return useQuery<AssemblyViewResponse>({
     queryKey: [ASSEMBLY_QUERY_KEY],
     queryFn: () => apiFetch<AssemblyViewResponse>("/api/v1/assembly"),
     staleTime: 0,
     placeholderData: keepPreviousData,
+  });
+}
+
+// Derive sub-statuses from the main view query so both consumers share the
+// same cache entry and staleTime instead of fighting over a shared query key.
+export function useAssemblySubStatuses() {
+  return useQuery<AssemblyViewResponse, Error, AssemblySubStatus[]>({
+    queryKey: [ASSEMBLY_QUERY_KEY],
+    queryFn: () => apiFetch<AssemblyViewResponse>("/api/v1/assembly"),
+    select: (data) => data.subStatuses,
+    staleTime: 0,
   });
 }
 
