@@ -77,6 +77,7 @@ function rowKey(row: AssemblyDisplayRow): string {
 const ASM_COLUMNS: LensColumnMeta[] = [
   { id: "assemblyNumber",   label: "Part #",             width: 100, align: "left",   sortable: false, filterable: false, dataType: "text"    },
   { id: "assemblyName",     label: "Assembly Name",      width: 180, align: "left",   sortable: false, filterable: false, dataType: "text"    },
+  { id: "indicators",       label: "",                   width: 36,  align: "left",   sortable: false, filterable: false, dataType: "text",    noDrag: true, noMenu: true },
   { id: "componentsReady",  label: "Components Ready",   width: 140, align: "left",   sortable: false, filterable: false, dataType: "text"    },
   { id: "explode",          label: "",                   width: 32,  align: "center", sortable: false, filterable: false, dataType: "text",    noDrag: true, noMenu: true },
   { id: "quantity",         label: "Qty",                width: 60,  align: "right",  sortable: false, filterable: false, dataType: "numeric" },
@@ -86,7 +87,6 @@ const ASM_COLUMNS: LensColumnMeta[] = [
   { id: "dueDate",          label: "Due Date",           width: 90,  align: "left",   sortable: false, filterable: false, dataType: "text"    },
   { id: "processState",     label: "State",              width: 180, align: "left",   sortable: false, filterable: false, dataType: "text",    noDrag: true, noMenu: true },
   { id: "subStatus",        label: "Sub-Status",         width: 150, align: "left",   sortable: false, filterable: false, dataType: "text",    noDrag: true, noMenu: true },
-  { id: "indicators",       label: "",                   width: 44,  align: "left",   sortable: false, filterable: false, dataType: "text",    noDrag: true, noMenu: true },
 ];
 
 const HIDDEN_BY_DEFAULT = new Set(["cumulativeQty", "subStatus"]);
@@ -278,12 +278,8 @@ function AssemblyStateCell({
   const state = row.assembleStepState;
 
   if (state === "Waiting") {
-    const { componentsComplete, componentsTotal } = row;
-    const remaining = componentsTotal - componentsComplete;
     return (
-      <span className="text-xs text-muted-foreground">
-        Waiting Components{remaining > 0 ? ` · ${remaining} remaining` : ""}
-      </span>
+      <span className="text-xs text-muted-foreground">Waiting</span>
     );
   }
 

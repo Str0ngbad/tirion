@@ -32,7 +32,7 @@ export type AssemblyRowWire = {
   priority: number | null;
   dueDate: string | null;  // ISO
   startedAt: string | null; // ISO
-  indicators: { type: "red" | "yellow"; label: string }[];
+  indicators: { type: "red" | "yellow" | "amber"; label: string }[];
   children: AssemblyChildItemWire[];
 };
 

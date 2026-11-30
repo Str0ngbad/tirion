@@ -3,9 +3,10 @@ import type { StepState } from "@/lib/types/step-state";
 
 type Decimal = Prisma.Decimal;
 
-// Red = Blocker open, Yellow = Definition Change Flag. White flag NOT shown on Assembly.
+// Red = Blocker open, Yellow = Definition Change Flag, Amber = Assembler Review Flag.
+// White flag NOT shown on Assembly.
 export type RowIndicator = {
-  type: "red" | "yellow";
+  type: "red" | "yellow" | "amber";
   label: string;
 };
 

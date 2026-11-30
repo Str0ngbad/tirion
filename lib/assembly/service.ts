@@ -114,7 +114,7 @@ export async function getAssemblyViewData(): Promise<AssemblyRow[]> {
       dueDate: wo.dueDate,
       startedAt: assembleStep.startedAt ?? null,
       indicators: wo.assemblerReviewFlags.length > 0
-        ? [{ type: "red" as const, label: "Review" }]
+        ? [{ type: "amber" as const, label: "Review" }]
         : [],
       children,
     };

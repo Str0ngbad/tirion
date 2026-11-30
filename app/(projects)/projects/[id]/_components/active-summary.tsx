@@ -325,7 +325,7 @@ export function ActiveSummary({ initialProject }: Props) {
                                       <TooltipProvider>
                                         <Tooltip>
                                           <TooltipTrigger asChild>
-                                            <Flag className="h-3.5 w-3.5 text-amber-500" />
+                                            <Flag className="h-4 w-4 fill-amber-400/30 text-amber-500" />
                                           </TooltipTrigger>
                                           <TooltipContent>Open Assembler Review Flag</TooltipContent>
                                         </Tooltip>
