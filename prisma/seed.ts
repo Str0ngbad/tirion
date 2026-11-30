@@ -242,8 +242,9 @@ async function seedAuditActions() {
     { actionName: "Print3DStarted", category: "WO", description: "3D Print step transitioned Ready → Started: print job started" },
     { actionName: "Print3DCompleted", category: "WO", description: "3D Print step transitioned Started → Complete: print job completed (completedQty + scrapQty recorded)" },
 
-    // Distribution (1)
+    // Distribution (2)
     { actionName: "DistributionCompleted", category: "WO", description: "Distribution step completed: produced qty allocated to demand, remainder routed to Part.stockCount" },
+    { actionName: "StepCompletedQtyBackfilled", category: "WO", description: "WorkOrderStep.completedQty backfilled by recovery script (48ab274/74fc475): pre-04697e1 null completedQty corrected from SupplyOrderLine allocation" },
 
     // Notes (3)
     { actionName: "WorkOrderNoteAdded", category: "WO", description: "Note added to a Work Order" },
@@ -259,7 +260,7 @@ async function seedAuditActions() {
     });
   }
 
-  console.log(`  AuditActions: ${auditActions.length} records`); // expected 105
+  console.log(`  AuditActions: ${auditActions.length} records`); // expected 106
 }
 
 // ─── Views ────────────────────────────────────────────────────────────────────
@@ -388,7 +389,7 @@ async function verify() {
   console.log("\nVerification:");
   console.log(`  ProcessTypes:           ${processTypeCount} (expected = 9)`);
   console.log(`  ProcessTypeSubStatuses: ${subStatusCount} (expected = 16)`);
-  console.log(`  AuditActions:           ${auditActionCount} (expected = 105)`);
+  console.log(`  AuditActions:           ${auditActionCount} (expected = 106)`);
   console.log(`  ProcurementCategories:  ${procurementCategoryCount} (expected = 4)`);
   console.log(`  Views:                  ${viewCount} (expected = 5)`);
   console.log(`  Admin user present:     ${userCount === 1 ? "yes" : "NO — check seed"}`);
