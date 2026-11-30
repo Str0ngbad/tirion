@@ -47,6 +47,10 @@ export async function getAssemblyViewData(): Promise<AssemblyRow[]> {
         include: {
           part: { select: { partNumber: true, partName: true } },
           project: { select: { projectNumber: true, color: true } },
+          steps: {
+            include: { processType: { select: { processName: true } } },
+            orderBy: { stepIndex: "asc" },
+          },
         },
         orderBy: { workOrderId: "asc" },
       },
@@ -68,15 +72,21 @@ export async function getAssemblyViewData(): Promise<AssemblyRow[]> {
     const componentsTotal = wo.childWOs.length;
     const componentsComplete = wo.childWOs.filter((c) => c.status === "Complete").length;
 
-    const children: AssemblyChildItem[] = wo.childWOs.map((c) => ({
-      workOrderId: c.workOrderId,
-      partNumber: c.part.partNumber,
-      partName: c.part.partName,
-      status: c.status,
-      quantity: c.quantity,
-      projectNumber: c.project.projectNumber,
-      projectColor: c.project.color ?? null,
-    }));
+    const children: AssemblyChildItem[] = wo.childWOs.map((c) => {
+      const activeStepObj = c.steps.find(
+        (s) => s.state !== "Complete" && s.state !== "Skipped"
+      );
+      return {
+        workOrderId: c.workOrderId,
+        partNumber: c.part.partNumber,
+        partName: c.part.partName,
+        status: c.status,
+        quantity: c.quantity,
+        projectNumber: c.project.projectNumber,
+        projectColor: c.project.color ?? null,
+        activeStep: activeStepObj?.processType.processName ?? null,
+      };
+    });
 
     return {
       workOrderId: wo.workOrderId,

@@ -80,8 +80,8 @@ function makeWO(opts: {
     project: { projectId: 100, projectNumber: "P-001", status: projectStatus, color: null },
     steps: [makeAssembleStep(assembleStepState)],
     childWOs: [
-      { workOrderId: 201, status: "Complete", quantity: new Prisma.Decimal(1), part: { partNumber: "C-001", partName: "Child 1" }, project: { projectNumber: "P-001", color: null } },
-      { workOrderId: 202, status: "Complete", quantity: new Prisma.Decimal(1), part: { partNumber: "C-002", partName: "Child 2" }, project: { projectNumber: "P-001", color: null } },
+      { workOrderId: 201, status: "Complete", quantity: new Prisma.Decimal(1), part: { partNumber: "C-001", partName: "Child 1" }, project: { projectNumber: "P-001", color: null }, steps: [] },
+      { workOrderId: 202, status: "Complete", quantity: new Prisma.Decimal(1), part: { partNumber: "C-002", partName: "Child 2" }, project: { projectNumber: "P-001", color: null }, steps: [] },
     ],
   };
 }
@@ -114,9 +114,9 @@ describe("getAssemblyViewData", () => {
       {
         ...makeWO({}),
         childWOs: [
-          { workOrderId: 201, status: "Complete", quantity: new Prisma.Decimal(1), part: { partNumber: "C-001", partName: "Child 1" }, project: { projectNumber: "P-001", color: null } },
-          { workOrderId: 202, status: "Complete", quantity: new Prisma.Decimal(1), part: { partNumber: "C-002", partName: "Child 2" }, project: { projectNumber: "P-001", color: null } },
-          { workOrderId: 203, status: "Open",     quantity: new Prisma.Decimal(1), part: { partNumber: "C-003", partName: "Child 3" }, project: { projectNumber: "P-001", color: null } },
+          { workOrderId: 201, status: "Complete", quantity: new Prisma.Decimal(1), part: { partNumber: "C-001", partName: "Child 1" }, project: { projectNumber: "P-001", color: null }, steps: [] },
+          { workOrderId: 202, status: "Complete", quantity: new Prisma.Decimal(1), part: { partNumber: "C-002", partName: "Child 2" }, project: { projectNumber: "P-001", color: null }, steps: [] },
+          { workOrderId: 203, status: "Open",     quantity: new Prisma.Decimal(1), part: { partNumber: "C-003", partName: "Child 3" }, project: { projectNumber: "P-001", color: null }, steps: [{ state: "Ready", processType: { processName: "Machining" } }] },
         ],
       },
     ] as any);
@@ -132,7 +132,7 @@ describe("getAssemblyViewData", () => {
 
     vi.mocked(prisma.workOrder.findMany).mockResolvedValueOnce([
       { ...makeWO({ assembleStepState: "Waiting" }), workOrderId: 1, childWOs: [] },
-      { ...makeWO({ assembleStepState: "Ready" }), workOrderId: 2, childWOs: [{ workOrderId: 201, status: "Complete", quantity: new Prisma.Decimal(1), part: { partNumber: "C-001", partName: "Child 1" }, project: { projectNumber: "P-001", color: null } }] },
+      { ...makeWO({ assembleStepState: "Ready" }), workOrderId: 2, childWOs: [{ workOrderId: 201, status: "Complete", quantity: new Prisma.Decimal(1), part: { partNumber: "C-001", partName: "Child 1" }, project: { projectNumber: "P-001", color: null }, steps: [] }] },
     ] as any);
 
     const rows = await getAssemblyViewData();

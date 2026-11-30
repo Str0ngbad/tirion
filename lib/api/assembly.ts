@@ -11,6 +11,7 @@ export type AssemblyChildItemWire = {
   quantity: string;        // Decimal → string
   projectNumber: string;
   projectColor: string | null;
+  activeStep: string | null;
 };
 
 export type AssemblyRowWire = {

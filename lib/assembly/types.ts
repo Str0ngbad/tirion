@@ -17,6 +17,8 @@ export type AssemblyChildItem = {
   quantity: Decimal;
   projectNumber: string;
   projectColor: string | null;
+  // Current active process step name (first non-terminal step by stepIndex; null when complete/no steps)
+  activeStep: string | null;
 };
 
 export type AssemblyRow = {

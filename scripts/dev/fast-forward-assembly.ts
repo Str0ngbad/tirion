@@ -101,7 +101,7 @@ async function main() {
       data: {
         partNumber: `${CHILD_TAG_PREFIX}A${i}`,
         partName: `Dev Assembly Child A${i}`,
-        partType: "Component",
+        partType: "Part",
         isActive: true,
       },
     });
@@ -112,7 +112,7 @@ async function main() {
         routingTemplateDefinitionId: routingTemplate.routingTemplateDefinitionId,
         quantity: new Prisma.Decimal(5),
         status: "Open",
-        parentWOId: assemblyWOA.workOrderId,
+        parentWoId: assemblyWOA.workOrderId,
         topLevelIndex: null,
       },
     });
@@ -165,7 +165,7 @@ async function main() {
       data: {
         partNumber: `${CHILD_TAG_PREFIX}B${i}`,
         partName: `Dev Assembly Child B${i}`,
-        partType: "Component",
+        partType: "Part",
         isActive: true,
       },
     });
@@ -176,7 +176,7 @@ async function main() {
         routingTemplateDefinitionId: routingTemplate.routingTemplateDefinitionId,
         quantity: new Prisma.Decimal(3),
         status: "Complete",
-        parentWOId: assemblyWOB.workOrderId,
+        parentWoId: assemblyWOB.workOrderId,
         topLevelIndex: null,
       },
     });
@@ -193,7 +193,9 @@ async function main() {
   }
 
   // Recompute assembly readiness — both children complete → Assemble step → Ready
-  await recomputeAssemblyFirstStepReadiness(assemblyWOB.workOrderId);
+  await prisma.$transaction(async (tx) => {
+    await recomputeAssemblyFirstStepReadiness(tx, assemblyWOB.workOrderId);
+  });
 
   console.log(`✓ DEV-ASSY-B  WO #${assemblyWOB.workOrderId}  Assembly Ready   (2/2 children complete)`);
   console.log("\nDone. Navigate to /assembly in the app to see the fixtures.");

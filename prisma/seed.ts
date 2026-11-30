@@ -229,7 +229,6 @@ async function seedAuditActions() {
     { actionName: "MachineStarted", category: "WO", description: "Machine step transitioned Ready → Started (machining begun)" },
     { actionName: "MachineCompleted", category: "WO", description: "Machine step transitioned Started → Complete with completedQty and scrapQty recorded" },
     { actionName: "MachineSubStatusUpdated", category: "WO", description: "Machine step sub-status or note updated from the Machining Lens" },
-    { actionName: "AssemblySubStatusUpdated", category: "WO", description: "Assembly step sub-status or note updated from the Assembly Lens" },
     { actionName: "OperatorAssigned", category: "WO", description: "Operator assigned or cleared on a Machine step (WorkOrderStep.assignedUserId)" },
 
     // Blacken (2)
@@ -266,7 +265,7 @@ async function seedAuditActions() {
     });
   }
 
-  console.log(`  AuditActions: ${auditActions.length} records`); // expected 109
+  console.log(`  AuditActions: ${auditActions.length} records`); // expected 108
 }
 
 // ─── Views ────────────────────────────────────────────────────────────────────

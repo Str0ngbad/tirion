@@ -531,6 +531,10 @@ export default function AssemblyPage() {
               batchId={null}
             />
           );
+        case "processState":
+          return child.activeStep
+            ? <span className="text-xs text-muted-foreground">{child.activeStep}</span>
+            : null;
         default:
           return null;
       }
