@@ -124,6 +124,39 @@ describe("getAssemblyViewData", () => {
     const rows = await getAssemblyViewData();
     expect(rows[0]!.componentsComplete).toBe(2);
     expect(rows[0]!.componentsTotal).toBe(3);
+    // child 203 is Open with a Ready/Machining step — activeStep should be "Machining"
+    const child203 = rows[0]!.children.find((c) => c.workOrderId === 203);
+    expect(child203?.activeStep).toBe("Machining");
+    // complete children have no non-terminal step — activeStep should be null
+    const child201 = rows[0]!.children.find((c) => c.workOrderId === 201);
+    expect(child201?.activeStep).toBeNull();
+  });
+
+  it("sets activeStep to null when all child steps are terminal", async () => {
+    const { prisma } = await import("@/lib/db/client");
+    const { getAssemblyViewData } = await import("@/lib/assembly/service");
+
+    vi.mocked(prisma.workOrder.findMany).mockResolvedValueOnce([
+      {
+        ...makeWO({}),
+        childWOs: [
+          {
+            workOrderId: 301,
+            status: "Complete",
+            quantity: new Prisma.Decimal(1),
+            part: { partNumber: "C-301", partName: "Child Done" },
+            project: { projectNumber: "P-001", color: null },
+            steps: [
+              { state: "Complete", processType: { processName: "Machining" } },
+              { state: "Skipped",  processType: { processName: "Paint" } },
+            ],
+          },
+        ],
+      },
+    ] as any);
+
+    const rows = await getAssemblyViewData();
+    expect(rows[0]!.children[0]?.activeStep).toBeNull();
   });
 
   it("sorts Ready rows before Waiting rows", async () => {
