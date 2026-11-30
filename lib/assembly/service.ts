@@ -7,6 +7,8 @@ import {
   AssembleStepNotInStateError,
   AssemblyBlockerCreationNotAvailableError,
   InvalidSubStatusError,
+  AssemblerReviewFlagNotFoundError,
+  AssemblerReviewFlagAlreadyResolvedError,
 } from "@/lib/errors/assembly-errors";
 import type { AssemblyRow, AssemblyChildItem } from "./types";
 import type { StepState } from "@/lib/types/step-state";
@@ -53,6 +55,10 @@ export async function getAssemblyViewData(): Promise<AssemblyRow[]> {
           },
         },
         orderBy: { workOrderId: "asc" },
+      },
+      assemblerReviewFlags: {
+        where: { resolvedAt: null },
+        select: { flagId: true },
       },
     },
   });
@@ -106,7 +112,9 @@ export async function getAssemblyViewData(): Promise<AssemblyRow[]> {
       priority: wo.priority,
       dueDate: wo.dueDate,
       startedAt: assembleStep.startedAt ?? null,
-      indicators: [],
+      indicators: wo.assemblerReviewFlags.length > 0
+        ? [{ type: "red" as const, label: "Review" }]
+        : [],
       children,
     };
   });
@@ -319,6 +327,92 @@ export async function updateAssemblySubStatus(
         changedByUserId: actingUserId,
         previousValue: { subStatusId: assembleStep.subStatusId },
         newValue: { subStatusId },
+      },
+    });
+  }, { timeout: 30_000 });
+}
+
+// ─── createAssemblerReviewFlag ────────────────────────────────────────────────
+
+// Assembler-initiated flag for engineering/management review.
+// Does NOT block production or change WO/step state — record + audit only.
+// See spec/assembly_lens_spec.md § Assembler Review Flag.
+export async function createAssemblerReviewFlag(
+  workOrderId: number,
+  note: string,
+  actingUserId: number
+): Promise<{ flagId: number }> {
+  const wo = await prisma.workOrder.findUnique({
+    where: { workOrderId },
+    include: { part: { select: { partType: true } } },
+  });
+
+  if (!wo) throw new WONotAssemblyCandidateError(workOrderId, "work order not found");
+  if (wo.part.partType !== "Assembly") throw new WONotAssemblyCandidateError(workOrderId, "part is not Assembly type");
+
+  const action = await prisma.auditAction.findUniqueOrThrow({
+    where: { actionName: "AssemblerReviewFlagCreated" },
+  });
+
+  return prisma.$transaction(async (tx) => {
+    const flag = await tx.assemblerReviewFlag.create({
+      data: { workOrderId, note, createdByUserId: actingUserId },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        entityType: "WorkOrder",
+        entityId: workOrderId,
+        auditActionId: action.auditActionId,
+        changedByUserId: actingUserId,
+        previousValue: Prisma.JsonNull,
+        newValue: { flagId: flag.flagId, note },
+      },
+    });
+
+    return { flagId: flag.flagId };
+  }, { timeout: 30_000 });
+}
+
+// ─── resolveAssemblerReviewFlag ───────────────────────────────────────────────
+
+// Manager/Admin resolves an open assembler review flag with a required note.
+// Can be called at any WO state; does NOT change WO/step state.
+export async function resolveAssemblerReviewFlag(
+  flagId: number,
+  resolutionNote: string,
+  actingUserId: number
+): Promise<void> {
+  const flag = await prisma.assemblerReviewFlag.findUnique({
+    where: { flagId },
+    include: { workOrder: { select: { workOrderId: true } } },
+  });
+
+  if (!flag) throw new AssemblerReviewFlagNotFoundError(flagId);
+  if (flag.resolvedAt !== null) throw new AssemblerReviewFlagAlreadyResolvedError(flagId);
+
+  const action = await prisma.auditAction.findUniqueOrThrow({
+    where: { actionName: "AssemblerReviewFlagResolved" },
+  });
+
+  await prisma.$transaction(async (tx) => {
+    await tx.assemblerReviewFlag.update({
+      where: { flagId },
+      data: {
+        resolvedAt: new Date(),
+        resolvedByUserId: actingUserId,
+        resolutionNote,
+      },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        entityType: "WorkOrder",
+        entityId: flag.workOrder.workOrderId,
+        auditActionId: action.auditActionId,
+        changedByUserId: actingUserId,
+        previousValue: { flagId, resolvedAt: null },
+        newValue: { flagId, resolvedAt: new Date().toISOString(), resolutionNote },
       },
     });
   }, { timeout: 30_000 });

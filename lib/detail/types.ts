@@ -182,6 +182,11 @@ export type AssemblyProcessData = {
   completedQty: Decimal | null;
   scrapQty: Decimal | null;
   engineeringNotes: string | null;
+  openAssemblerReviewFlag: {
+    flagId: number;
+    note: string;
+    createdAt: Date;
+  } | null;
 };
 
 export type ProcessLayerData = {

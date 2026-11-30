@@ -18,8 +18,9 @@ import {
   useVendorList,
 } from "@/lib/api/detail-panel";
 import { useSetOperatorAssignment } from "@/lib/api/machining";
-import { useUpdateAssemblySubStatus, useAssemblySubStatuses, type AssemblySubStatus } from "@/lib/api/assembly";
+import { useUpdateAssemblySubStatus, useAssemblySubStatuses, useCreateAssemblerReviewFlag, useResolveAssemblerReviewFlag, type AssemblySubStatus } from "@/lib/api/assembly";
 import { useSetPrint3DOperator } from "@/lib/api/print-3d";
+import { CURRENT_USER_ROLE } from "@/lib/api/client";
 import { useUsers } from "@/lib/api/users";
 import { useReconcileStock } from "@/lib/api/stock-fulfillment";
 import { useQueryClient } from "@tanstack/react-query";
@@ -1060,7 +1061,106 @@ function AssemblyContent({
 
       {/* 5. Process Notes (append-only) */}
       <ProcessNotesSubGroup workOrderId={workOrderId} stepId={data.assembleStepId} />
+
+      {/* 6. Assembler Review Flag */}
+      <AssemblerReviewFlagSection data={data} workOrderId={workOrderId} />
     </div>
+  );
+}
+
+function AssemblerReviewFlagSection({
+  data,
+  workOrderId,
+}: {
+  data: AssemblyProcessData;
+  workOrderId: number;
+}) {
+  const [noteInput, setNoteInput] = useState("");
+  const [resolutionNoteInput, setResolutionNoteInput] = useState("");
+  const createFlag = useCreateAssemblerReviewFlag();
+  const resolveFlag = useResolveAssemblerReviewFlag();
+  const isManagerOrAdmin = CURRENT_USER_ROLE === "Manager" || CURRENT_USER_ROLE === "Admin";
+
+  const openFlag = data.openAssemblerReviewFlag;
+
+  function handleCreate() {
+    if (!noteInput.trim()) return;
+    createFlag.mutate(
+      { workOrderId, note: noteInput.trim() },
+      {
+        onSuccess: () => {
+          setNoteInput("");
+          toast.success("Review flag created");
+        },
+        onError: (err) => toast.error(err.message),
+      }
+    );
+  }
+
+  function handleResolve() {
+    if (!openFlag || !resolutionNoteInput.trim()) return;
+    resolveFlag.mutate(
+      { workOrderId, flagId: openFlag.flagId, resolutionNote: resolutionNoteInput.trim() },
+      {
+        onSuccess: () => {
+          setResolutionNoteInput("");
+          toast.success("Review flag resolved");
+        },
+        onError: (err) => toast.error(err.message),
+      }
+    );
+  }
+
+  return (
+    <>
+      <SubGroupLabel label="Review Flag" />
+      {openFlag ? (
+        <div className="bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-800 rounded p-2.5 mx-2 mb-2">
+          <p className="text-xs font-medium text-red-800 dark:text-red-300">Open Review Flag</p>
+          <p className="text-xs mt-1 whitespace-pre-wrap">{openFlag.note}</p>
+          <p className="text-[10px] text-muted-foreground mt-1">
+            {new Date(openFlag.createdAt).toLocaleDateString()}
+          </p>
+          {isManagerOrAdmin && (
+            <div className="mt-2">
+              <textarea
+                value={resolutionNoteInput}
+                onChange={(e) => setResolutionNoteInput(e.target.value)}
+                placeholder="Resolution note (required)"
+                className="w-full text-xs rounded border border-border bg-background px-2 py-1 resize-none h-16"
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                className="mt-1 h-6 text-xs"
+                disabled={!resolutionNoteInput.trim() || resolveFlag.isPending}
+                onClick={handleResolve}
+              >
+                Resolve Flag
+              </Button>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="px-2 pb-2">
+          <textarea
+            value={noteInput}
+            onChange={(e) => setNoteInput(e.target.value)}
+            placeholder="Describe the concern (required)"
+            className="w-full text-xs rounded border border-border bg-background px-2 py-1 resize-none h-16"
+          />
+          <Button
+            size="sm"
+            variant="outline"
+            className="mt-1 h-6 text-xs"
+            disabled={!noteInput.trim() || createFlag.isPending}
+            onClick={handleCreate}
+          >
+            Flag for Review
+          </Button>
+        </div>
+      )}
+    </>
   );
 }
 

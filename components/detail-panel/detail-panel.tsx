@@ -205,7 +205,11 @@ function WOPanel({
             )}
 
             {/* Section 7: Definition Flags — deferred */}
-            <PanelDefinitionFlags flags={wo.definitionFlags} />
+            <PanelDefinitionFlags
+              flags={wo.definitionFlags}
+              workOrderId={wo.workOrderId}
+              processCode={activeProcessCode}
+            />
 
             {/* Section 8: Blocker — deferred */}
             <PanelBlocker blocker={wo.blocker} />

@@ -44,6 +44,28 @@ export class InvalidSubStatusError extends DomainError {
   }
 }
 
+export class AssemblerReviewFlagNotFoundError extends DomainError {
+  readonly statusCode = 404;
+  readonly errorCode = "ASSEMBLER_REVIEW_FLAG_NOT_FOUND";
+  readonly details: Record<string, unknown>;
+
+  constructor(flagId: number) {
+    super(`Assembler review flag ${flagId} not found`);
+    this.details = { flagId };
+  }
+}
+
+export class AssemblerReviewFlagAlreadyResolvedError extends DomainError {
+  readonly statusCode = 409;
+  readonly errorCode = "ASSEMBLER_REVIEW_FLAG_ALREADY_RESOLVED";
+  readonly details: Record<string, unknown>;
+
+  constructor(flagId: number) {
+    super(`Assembler review flag ${flagId} is already resolved`);
+    this.details = { flagId };
+  }
+}
+
 // Phase 9: wire blocker creation — see BLOCKER_SEAMS.md
 export class AssemblyBlockerCreationNotAvailableError extends DomainError {
   readonly statusCode = 501;

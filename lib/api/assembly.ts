@@ -125,3 +125,31 @@ export function useUpdateAssemblySubStatus() {
     },
   });
 }
+
+export function useCreateAssemblerReviewFlag() {
+  const qc = useQueryClient();
+  return useMutation<{ flagId: number }, Error, { workOrderId: number; note: string }>({
+    mutationFn: ({ workOrderId, note }) =>
+      apiFetch(`/api/v1/assembly/wos/${workOrderId}/flag`, {
+        method: "POST",
+        body: JSON.stringify({ note }),
+      }),
+    onSuccess: (_, { workOrderId }) => {
+      invalidateAssemblyAndPanel(qc, workOrderId);
+    },
+  });
+}
+
+export function useResolveAssemblerReviewFlag() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, { workOrderId: number; flagId: number; resolutionNote: string }>({
+    mutationFn: ({ workOrderId, flagId, resolutionNote }) =>
+      apiFetch(`/api/v1/assembly/wos/${workOrderId}/flag/resolve`, {
+        method: "POST",
+        body: JSON.stringify({ flagId, resolutionNote }),
+      }),
+    onSuccess: (_, { workOrderId }) => {
+      invalidateAssemblyAndPanel(qc, workOrderId);
+    },
+  });
+}

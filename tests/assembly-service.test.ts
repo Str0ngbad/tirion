@@ -83,6 +83,7 @@ function makeWO(opts: {
       { workOrderId: 201, status: "Complete", quantity: new Prisma.Decimal(1), part: { partNumber: "C-001", partName: "Child 1" }, project: { projectNumber: "P-001", color: null }, steps: [] },
       { workOrderId: 202, status: "Complete", quantity: new Prisma.Decimal(1), part: { partNumber: "C-002", partName: "Child 2" }, project: { projectNumber: "P-001", color: null }, steps: [] },
     ],
+    assemblerReviewFlags: [],
   };
 }
 
@@ -329,5 +330,143 @@ describe("blockAssembly", () => {
     await expect(blockAssembly(42)).rejects.toBeInstanceOf(
       AssemblyBlockerCreationNotAvailableError
     );
+  });
+});
+
+// ─── createAssemblerReviewFlag ─────────────────────────────────────────────────
+
+describe("createAssemblerReviewFlag", () => {
+  it("rejects if work order not found", async () => {
+    const { prisma } = await import("@/lib/db/client");
+    const { createAssemblerReviewFlag } = await import("@/lib/assembly/service");
+    const { WONotAssemblyCandidateError } = await import("@/lib/errors/assembly-errors");
+
+    vi.mocked(prisma.workOrder.findUnique).mockResolvedValueOnce(null);
+
+    await expect(createAssemblerReviewFlag(99, "some note", 1)).rejects.toBeInstanceOf(
+      WONotAssemblyCandidateError
+    );
+  });
+
+  it("rejects if part is not Assembly type", async () => {
+    const { prisma } = await import("@/lib/db/client");
+    const { createAssemblerReviewFlag } = await import("@/lib/assembly/service");
+    const { WONotAssemblyCandidateError } = await import("@/lib/errors/assembly-errors");
+
+    vi.mocked(prisma.workOrder.findUnique).mockResolvedValueOnce({
+      workOrderId: 1,
+      part: { partType: "Machined" },
+    } as any);
+
+    await expect(createAssemblerReviewFlag(1, "some note", 1)).rejects.toBeInstanceOf(
+      WONotAssemblyCandidateError
+    );
+  });
+
+  it("creates flag + audit log in a transaction without changing WO state", async () => {
+    const { prisma } = await import("@/lib/db/client");
+    const { createAssemblerReviewFlag } = await import("@/lib/assembly/service");
+
+    vi.mocked(prisma.workOrder.findUnique).mockResolvedValueOnce({
+      workOrderId: 1,
+      part: { partType: "Assembly" },
+    } as any);
+
+    // The $transaction mock in this file passes a tx with workOrderStep.update and auditLog.create.
+    // For the flag test we need assemblerReviewFlag.create on tx.
+    const txFlagCreate = vi.fn().mockResolvedValue({ flagId: 42 });
+    const txAuditCreate = vi.fn().mockResolvedValue({});
+    vi.mocked(prisma.$transaction).mockImplementationOnce(async (fn: any) => {
+      const tx = {
+        assemblerReviewFlag: { create: txFlagCreate },
+        auditLog: { create: txAuditCreate },
+      };
+      return fn(tx);
+    });
+
+    const result = await createAssemblerReviewFlag(1, "interference fit at frame joint", 7);
+
+    expect(result).toEqual({ flagId: 42 });
+    expect(txFlagCreate).toHaveBeenCalledWith({
+      data: { workOrderId: 1, note: "interference fit at frame joint", createdByUserId: 7 },
+    });
+    // AuditLog created — state not changed (no workOrderStep.update call)
+    expect(txAuditCreate).toHaveBeenCalledOnce();
+  });
+});
+
+// ─── resolveAssemblerReviewFlag ────────────────────────────────────────────────
+
+describe("resolveAssemblerReviewFlag", () => {
+  it("rejects if flag not found", async () => {
+    const { prisma } = await import("@/lib/db/client");
+    const { resolveAssemblerReviewFlag } = await import("@/lib/assembly/service");
+    const { AssemblerReviewFlagNotFoundError } = await import("@/lib/errors/assembly-errors");
+
+    // need assemblerReviewFlag on prisma mock — extend the mock
+    (prisma as any).assemblerReviewFlag = {
+      findUnique: vi.fn().mockResolvedValueOnce(null),
+      update: vi.fn(),
+    };
+
+    await expect(resolveAssemblerReviewFlag(99, "noted", 1)).rejects.toBeInstanceOf(
+      AssemblerReviewFlagNotFoundError
+    );
+  });
+
+  it("rejects if flag is already resolved", async () => {
+    const { prisma } = await import("@/lib/db/client");
+    const { resolveAssemblerReviewFlag } = await import("@/lib/assembly/service");
+    const { AssemblerReviewFlagAlreadyResolvedError } = await import("@/lib/errors/assembly-errors");
+
+    (prisma as any).assemblerReviewFlag = {
+      findUnique: vi.fn().mockResolvedValueOnce({
+        flagId: 1,
+        resolvedAt: new Date(),
+        workOrder: { workOrderId: 1 },
+      }),
+      update: vi.fn(),
+    };
+
+    await expect(resolveAssemblerReviewFlag(1, "already done", 2)).rejects.toBeInstanceOf(
+      AssemblerReviewFlagAlreadyResolvedError
+    );
+  });
+
+  it("resolves flag + writes audit log in a transaction", async () => {
+    const { prisma } = await import("@/lib/db/client");
+    const { resolveAssemblerReviewFlag } = await import("@/lib/assembly/service");
+
+    const txFlagUpdate = vi.fn().mockResolvedValue({});
+    const txAuditCreate = vi.fn().mockResolvedValue({});
+    (prisma as any).assemblerReviewFlag = {
+      findUnique: vi.fn().mockResolvedValueOnce({
+        flagId: 5,
+        resolvedAt: null,
+        workOrder: { workOrderId: 10 },
+      }),
+      update: vi.fn(),
+    };
+
+    vi.mocked(prisma.$transaction).mockImplementationOnce(async (fn: any) => {
+      const tx = {
+        assemblerReviewFlag: { update: txFlagUpdate },
+        auditLog: { create: txAuditCreate },
+      };
+      return fn(tx);
+    });
+
+    await resolveAssemblerReviewFlag(5, "reviewed and accepted", 3);
+
+    expect(txFlagUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { flagId: 5 },
+        data: expect.objectContaining({
+          resolvedByUserId: 3,
+          resolutionNote: "reviewed and accepted",
+        }),
+      })
+    );
+    expect(txAuditCreate).toHaveBeenCalledOnce();
   });
 });

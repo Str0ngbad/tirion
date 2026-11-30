@@ -189,11 +189,13 @@ async function seedAuditActions() {
     { actionName: "RoutingTemplateRetired", category: "Definition", description: "Template isActive set to false" },
     { actionName: "RoutingTemplateReactivated", category: "Definition", description: "Template isActive restored to true" },
 
-    // Flag (4)
+    // Flag (6)
     { actionName: "DefinitionChangeFlagCreated", category: "Flag", description: "New definition change flag created (one entry per affected entity)" },
     { actionName: "DefinitionChangeFlagResolved", category: "Flag", description: "Flag resolved (Dismiss or AcceptChange)" },
     { actionName: "DefinitionChangeFlagInheritedViaWOSplit", category: "Flag", description: "Original flag auto-resolved when flagged WO was split; new flags created on resulting WOs" },
     { actionName: "DefinitionChangeFlagAutoResolvedViaBatchDissolution", category: "Flag", description: "Batch flag auto-resolved when batch was dissolved while flag was open" },
+    { actionName: "AssemblerReviewFlagCreated", category: "Flag", description: "Assembler flagged an assembly WO for engineering/management review" },
+    { actionName: "AssemblerReviewFlagResolved", category: "Flag", description: "Manager/Admin resolved an open Assembler Review Flag with a resolution note" },
 
     // Views (3)
     { actionName: "ViewCreated", category: "Views", description: "New View record created" },
@@ -265,7 +267,7 @@ async function seedAuditActions() {
     });
   }
 
-  console.log(`  AuditActions: ${auditActions.length} records`); // expected 108
+  console.log(`  AuditActions: ${auditActions.length} records`); // expected 110
 }
 
 // ─── Views ────────────────────────────────────────────────────────────────────

@@ -115,6 +115,12 @@ export async function getWorkOrderDetail(
           },
         },
       },
+      assemblerReviewFlags: {
+        where: { resolvedAt: null },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: { flagId: true, note: true, createdAt: true },
+      },
     },
   });
 
@@ -396,6 +402,7 @@ export async function getWorkOrderDetail(
         },
         componentsComplete: wo.childWOs.filter((c) => c.status === "Complete").length,
         componentsTotal: wo.childWOs.length,
+        openAssemblerReviewFlag: wo.assemblerReviewFlags[0] ?? null,
       })
     : undefined;
 
