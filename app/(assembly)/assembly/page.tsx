@@ -518,7 +518,14 @@ export default function AssemblyPage() {
             </span>
           );
         case "componentsReady":
-          return <ChildStateIndicator status={child.status} />;
+          return (
+            <div className="flex items-center gap-1.5">
+              <ChildStateIndicator status={child.status} />
+              {child.activeStep && (ALL_PROCESS_TYPES as string[]).includes(child.activeStep) && (
+                <ProcessTypeChip processType={child.activeStep as ProcessTypeKey} size="xs" />
+              )}
+            </div>
+          );
         case "explode":
           return null;
         case "quantity":
@@ -534,9 +541,7 @@ export default function AssemblyPage() {
             />
           );
         case "processState":
-          return child.activeStep && (ALL_PROCESS_TYPES as string[]).includes(child.activeStep)
-            ? <ProcessTypeChip processType={child.activeStep as ProcessTypeKey} size="xs" />
-            : null;
+          return null;
         default:
           return null;
       }
