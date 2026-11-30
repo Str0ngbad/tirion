@@ -44,7 +44,8 @@ export class ProducingStepNotFoundError extends DomainError {
   }
 }
 
-// See spec/distribution_lens_spec.md: adjustment note is required when confirmedProducedQty differs from derived.
+// DIST-NOTE-1 (see DEVIATIONS.md): note required when confirmedProducedQty differs from derived.
+// Rule is a deviation — spec does not mandate it; added server-side per CLAUDE.md defense-in-depth.
 export class AdjustmentNoteRequiredError extends DomainError {
   readonly statusCode = 422;
   readonly errorCode = "BUSINESS_RULE_VIOLATION";
