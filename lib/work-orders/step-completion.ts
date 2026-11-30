@@ -113,14 +113,23 @@ export async function transitionWorkOrdersToOpen(
     const steps: StepSnapshot[] = wo.steps;
 
     if (wo.part.partType === "Assembly") {
-      // Suppress vacuous-truth promotion on step-0 for Assembly WOs. Standard
-      // derivation runs only on non-first steps; first-step readiness comes from
-      // child completion (invariant #5).
+      // Suppress vacuous-truth promotion on step-0 for Assembly WOs. Run
+      // derivation on the FULL steps array so later steps (e.g. Distribution)
+      // see the Assemble step as a prerequisite and stay Waiting. Then filter
+      // out any promotion of the first step — that is handled exclusively by
+      // recomputeAssemblyFirstStepReadiness below (invariant #5).
+      // BUG THAT THIS FIXES: passing only nonFirstSteps caused the Distribution
+      // step to have no lower-index prerequisite in the array, so vacuous-truth
+      // promoted it to Ready before assembly work was done.
       const minIdx =
         steps.length > 0 ? Math.min(...steps.map((s) => s.stepIndex)) : null;
-      const nonFirstSteps =
-        minIdx !== null ? steps.filter((s) => s.stepIndex !== minIdx) : steps;
-      const toReady = deriveReadyAfterCompletion(nonFirstSteps);
+      const firstStepId =
+        minIdx !== null
+          ? (steps.find((s) => s.stepIndex === minIdx)?.workOrderStepId ?? null)
+          : null;
+      const toReady = deriveReadyAfterCompletion(steps).filter(
+        (r) => r.stepId !== firstStepId
+      );
       if (toReady.length > 0) {
         await tx.workOrderStep.updateMany({
           where: { workOrderStepId: { in: toReady.map((r) => r.stepId) } },

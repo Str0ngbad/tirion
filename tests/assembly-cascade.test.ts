@@ -235,6 +235,83 @@ describe("transitionWorkOrdersToOpen — Assembly WO first-step suppression", ()
   });
 });
 
+// ─── transitionWorkOrdersToOpen — multi-step Assembly: downstream steps stay Waiting ─
+
+describe("transitionWorkOrdersToOpen — multi-step Assembly WO: downstream steps must stay Waiting", () => {
+  it("Assembly WO with Assemble→Distribution: Distribution step stays Waiting at Open time", async () => {
+    // Regression guard for the bug in fa02d8a: passing only nonFirstSteps to
+    // deriveReadyAfterCompletion stripped the prerequisite for the Distribution
+    // step, causing vacuous-truth promotion. The full-array fix ensures the
+    // Distribution step sees the Assemble step (Waiting) as a predecessor and
+    // is NOT promoted to Ready.
+    const tx = {
+      workOrder: {
+        updateMany: vi.fn().mockResolvedValue({}),
+        findUniqueOrThrow: vi.fn().mockResolvedValue({
+          workOrderId: 1,
+          part: { partType: "Assembly" },
+          steps: [
+            { workOrderStepId: 10, stepIndex: 1, state: "Waiting" }, // Assemble
+            { workOrderStepId: 20, stepIndex: 2, state: "Waiting" }, // Distribution
+          ],
+        }),
+        findMany: vi.fn().mockResolvedValue([]), // no children yet
+      },
+      workOrderStep: {
+        findMany: vi.fn().mockResolvedValue([
+          { workOrderStepId: 10, stepIndex: 1, state: "Waiting" },
+          { workOrderStepId: 20, stepIndex: 2, state: "Waiting" },
+        ]),
+        updateMany: vi.fn().mockResolvedValue({}),
+        update: vi.fn().mockResolvedValue({}),
+      },
+    } as unknown as import("@prisma/client").Prisma.TransactionClient;
+    const txMock = tx as any;
+
+    await transitionWorkOrdersToOpen(tx, [1]);
+
+    // Neither updateMany nor update should be called — both steps stay Waiting.
+    // (Assemble blocked by no-children rule; Distribution blocked by Assemble Waiting.)
+    expect(txMock.workOrderStep.updateMany).not.toHaveBeenCalled();
+    expect(txMock.workOrderStep.update).not.toHaveBeenCalled();
+  });
+
+  it("non-Assembly multi-step WO: first step promoted, second step stays Waiting", async () => {
+    // Guard: the fix must not affect non-Assembly WOs. A Part WO with two steps
+    // should still get only its first step promoted to Ready (normal derivation).
+    const tx = {
+      workOrder: {
+        updateMany: vi.fn().mockResolvedValue({}),
+        findUniqueOrThrow: vi.fn().mockResolvedValue({
+          workOrderId: 2,
+          part: { partType: "Part" },
+          steps: [
+            { workOrderStepId: 30, stepIndex: 1, state: "Waiting" },
+            { workOrderStepId: 40, stepIndex: 2, state: "Waiting" },
+          ],
+        }),
+        findMany: vi.fn().mockResolvedValue([]),
+      },
+      workOrderStep: {
+        findMany: vi.fn().mockResolvedValue([]),
+        updateMany: vi.fn().mockResolvedValue({}),
+        update: vi.fn().mockResolvedValue({}),
+      },
+    } as unknown as import("@prisma/client").Prisma.TransactionClient;
+    const txMock = tx as any;
+
+    await transitionWorkOrdersToOpen(tx, [2]);
+
+    // Only step 30 (index 1) promoted; step 40 (index 2) stays Waiting.
+    expect(txMock.workOrderStep.updateMany).toHaveBeenCalledWith({
+      where: { workOrderStepId: { in: [30] } },
+      data: { state: "Ready" },
+    });
+    // update not called (only updateMany for the non-Assembly path)
+    expect(txMock.workOrderStep.update).not.toHaveBeenCalled();
+  });
+});
+
 // ─── completeStepAndAdvance — forward cascade to parent Assembly ───────────────
 
 describe("completeStepAndAdvance — forward cascade to parent Assembly", () => {

@@ -10,6 +10,15 @@ artifact match the decision.
 
 ---
 
+## Assembly invariant #6 reverse trigger — unwired (owed)
+
+- **Owed:** `recomputeAssemblyFirstStepReadiness` implements the reverse direction (Ready→Waiting when a child's completion is reversed) but nothing calls it in Rev 1 — no rollback or Return-to-Stock path exists yet. When those land: (1) wire `recomputeAssemblyFirstStepReadiness` into the rollback/Return-to-Stock path, and (2) decide the Started/Blocked assembly case: a first step in progress or blocked when a child reversal fires means recompute must handle states beyond Ready/Waiting (currently it only reverts Ready→Waiting, and only when the step is already in one of those two states).
+- **Locked invariant:** state_model.md invariant #6 (child reversal cascades up to parent Assembly first step).
+- **Provenance:** fa02d8a + 0b54dd1 (assembly-aware readiness cascade). Note in `step-completion.ts` REVERSE TRIGGER NOTE comment.
+- **Status:** Owed — trigger unwired; Rev 1 is safe because no rollback exists. Wire and decide the Started/Blocked case when rollback lands.
+
+---
+
 ## Distribution lens — card-only view (intentional divergence from shared Card/Grid pattern)
 
 - **Decision:** Distribution renders card view only; the Card/Grid view-mode switcher present on Machining and other lenses has been removed.

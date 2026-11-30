@@ -12,6 +12,15 @@ to write it later.
 
 ---
 
+## sanity.test.ts — Part table query (quarantined)
+
+- **Test:** `"can read the Part table (expects empty initially)"` in `tests/sanity.test.ts`
+- **Status:** Quarantined with `it.skip` — 2026-11-30
+- **Reason:** The connected Neon branch is missing `Part.modelLink` (P2022 ColumnNotFound). `prisma migrate status` reports "Database schema is up to date!" — the migration history table is current but the actual column is absent, indicating the Neon branch was created or last migrated before `20260531125555_part_field_additions` applied to this branch. The connectivity test (`SELECT 1`) passes; only the ORM-level query fails.
+- **To restore:** Re-provision the Neon branch (or manually run `ALTER TABLE "Part" ADD COLUMN "modelLink" TEXT`) so all 23 migrations are reflected, then remove the `it.skip`.
+
+---
+
 ## Entry Template
 
 ```markdown
