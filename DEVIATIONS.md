@@ -62,7 +62,7 @@ If reverted (the deviation turned out to be wrong), explain.]
 **Phase:** Phase 5 (Distribution lens — Cycle 2)
 **Spec section:** spec/distribution_lens_spec.md — Detail Panel → Parent Ancestry
 **Discovered by:** Claude Code
-**Status:** Resolved-Accepted
+**Status:** Resolved-Interim (Rev-1 scope; full recursive ancestry chain OWED — see BUILD_ALIGNMENT.md)
 **Commit:** (populated by commit hook)
 
 ### What the spec says
@@ -85,11 +85,14 @@ hierarchies (depth ≥ 3) are misrepresented.
 
 ### Resolution
 
-Accepted for Rev 1. One-level breadcrumb implemented using the available
+Interim for Rev 1. One-level breadcrumb implemented using the available
 `parentWO` relation. A comment in `lib/detail/types.ts`
-(`DistributionProcessData.parentWO`) cross-references this entry. Full
-recursive ancestry is a Rev 2 scope item — when added, it requires a
-recursive CTE in the detail service and an updated breadcrumb component.
+(`DistributionProcessData.parentWO`) cross-references this entry.
+
+This is not a permanent design choice — it is a Rev-1 implementation shortcut.
+Full recursive ancestry is OWED work tracked in BUILD_ALIGNMENT.md. When added,
+it requires a recursive CTE in the detail service and an updated breadcrumb
+component.
 
 ### Files affected
 
@@ -685,67 +688,106 @@ additive changes rather than folded into a contactInfo restructuring.
 
 ## 2026-05-28 — edit-distance autocomplete in cascade modal anticipates Rev 1.5+
 
-**Phase:** _To be filled in._
+**Phase:** Mockup track (Material Spec Configuration surface)
 **Spec section:** spec/configuration_management_spec.md
-**Discovered by:** _To be filled in._
-**Status:** Captured (rationale TBD)
+**Discovered by:** Claude Code, during Material Spec mockup implementation
+**Status:** Resolved-Accepted (mockup-scoped; no production impact)
 **Commit:** 0cc28d3fb7fc0fa87cea66b0b925e4037815d034
 
 ### What was discovered
 
-_To be filled in._
+The material spec cascade create modal implemented edit-distance (Levenshtein ≤ 2)
+autocomplete to surface near-match suggestions at selection time, anticipating the
+"Did you mean X?" feature from Rev 1.5+. The spec (`configuration_management_spec.md`)
+does not describe near-match autocomplete for material spec selection — standard
+substring/contains matching is implied. This feature was added during mockup work
+under `/app/mockups/`.
+
+The reviewer flagged this as [Medium]: "deliberately implements a Rev 1.5+ deferred
+feature shipped without prior sign-off."
 
 ### Resolution
 
-_To be filled in._
+Accepted. The edit-distance helper and autocomplete are confined entirely to the
+mockup path (`app/mockups/material-specs/_lib/edit-distance.ts`). No production
+endpoint, AuditLog, state machine, or service change was made. The near-match
+suggestions are exploratory material for Rev 1.5+ design — the scope boundary is
+`app/mockups/`.
 
 ### Files affected
 
-_To be filled in._
+- `app/mockups/material-specs/_lib/edit-distance.ts` — Levenshtein distance implementation (mockup only)
+- `app/mockups/material-specs/_components/material-spec-create-modal.tsx` — cascade modal using near-match (mockup only)
+- `app/mockups/material-specs/page.tsx` — wires modal (mockup only)
+- `components/ui/command.tsx`, `components/ui/popover.tsx`, `components/ui/input-group.tsx` — shared UI primitives added in same commit
 
 ---
 
 ## 2026-05-28 — modal edit path replaces inline field editing implied by spec
 
-**Phase:** _To be filled in._
+**Phase:** Mockup track (Material Spec Configuration surface)
 **Spec section:** spec/configuration_management_spec.md
-**Discovered by:** _To be filled in._
-**Status:** Captured (rationale TBD)
+**Discovered by:** Claude Code, during Material Spec mockup refinement
+**Status:** Resolved-Accepted (mockup-scoped; no production impact)
 **Commit:** 0dc56e640db251df69ad65662b5958ccb658ec15
 
 ### What was discovered
 
-_To be filled in._
+The material spec detail Sheet in the mockup was updated to remove click-to-edit
+inline fields (Material Name and Form) and replace them with a dedicated "Edit
+MaterialSpec" footer button that opens a modal. The spec (`configuration_management_spec.md`)
+implies inline editing in the detail Sheet for configuration surfaces; the modal-edit
+path diverges from that treatment.
 
 ### Resolution
 
-_To be filled in._
+Accepted. Modal-edit is a UX pattern decision in the mockup. No production Sheet
+uses this pattern — `app/mockups/material-specs/` is exploratory pre-design work. The
+modal-edit consolidation (create/edit in one modal with discriminated mode union) aligns
+with the Create-via-Sheet pattern from CLAUDE.md Design Vocabulary but adapts it to a
+dialog, driven by the cascade-create requirement that already lived in a modal. When the
+production Materials Spec surface is built, the design should be validated against the
+spec at that time.
 
 ### Files affected
 
-_To be filled in._
+- `app/mockups/material-specs/_components/material-spec-cascade-modal.tsx` — extended with edit mode (mockup only)
+- `app/mockups/material-specs/_components/material-spec-detail-modal.tsx` — footer button added, inline edit removed (mockup only)
+- `app/mockups/material-specs/page.tsx` — wires edit modal (mockup only)
 
 ---
 
 ## 2026-05-29 — dialog redesigned as count cards with 3 expandable panels; not spec sections
 
-**Phase:** _To be filled in._
+**Phase:** Mockup track (Routing Template Editor surface)
 **Spec section:** spec/routing_template_editor_spec.md
-**Discovered by:** _To be filled in._
-**Status:** Captured (rationale TBD)
+**Discovered by:** Claude Code, during Routing Template Editor mockup implementation
+**Status:** Resolved-Accepted (mockup-scoped; count-card pattern is the intended production design)
 **Commit:** 0784aca85333dcd9dbfbd8665b1ae658528f1d5e
 
 ### What was discovered
 
-_To be filled in._
+The routing template edit-time confirmation dialog was redesigned away from the spec's
+three-sequential-section layout. The spec (`routing_template_editor_spec.md`) describes
+three sections in a linear dialog: (1) impacted parts, (2) open WOs, (3) stock. The
+mockup implementation uses three clickable count cards at the top (Parts, Open WOs,
+Stock) with expandable panels below — the user clicks a card to show the detail view
+for that category.
 
 ### Resolution
 
-_To be filled in._
+Accepted. The count-card layout is a UX improvement over three sequential sections for
+the same content. The spec describes what information to surface, not the precise visual
+treatment. As a mockup-only commit, no production routing template dialog exists — this
+deviation documents the intended design pattern for the production Routing Template Editor
+(Phase 2+). The count-card pattern (3 clickable cards + expandable area) should be followed
+at build time rather than the sequential-section layout in the original spec.
 
 ### Files affected
 
-_To be filled in._
+- `app/mockups/routing-templates/[id]/_components/edit-time-dialog.tsx` — count-card dialog (mockup only)
+- `app/mockups/routing-templates/[id]/_components/edit-time-parts-view.tsx`, `edit-time-stock-view.tsx`, `edit-time-wos-view.tsx` — expandable panel content (mockup only)
+- `app/mockups/routing-templates/[id]/page.tsx` — mockup page wiring (mockup only)
 
 ---
 
@@ -1719,23 +1761,40 @@ Ten changes landed in spec/bom_editor_spec.md in commit 5da0c20:
 
 ## 2026-06-03 — ProcurementCategory placeholders (Make/Buy/MakeBuy) replaced with operational taxonomy (Stock Cut, Pre-Cut, Purchased, Sheet Metal) ahead of Phase 1E import
 
-**Phase:** _To be filled in._
-**Spec section:** prisma/seed.ts (ProcurementCategory seed)
-**Discovered by:** _To be filled in._
-**Status:** Captured (rationale TBD)
+**Phase:** Phase 1E (data import preparation)
+**Spec section:** prisma/seed.ts (ProcurementCategory seed); spec/seed_data_spec.md
+**Discovered by:** User, during Phase 1E data import preparation (Part Master CSV mapping)
+**Status:** Resolved — seed updated; seed_data_spec.md reconciled in same commit
 **Commit:** 1c3b7fd89e2768dbf1348a39950692e498e0da10
 
 ### What was discovered
 
-_To be filled in._
+The `ProcurementCategory` seed contained placeholder values (`Make`, `Buy`, `MakeBuy`)
+defined during initial schema setup that did not map to the user's operational workflow.
+During Phase 1E, the Part Master CSV's category codes were analyzed against the import
+mapping: the real workflow uses `PO` (Stock Cut), `CTL` (Pre-Cut), `P`/`HW` (Purchased),
+and `SM` (Sheet Metal). The placeholder categories had no operational meaning and would
+have required manual re-categorization of every imported part.
 
 ### Resolution
 
-_To be filled in._
+Replaced the seed with four operational categories aligned to the CSV codes from the
+user's prior shop system:
+
+- **Stock Cut** (CSV code `PO`) — raw stock cut to order
+- **Pre-Cut** (CSV code `CTL`) — pre-cut blanks sourced from stock
+- **Purchased** (CSV codes `P`, `HW`) — purchased/hardware parts; HW folds into Purchased as the distinction was not operationally useful to maintain separately in Rev 1
+- **Sheet Metal** (CSV code `SM`) — sheet metal fabrication parts
+
+No production Part data referenced the old category names at the time of the change;
+the swap was safe. `spec/seed_data_spec.md` updated in the same commit to reflect the
+new taxonomy.
 
 ### Files affected
 
-_To be filled in._
+- `prisma/seed.ts` — ProcurementCategory entries replaced
+- `scripts/verify-procurement-category-service.ts` — updated for new category names
+- `spec/seed_data_spec.md` — seed data spec updated to reflect operational taxonomy
 
 ---
 
@@ -1990,23 +2049,28 @@ after confirming no production data exists in the field. The new
 
 ## 2026-07-03 — WorkOrderStep.notes orphaned column left in schema; new WorkOrderStepNote is canonical
 
-**Phase:** _To be filled in._
+**Phase:** Phase 6 — Detail Panel backend
 **Spec section:** spec/detail_panel_spec.md
-**Discovered by:** _To be filled in._
-**Status:** Captured (rationale TBD)
+**Discovered by:** Claude Code (auto-generated stub by commit hook for commit 1f25aca)
+**Status:** Resolved-Accepted (duplicate — see Phase 6 entry immediately above)
 **Commit:** 1f25aca4a52680d80acca5c616f70de4fe4f8a16
 
 ### What was discovered
 
-_To be filled in._
+Auto-generated stub by the `update_deviations.sh` hook for commit `1f25aca`. This
+duplicates the hand-authored entry immediately above: "Phase 6 — Detail Panel backend
+gaps: WorkOrderStep.notes orphaned column" (same commit). The full analysis, resolution,
+and affected files are documented in that entry.
 
 ### Resolution
 
-_To be filled in._
+Duplicate stub — see the hand-authored entry above (same commit, same discovery).
+`WorkOrderStep.notes` is an orphaned column accepted as a known cleanup item pending
+a confirmed-empty-data migration. `WorkOrderStepNote` is the canonical implementation.
 
 ### Files affected
 
-_To be filled in._
+See above entry.
 
 ---
 
@@ -3110,5 +3174,53 @@ Accepted. Cross-project pooling deferred to Rev 2 material-handling model. See a
 
 No test changes needed. The Rev 1 lockstep-batch invariant means the skew is inert; the finding
 is logged in FINDINGS_LOG.md with a Phase 9 reopen trigger.
+
+---
+
+## 2026-11-29 — adjustment-note enforcement moved to service layer; spec implies UI-only (DIST-NOTE-1)
+
+**Phase:** Phase 7→8 (Distribution Lens — Cycle 3 refinements)
+**Spec section:** spec/distribution_lens_spec.md
+**Discovered by:** Claude Code, following reviewer [Medium] concern on commit 2468fd0
+**Status:** Resolved — DIST-NOTE-1 service enforcement in place
+**Commit:** 3690bbe56c3287b9b81de1bac8c9d66620bccd98
+
+### What was discovered
+
+`spec/distribution_lens_spec.md` describes the adjustment note requirement as a
+UI-level behavior: the distribute dialog prompts for a note when the operator
+changes the confirmed produced quantity away from the derived value (lines 79–83,
+102–103). The spec's note requirement is specifically scoped to the blocker/shortage
+path — it does not mandate server-side enforcement for produced-qty overrides.
+
+The service layer (`distribute()`) had no corresponding enforcement — an API caller
+could pass `confirmedProducedQty` with no note and succeed silently, bypassing the
+UI guard.
+
+### Resolution
+
+Added `AdjustmentNoteRequiredError` (422 BUSINESS_RULE_VIOLATION, constraint: `DIST-NOTE-1`)
+to `distribute()` before the transaction begins. The check fires when `confirmedProducedQty`
+is provided and differs from the derived produced quantity but `adjustmentNote` is absent.
+
+This is a **defense-in-depth deviation**: the spec does not mandate server-side enforcement
+of this rule, but service-layer enforcement prevents silent note-less overrides from API
+callers (web UI, future integrations). `DIST-NOTE-1` is the rule identifier used in the
+error class and `details.constraint` payload.
+
+A code comment in `lib/errors/distribution-errors.ts` was later corrected (commit `67d9104`)
+to reference DIST-NOTE-1/DEVIATIONS rather than implying spec backing that does not exist.
+
+### Files affected
+
+- `lib/distribution/service.ts` — `AdjustmentNoteRequiredError` check before transaction
+- `lib/errors/distribution-errors.ts` — `AdjustmentNoteRequiredError` class; comment corrected in `67d9104`
+- `tests/distribution-service.test.ts` — 3 new tests covering reject/equal-qty/note-present boundary
+
+### Tests reconciled?
+
+Yes — 3 unit tests added covering all three branches of the DIST-NOTE-1 guard (reject when
+note absent and qty differs, pass when qty equals derived, pass when note is present). No spec
+test changes needed; this is a service-layer addition not reflected in spec.
 
 ---

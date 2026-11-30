@@ -20,6 +20,15 @@ artifact match the decision.
 
 ## Build behind spec (code owed)
 
+### Full recursive parent-ancestry chain in detail panel *(owed — Rev-1 interim)*
+
+- **Owed:** Recursive WO ancestry fetch via a CTE in `lib/detail/wo-detail-service.ts`, updated `DistributionProcessData` type, and an updated breadcrumb component in `components/detail-panel/sections/panel-process-section.tsx`.
+- **Decision:** One-level breadcrumb (immediate parent only) shipped for Rev 1 because `WorkOrder` exposes only a single `parentWO` relation; a full recursive chain requires a CTE or multiple round-trips — neither of which the detail service is structured to perform. This is a scope cut, not a permanent design choice.
+- **Impact:** WOs at depth ≥ 3 show a truncated ancestry trail. Most Rev-1 WOs are depth 1 or 2, so the visible impact is minor.
+- **Provenance:** DEVIATIONS.md "2026-11-29 — Distribution ancestry depth: one-level breadcrumb only." Status updated to Resolved-Interim; this entry is the owed-work tracker.
+
+---
+
 ### CompletedQty wiring at Purchase and Receive completion *(resolved)*
 
 - **Status:** RESOLVED
