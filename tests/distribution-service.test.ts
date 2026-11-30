@@ -33,6 +33,7 @@ import {
   DistributionStepNotInStateError,
   ProducingStepNotFoundError,
   DistributionBlockerCreationNotAvailableError,
+  AdjustmentNoteRequiredError,
 } from "@/lib/errors/distribution-errors";
 
 const mockPrisma = prisma as any;
@@ -335,6 +336,38 @@ describe("distribute — confirmedProducedQty override", () => {
     const audit = mockPrisma.auditLog.create.mock.calls[0][0];
     expect(audit.data.newValue.derivedProduced).toBeUndefined();
     expect(audit.data.newValue.confirmedProduced).toBeUndefined();
+  });
+
+  it("throws AdjustmentNoteRequiredError when confirmedProducedQty differs from derived and note absent", async () => {
+    // derived = 10, confirmed = 12, note missing → reject (DIST-NOTE-1)
+    const wo = makeWO({ quantity: new Prisma.Decimal(8), producedQty: new Prisma.Decimal(10) });
+    mockPrisma.workOrder.findUnique.mockResolvedValue(wo);
+
+    await expect(
+      distribute(1, 42, { confirmedProducedQty: 12 })
+    ).rejects.toThrow(AdjustmentNoteRequiredError);
+
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("accepts confirmedProducedQty equal to derived even without a note", async () => {
+    // derived = 10, confirmed = 10 (same) — no note required
+    const wo = makeWO({ quantity: new Prisma.Decimal(8), producedQty: new Prisma.Decimal(10) });
+    mockPrisma.workOrder.findUnique.mockResolvedValue(wo);
+
+    await expect(
+      distribute(1, 42, { confirmedProducedQty: 10 })
+    ).resolves.toBeUndefined();
+  });
+
+  it("accepts confirmedProducedQty differing from derived when note is provided", async () => {
+    // derived = 10, confirmed = 12, note present → allow
+    const wo = makeWO({ quantity: new Prisma.Decimal(8), producedQty: new Prisma.Decimal(10) });
+    mockPrisma.workOrder.findUnique.mockResolvedValue(wo);
+
+    await expect(
+      distribute(1, 42, { confirmedProducedQty: 12, adjustmentNote: "extra unit recovered" })
+    ).resolves.toBeUndefined();
   });
 });
 

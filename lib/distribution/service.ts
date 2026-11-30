@@ -7,6 +7,7 @@ import {
   DistributionStepNotInStateError,
   ProducingStepNotFoundError,
   DistributionBlockerCreationNotAvailableError,
+  AdjustmentNoteRequiredError,
 } from "@/lib/errors/distribution-errors";
 import type { DistributionRow } from "./types";
 
@@ -270,6 +271,15 @@ export async function distribute(
   }
 
   // confirmedProducedQty overrides derived when operator edits the quantity.
+  // If the override differs from derived, an adjustment note is required (DIST-NOTE-1).
+  if (
+    opts.confirmedProducedQty !== undefined &&
+    !new Prisma.Decimal(opts.confirmedProducedQty).eq(derivedProduced) &&
+    !opts.adjustmentNote
+  ) {
+    throw new AdjustmentNoteRequiredError(workOrderId);
+  }
+
   const totalProduced =
     opts.confirmedProducedQty !== undefined
       ? new Prisma.Decimal(opts.confirmedProducedQty)
