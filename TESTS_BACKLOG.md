@@ -12,12 +12,17 @@ to write it later.
 
 ---
 
-## sanity.test.ts — Part table query (quarantined)
+## sanity.test.ts — Part table query (RESOLVED 2026-11-30)
 
 - **Test:** `"can read the Part table (expects empty initially)"` in `tests/sanity.test.ts`
-- **Status:** Quarantined with `it.skip` — 2026-11-30
-- **Reason:** The connected Neon branch is missing `Part.modelLink` (P2022 ColumnNotFound). `prisma migrate status` reports "Database schema is up to date!" — the migration history table is current but the actual column is absent, indicating the Neon branch was created or last migrated before `20260531125555_part_field_additions` applied to this branch. The connectivity test (`SELECT 1`) passes; only the ORM-level query fails.
-- **To restore:** Re-provision the Neon branch (or manually run `ALTER TABLE "Part" ADD COLUMN "modelLink" TEXT`) so all 23 migrations are reflected, then remove the `it.skip`.
+- **Status:** RESOLVED — quarantine removed, test restored.
+- **Root cause:** The `test` Neon branch (`ep-lively-glade-ajbjwn00`) was a stale fork stuck at the
+  init migration (2026-05-10). It had never received any of the 22 subsequent migrations since
+  creation. `prisma migrate status` reported "up to date" because it queries `DIRECT_URL` from
+  `.env` (the `dev` branch), not the test branch — the CLI was correct about its target.
+- **Fix:** Ran `npx prisma migrate deploy` with `DIRECT_URL` overridden to the test branch's direct
+  URL. All 22 missing migrations applied; test branch now has all 23 at "Database schema is up to date!"
+- **Future prevention:** See CLAUDE.md "Keeping the test Neon branch current."
 
 ---
 

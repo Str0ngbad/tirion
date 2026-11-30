@@ -673,10 +673,7 @@ than working around the hook.
 # Install dependencies
 npm install
 
-# Set up local database (Docker)
-docker compose up -d postgres
-
-# Run Prisma migrations
+# Run Prisma migrations (against the dev Neon branch — DIRECT_URL in .env)
 npx prisma migrate dev
 
 # Generate Prisma client
@@ -691,8 +688,10 @@ npm run dev
 
 ### Environment variables
 
-- `DATABASE_URL` — PostgreSQL connection string (Neon for prod, local Docker for dev)
-- See `.env.example` for required variables
+- `DATABASE_URL` — Neon pooler connection string for runtime queries
+- `DIRECT_URL` — Neon direct connection string for Prisma CLI (migrations, studio)
+- Three Neon branches: `dev` (`.env`), `test` (`.env.test`), `main` (Vercel secrets — prod)
+- See `.env.example` for required variables; never commit real `.env` files
 
 ### Running tests
 
@@ -706,6 +705,35 @@ npm run test:watch
 # Coverage
 npm run test:coverage
 ```
+
+### Keeping the test Neon branch current
+
+**Background (ADR-011):** Three Neon branches isolate environments:
+`main` (prod) · `dev` (feature work, Prisma CLI target) · `test` (Vitest only, `.env.test`).
+Migrations are developed on `dev` via `migrate dev` and deployed to `main` via `migrate deploy`.
+Nothing automatically propagates them to the `test` branch.
+
+**How drift happens:** Every time a migration lands on `dev` and is not applied to `test`, the
+test branch falls one migration behind. Left unattended, the test DB schema diverges from the
+Prisma client — ORM queries that touch new columns fail with P2022 (`ColumnNotFound`).
+`prisma migrate status` will not catch this because it reads `DIRECT_URL` from `.env` (the dev
+branch); the test branch is never queried by the CLI.
+
+**Rule: apply migrations to the test branch after every migration that lands on dev.**
+
+The command to run (replace `<test-direct-url>` with the direct, non-pooler URL from `.env.test`
+with `-pooler` removed from the host):
+
+```bash
+DIRECT_URL=<test-direct-url> npx prisma migrate deploy
+```
+
+**Tradeoff — lighter alternative:** If the only test hitting the DB is `sanity.test.ts` and it
+only needs connectivity (`SELECT 1`), not a schema-current ORM call, the Part-table test could be
+narrowed to a raw query (`$queryRaw`) that does not reference any mapped model. That would make the
+sanity test immune to future migration drift. The current test uses `prisma.part.findMany()`, which
+hits all scalars and will re-fail on the next missed migration. Decide which approach fits the
+maintenance budget — current test restored and test branch current for now.
 
 ### Playwright screenshots
 
