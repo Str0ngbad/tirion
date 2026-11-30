@@ -20,6 +20,9 @@ import { IndicatorCell } from "@/components/lens/indicator-cell";
 import { formatDate, setTitleIfTruncated } from "@/lib/lens/date-utils";
 import { LensGrid, type LensGroup } from "@/components/lens/lens-grid";
 import type { LensColumnMeta } from "@/lib/lens/types";
+import ProcessTypeChip from "@/components/process-type-chip";
+import type { ProcessTypeKey } from "@/lib/process-types";
+import { ALL_PROCESS_TYPES } from "@/lib/process-types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -379,7 +382,7 @@ export default function AssemblyPage() {
   const updateSubStatus = useUpdateAssemblySubStatus();
 
   const [search, setSearch] = useState("");
-  const [openRowId, setOpenRowId] = useState<number | null>(null);
+  const [panelWoId, setPanelWoId] = useState<number | null>(null);
   const [completeTarget, setCompleteTarget] = useState<AssemblyRowWire | null>(null);
   const [visibleCols, setVisibleCols] = useState<Set<string>>(DEFAULT_VISIBLE);
   const [columnOrder, setColumnOrder] = useState<string[]>(() => ASM_COLUMNS.map((c) => c.id));
@@ -428,14 +431,13 @@ export default function AssemblyPage() {
     return [...visible].sort((a, b) => columnOrder.indexOf(a.id) - columnOrder.indexOf(b.id));
   }, [visibleCols, columnOrder]);
 
-  const openRow = rows.find((r) => r.workOrderId === openRowId);
-  const panelEntity: DetailPanelEntity | null = openRow
-    ? { type: "workOrder", id: openRow.workOrderId }
+  const panelEntity: DetailPanelEntity | null = panelWoId
+    ? { type: "workOrder", id: panelWoId }
     : null;
 
   const handleRowClick = useCallback((row: AssemblyDisplayRow) => {
-    if (row.kind !== "assembly") return;
-    setOpenRowId((prev) => (prev === row.data.workOrderId ? null : row.data.workOrderId));
+    const woId = row.kind === "assembly" ? row.data.workOrderId : row.child.workOrderId;
+    setPanelWoId((prev) => (prev === woId ? null : woId));
   }, []);
 
   const handleStart = useCallback((row: AssemblyRowWire) => {
@@ -532,8 +534,8 @@ export default function AssemblyPage() {
             />
           );
         case "processState":
-          return child.activeStep
-            ? <span className="text-xs text-muted-foreground">{child.activeStep}</span>
+          return child.activeStep && (ALL_PROCESS_TYPES as string[]).includes(child.activeStep)
+            ? <ProcessTypeChip processType={child.activeStep as ProcessTypeKey} size="xs" />
             : null;
         default:
           return null;
@@ -616,7 +618,7 @@ export default function AssemblyPage() {
   // ─── Layout ─────────────────────────────────────────────────────────────
 
   return (
-    <div className="flex h-screen overflow-hidden bg-background" onClick={() => setOpenRowId(null)}>
+    <div className="flex h-screen overflow-hidden bg-background" onClick={() => setPanelWoId(null)}>
       <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
         {/* Toolbar */}
         <div className="flex items-center gap-2 px-4 py-2.5 border-b border-border shrink-0 flex-wrap">
@@ -693,7 +695,10 @@ export default function AssemblyPage() {
               scrollContainerRef={scrollContainerRef}
               renderCell={renderAssemblyCell}
               getRowKey={rowKey}
-              isRowSelected={(row) => row.kind === "assembly" && row.data.workOrderId === openRowId}
+              isRowSelected={(row) => {
+                const woId = row.kind === "assembly" ? row.data.workOrderId : row.child.workOrderId;
+                return woId === panelWoId;
+              }}
               onRowClick={handleRowClick}
               inlineEditColumns={INLINE_EDIT_COLS}
               onColumnReorder={setColumnOrder}
@@ -721,7 +726,7 @@ export default function AssemblyPage() {
           <DetailPanel
             entity={panelEntity}
             surface="assembly"
-            onClose={() => setOpenRowId(null)}
+            onClose={() => setPanelWoId(null)}
           />
         </div>
       )}
