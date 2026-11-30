@@ -1,4 +1,4 @@
-import { Prisma } from "@prisma/client";
+﻿import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
 import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
 import {
@@ -6,6 +6,7 @@ import {
   AssembleStepNotFoundError,
   AssembleStepNotInStateError,
   AssemblyBlockerCreationNotAvailableError,
+  InvalidSubStatusError,
 } from "@/lib/errors/assembly-errors";
 import type { AssemblyRow, AssemblyChildItem } from "./types";
 import type { StepState } from "@/lib/types/step-state";
@@ -16,7 +17,7 @@ const ASSEMBLE_CODE = "ASSEMBLE";
 // Waiting = component-readiness planning row (included per spec).
 const PIPELINE_STEP_STATES: StepState[] = ["Waiting", "Ready", "Started", "Blocked"];
 
-// ─── getAssemblyViewData ──────────────────────────────────────────────────────
+// â”€â”€â”€ getAssemblyViewData â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export async function getAssemblyViewData(): Promise<AssemblyRow[]> {
   const wos = await prisma.workOrder.findMany({
@@ -122,10 +123,10 @@ export async function getAssemblyViewData(): Promise<AssemblyRow[]> {
   return rows;
 }
 
-// ─── startAssembly ────────────────────────────────────────────────────────────
+// â”€â”€â”€ startAssembly â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-// Transitions the Assemble step from Ready → Started. Stamps startedAt.
-// Assembly WOs are always standalone — no batch behavior.
+// Transitions the Assemble step from Ready â†’ Started. Stamps startedAt.
+// Assembly WOs are always standalone â€” no batch behavior.
 export async function startAssembly(
   workOrderId: number,
   actingUserId: number
@@ -178,10 +179,10 @@ export async function startAssembly(
   }, { timeout: 30_000 });
 }
 
-// ─── completeAssembly ─────────────────────────────────────────────────────────
+// â”€â”€â”€ completeAssembly â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-// completedQty >= demand → Started → Complete via completeStepAndAdvance (HR7).
-// completedQty < demand → routes to the Phase 9 blocker seam.
+// completedQty >= demand â†’ Started â†’ Complete via completeStepAndAdvance (HR7).
+// completedQty < demand â†’ routes to the Phase 9 blocker seam.
 export async function completeAssembly(
   workOrderId: number,
   completedQty: Prisma.Decimal,
@@ -247,7 +248,7 @@ export async function completeAssembly(
   }, { timeout: 30_000 });
 }
 
-// ─── updateAssemblySubStatus ──────────────────────────────────────────────────
+// â”€â”€â”€ updateAssemblySubStatus â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 // Sets or clears the sub-status + optional note on the Assemble step.
 // subStatusId=null clears; note=null clears note.
@@ -274,8 +275,21 @@ export async function updateAssemblySubStatus(
   const assembleStep = wo.steps.find((s) => s.processType.processCode === ASSEMBLE_CODE);
   if (!assembleStep) throw new AssembleStepNotFoundError(workOrderId);
 
+  // Validate the subStatusId belongs to the ASSEMBLE process (mirrors purchasing service pattern).
+  if (subStatusId !== null) {
+    const assembleProcess = await prisma.processType.findUniqueOrThrow({
+      where: { processCode: ASSEMBLE_CODE },
+    });
+    const subStatus = await prisma.processTypeSubStatus.findUnique({
+      where: { processTypeSubStatusId: subStatusId },
+    });
+    if (!subStatus || subStatus.processTypeId !== assembleProcess.processTypeId) {
+      throw new InvalidSubStatusError(subStatusId, "does not belong to ASSEMBLE process");
+    }
+  }
+
   const subStatusUpdatedAction = await prisma.auditAction.findUniqueOrThrow({
-    where: { actionName: "SubStatusUpdated" },
+    where: { actionName: "AssemblySubStatusUpdated" },
   });
 
   await prisma.$transaction(async (tx) => {
@@ -300,7 +314,7 @@ export async function updateAssemblySubStatus(
   }, { timeout: 30_000 });
 }
 
-// ─── blockAssembly (Phase 9 seam) ─────────────────────────────────────────────
+// â”€â”€â”€ blockAssembly (Phase 9 seam) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 // Single guarded seam for assembly blocker creation. Phase 9 replaces this body.
 // See BLOCKER_SEAMS.md.

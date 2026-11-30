@@ -33,6 +33,17 @@ export class AssembleStepNotInStateError extends DomainError {
   }
 }
 
+export class InvalidSubStatusError extends DomainError {
+  readonly statusCode = 422;
+  readonly errorCode = "INVALID_SUB_STATUS";
+  readonly details: Record<string, unknown>;
+
+  constructor(subStatusId: number, reason: string) {
+    super(`Sub-status ${subStatusId} is not valid: ${reason}`);
+    this.details = { subStatusId, reason };
+  }
+}
+
 // Phase 9: wire blocker creation — see BLOCKER_SEAMS.md
 export class AssemblyBlockerCreationNotAvailableError extends DomainError {
   readonly statusCode = 501;

@@ -1009,3 +1009,15 @@ Unit test: given a step array with processCode/stepIndex, deriveNextProcess(step
 returns the processName of the step with the next-highest stepIndex after the MACHINE step.
 Cases: step immediately after MACHINE, multiple steps after MACHINE (picks closest), no step
 after MACHINE (returns null), MACHINE step missing (returns null).
+
+## updateAssemblySubStatus — transactional audit write (Cycle 2 reviewer finding)
+
+- **Function:** `lib/assembly/service.ts` → `updateAssemblySubStatus`
+- **What to test:** Integration test: given a valid assembly WO with an Assemble step,
+  calling `updateAssemblySubStatus(workOrderId, subStatusId, note, userId)` writes the
+  updated `subStatusId`/`subStatusNote` to `WorkOrderStep` and creates one `WorkOrderStep`-
+  scoped `AuditLog` entry with action `AssemblySubStatusUpdated`, in a single transaction.
+  Also: calling with `subStatusId` belonging to a different process type (e.g. PURCHASE)
+  throws `InvalidSubStatusError` before any write.
+  Deferred because the transactional path requires a real DB; pattern is identical to
+  `MachineSubStatusUpdated` test pattern — reuse.

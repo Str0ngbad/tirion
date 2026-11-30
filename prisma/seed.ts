@@ -229,6 +229,7 @@ async function seedAuditActions() {
     { actionName: "MachineStarted", category: "WO", description: "Machine step transitioned Ready → Started (machining begun)" },
     { actionName: "MachineCompleted", category: "WO", description: "Machine step transitioned Started → Complete with completedQty and scrapQty recorded" },
     { actionName: "MachineSubStatusUpdated", category: "WO", description: "Machine step sub-status or note updated from the Machining Lens" },
+    { actionName: "AssemblySubStatusUpdated", category: "WO", description: "Assembly step sub-status or note updated from the Assembly Lens" },
     { actionName: "OperatorAssigned", category: "WO", description: "Operator assigned or cleared on a Machine step (WorkOrderStep.assignedUserId)" },
 
     // Blacken (2)
@@ -246,9 +247,10 @@ async function seedAuditActions() {
     { actionName: "DistributionCompleted", category: "WO", description: "Distribution step completed: produced qty allocated to demand, remainder routed to Part.stockCount" },
     { actionName: "StepCompletedQtyBackfilled", category: "WO", description: "WorkOrderStep.completedQty backfilled by recovery script (48ab274/74fc475): pre-04697e1 null completedQty corrected from SupplyOrderLine allocation" },
 
-    // Assembly (2)
+    // Assembly (3)
     { actionName: "AssemblyStarted", category: "WO", description: "Assemble step transitioned Ready → Started: assembly work begun" },
     { actionName: "AssemblyCompleted", category: "WO", description: "Assemble step transitioned Started → Complete: assembly finished (completedQty + scrapQty recorded)" },
+    { actionName: "AssemblySubStatusUpdated", category: "WO", description: "Assemble step sub-status or note updated from the Assembly Lens" },
 
     // Notes (3)
     { actionName: "WorkOrderNoteAdded", category: "WO", description: "Note added to a Work Order" },
@@ -264,7 +266,7 @@ async function seedAuditActions() {
     });
   }
 
-  console.log(`  AuditActions: ${auditActions.length} records`); // expected 108
+  console.log(`  AuditActions: ${auditActions.length} records`); // expected 109
 }
 
 // ─── Views ────────────────────────────────────────────────────────────────────
