@@ -1050,3 +1050,15 @@ after MACHINE (returns null), MACHINE step missing (returns null).
   throws `InvalidSubStatusError` before any write.
   Deferred because the transactional path requires a real DB; pattern is identical to
   `MachineSubStatusUpdated` test pattern — reuse.
+
+## Assembly Lens processState column — naming hygiene [Low]
+
+- **Surface:** `app/(assembly)/assembly/page.tsx` — column key `processState` in the
+  Assembly Lens grid.
+- **What to test / flag:** The column key uses a generic name (`processState`) but the
+  column was repurposed during cycle 4; child rows now return `null` from it while the
+  content moved to `componentsReady`. If the column key is ever renamed or the
+  `renderCell` switch gains a new case, the naming mismatch could mislead. This is a
+  naming/documentation concern, not a logic bug — no test is strictly needed, but
+  consider renaming the key to `stepState` (parent rows) in a future cleanup pass.
+  Severity: Low — no current functional impact.
