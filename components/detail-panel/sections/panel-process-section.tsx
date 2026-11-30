@@ -6,7 +6,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Button } from "@/components/ui/button";
 import { CollapsibleSection } from "./collapsible-section";
-import type { ProcessLayerData, PurchaseProcessData, ReceiveProcessData, MachineProcessData, BlackenProcessData, PaintProcessData, Print3DProcessData, DistributionProcessData, StepNoteEntry } from "@/lib/detail/types";
+import type { ProcessLayerData, PurchaseProcessData, ReceiveProcessData, MachineProcessData, BlackenProcessData, PaintProcessData, Print3DProcessData, DistributionProcessData, AssemblyProcessData, StepNoteEntry } from "@/lib/detail/types";
 import {
   useMarkOnHand,
   useUpdateSubStatus,
@@ -18,6 +18,7 @@ import {
   useVendorList,
 } from "@/lib/api/detail-panel";
 import { useSetOperatorAssignment } from "@/lib/api/machining";
+import { useUpdateAssemblySubStatus, useAssemblySubStatuses, type AssemblySubStatus } from "@/lib/api/assembly";
 import { useSetPrint3DOperator } from "@/lib/api/print-3d";
 import { useUsers } from "@/lib/api/users";
 import { useReconcileStock } from "@/lib/api/stock-fulfillment";
@@ -905,7 +906,162 @@ export function PanelProcessSection({ process, activeProcessCode, workOrderId, b
     );
   }
 
+  if (activeProcessCode === "ASSEMBLY" && process.ASSEMBLY) {
+    return (
+      <CollapsibleSection id="section-assembly" title="Assembly" defaultExpanded={true}>
+        <AssemblyContent data={process.ASSEMBLY} workOrderId={workOrderId} />
+      </CollapsibleSection>
+    );
+  }
+
   return null;
+}
+
+// ─── Assembly section content ──────────────────────────────────────────────────
+
+function AssemblySubStatusControl({
+  subStatusId,
+  subStatusName,
+  workOrderId,
+}: {
+  subStatusId: number | null;
+  subStatusName: string | null;
+  workOrderId: number;
+}) {
+  const { data: subStatuses } = useAssemblySubStatuses();
+  const updateSubStatus = useUpdateAssemblySubStatus();
+  const [open, setOpen] = useState(false);
+  const isLoading = updateSubStatus.isPending;
+
+  const options = [
+    { id: null, name: "(none)" },
+    ...(subStatuses ?? []).map((s: AssemblySubStatus) => ({ id: s.processTypeSubStatusId, name: s.subStatusName })),
+  ];
+
+  return (
+    <div className="relative inline-block">
+      <button
+        type="button"
+        disabled={isLoading}
+        onClick={() => setOpen((p) => !p)}
+        className="inline-flex items-center gap-1 text-xs border border-border/60 rounded px-1.5 py-0.5 hover:bg-muted/40 transition-colors disabled:opacity-50 max-w-[180px] truncate"
+      >
+        <span className="truncate">{isLoading ? "Saving…" : (subStatusName ?? "(none)")}</span>
+        <ChevronDown className="h-3 w-3 text-muted-foreground shrink-0" />
+      </button>
+      {open && (
+        <div className="absolute left-0 top-full mt-0.5 z-50 bg-popover border border-border rounded shadow-md py-0.5 min-w-[200px]">
+          {options.map((opt) => (
+            <button
+              key={opt.id ?? "none"}
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                updateSubStatus.mutate({ workOrderId, subStatusId: opt.id });
+              }}
+              className={`w-full text-left px-3 py-1.5 text-xs hover:bg-muted/60 transition-colors ${
+                opt.id === subStatusId ? "font-medium text-foreground" : "text-foreground/80"
+              }`}
+            >
+              {opt.name}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AssemblyContent({
+  data,
+  workOrderId,
+}: {
+  data: AssemblyProcessData;
+  workOrderId: number;
+}) {
+  const complete = data.componentsComplete;
+  const total = data.componentsTotal;
+  const ratio = total > 0 ? complete / total : 0;
+
+  return (
+    <div className="flex flex-col">
+      {/* 1. Status sub-group */}
+      <SubGroupLabel label="Status" />
+      <FieldRow label="State">
+        <span className="text-xs">{data.assembleStepState}</span>
+      </FieldRow>
+      {data.startedAt && (
+        <FieldRow label="Started">
+          <span className="text-xs tabular-nums">{formatDate(data.startedAt)}</span>
+        </FieldRow>
+      )}
+      {data.completedAt && (
+        <>
+          <FieldRow label="Completed">
+            <span className="text-xs tabular-nums">{formatDate(data.completedAt)}</span>
+          </FieldRow>
+          <FieldRow label="Good Qty">
+            <span className="font-mono tabular-nums text-xs">{String(data.completedQty ?? "—")}</span>
+          </FieldRow>
+          {data.scrapQty && (
+            <FieldRow label="Scrap Qty">
+              <span className="font-mono tabular-nums text-xs text-amber-600 dark:text-amber-400">{String(data.scrapQty)}</span>
+            </FieldRow>
+          )}
+        </>
+      )}
+
+      {/* 2. Components sub-group */}
+      <SubGroupLabel label="Components" />
+      <FieldRow label="Readiness">
+        <div className="flex items-center gap-2">
+          <span className="font-mono tabular-nums text-xs">{complete}/{total}</span>
+          {total > 0 && (
+            <div className="flex-1 h-1.5 bg-muted rounded-full overflow-hidden max-w-[80px]">
+              <div
+                className={`h-full rounded-full transition-all ${
+                  ratio === 1
+                    ? "bg-emerald-500"
+                    : ratio > 0
+                    ? "bg-amber-400"
+                    : "bg-muted-foreground/30"
+                }`}
+                style={{ width: `${Math.round(ratio * 100)}%` }}
+              />
+            </div>
+          )}
+        </div>
+      </FieldRow>
+
+      {/* 3. Sub-Status */}
+      <SubGroupLabel label="Sub-Status" />
+      <FieldRow label="Sub-Status">
+        <AssemblySubStatusControl
+          subStatusId={data.subStatusId}
+          subStatusName={data.subStatusName}
+          workOrderId={workOrderId}
+        />
+      </FieldRow>
+      {data.subStatusNote && (
+        <FieldRow label="Note">
+          <span className="text-xs whitespace-pre-wrap">{data.subStatusNote}</span>
+        </FieldRow>
+      )}
+
+      {/* 4. Engineering Notes (read-only) */}
+      {data.engineeringNotes && (
+        <>
+          <SubGroupLabel label="Engineering Notes" />
+          <div className="text-xs text-foreground/80 leading-relaxed whitespace-pre-wrap bg-muted/20 rounded p-2">
+            {data.engineeringNotes}
+          </div>
+        </>
+      )}
+
+      {/* 5. Process Notes (append-only) */}
+      <ProcessNotesSubGroup workOrderId={workOrderId} stepId={data.assembleStepId} />
+    </div>
+  );
 }
 
 function PaintContent({

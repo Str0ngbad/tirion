@@ -169,6 +169,21 @@ export type DistributionProcessData = {
   parentWO: { workOrderId: number; partNumber: string; partName: string } | null;
 };
 
+export type AssemblyProcessData = {
+  assembleStepId: number;
+  assembleStepState: string;
+  subStatusId: number | null;
+  subStatusName: string | null;
+  subStatusNote: string | null;
+  componentsComplete: number;
+  componentsTotal: number;
+  startedAt: Date | null;
+  completedAt: Date | null;
+  completedQty: Decimal | null;
+  scrapQty: Decimal | null;
+  engineeringNotes: string | null;
+};
+
 export type ProcessLayerData = {
   PURCHASE?: PurchaseProcessData;
   RECEIVE?: ReceiveProcessData;
@@ -177,6 +192,7 @@ export type ProcessLayerData = {
   PAINT?: PaintProcessData;
   PRINT_3D?: Print3DProcessData;
   DISTRIBUTION?: DistributionProcessData;
+  ASSEMBLY?: AssemblyProcessData;
 };
 
 export type WONoteEntry = {

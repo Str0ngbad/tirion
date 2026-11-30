@@ -79,7 +79,10 @@ function makeWO(opts: {
     part: { partType, partNumber: "ASM-001", partName: "Test Assembly" },
     project: { projectId: 100, projectNumber: "P-001", status: projectStatus, color: null },
     steps: [makeAssembleStep(assembleStepState)],
-    childWOs: [{ status: "Complete" }, { status: "Complete" }],
+    childWOs: [
+      { workOrderId: 201, status: "Complete", quantity: new Prisma.Decimal(1), part: { partNumber: "C-001", partName: "Child 1" }, project: { projectNumber: "P-001", color: null } },
+      { workOrderId: 202, status: "Complete", quantity: new Prisma.Decimal(1), part: { partNumber: "C-002", partName: "Child 2" }, project: { projectNumber: "P-001", color: null } },
+    ],
   };
 }
 
@@ -111,9 +114,9 @@ describe("getAssemblyViewData", () => {
       {
         ...makeWO({}),
         childWOs: [
-          { status: "Complete" },
-          { status: "Complete" },
-          { status: "Open" },
+          { workOrderId: 201, status: "Complete", quantity: new Prisma.Decimal(1), part: { partNumber: "C-001", partName: "Child 1" }, project: { projectNumber: "P-001", color: null } },
+          { workOrderId: 202, status: "Complete", quantity: new Prisma.Decimal(1), part: { partNumber: "C-002", partName: "Child 2" }, project: { projectNumber: "P-001", color: null } },
+          { workOrderId: 203, status: "Open",     quantity: new Prisma.Decimal(1), part: { partNumber: "C-003", partName: "Child 3" }, project: { projectNumber: "P-001", color: null } },
         ],
       },
     ] as any);
@@ -129,7 +132,7 @@ describe("getAssemblyViewData", () => {
 
     vi.mocked(prisma.workOrder.findMany).mockResolvedValueOnce([
       { ...makeWO({ assembleStepState: "Waiting" }), workOrderId: 1, childWOs: [] },
-      { ...makeWO({ assembleStepState: "Ready" }), workOrderId: 2, childWOs: [{ status: "Complete" }] },
+      { ...makeWO({ assembleStepState: "Ready" }), workOrderId: 2, childWOs: [{ workOrderId: 201, status: "Complete", quantity: new Prisma.Decimal(1), part: { partNumber: "C-001", partName: "Child 1" }, project: { projectNumber: "P-001", color: null } }] },
     ] as any);
 
     const rows = await getAssemblyViewData();

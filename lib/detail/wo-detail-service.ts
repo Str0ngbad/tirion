@@ -15,6 +15,7 @@ import { buildBlackenProcess } from "./process-builders/blacken";
 import { buildPaintProcess } from "./process-builders/paint";
 import { buildPrint3DProcess } from "./process-builders/print-3d";
 import { buildDistributionProcess } from "./process-builders/distribution";
+import { buildAssemblyProcess } from "./process-builders/assembly";
 import { fetchMachineHistory } from "@/lib/queries/machine-history";
 import type { WorkOrderDetail, DetailRoutingStep, BatchContextData } from "./types";
 import { Prisma } from "@prisma/client";
@@ -26,6 +27,7 @@ const BLACKEN_CODE = "BLACKEN";
 const PAINT_CODE = "PAINT";
 const PRINT_3D_CODE = "PRINT_3D";
 const DISTRIBUTION_CODE = "DISTRIBUTION";
+const ASSEMBLE_CODE = "ASSEMBLE";
 const ACTIVE_STATES = new Set(["Ready", "Started"]);
 
 function topLevelRef(
@@ -376,6 +378,27 @@ export async function getWorkOrderDetail(
       })
     : undefined;
 
+  // ASSEMBLY process layer
+  const assembleStep = wo.steps.find((s) => s.processType.processCode === ASSEMBLE_CODE);
+  const assemblyProcess = assembleStep
+    ? buildAssemblyProcess({
+        assembleStep: {
+          workOrderStepId: assembleStep.workOrderStepId,
+          state: assembleStep.state,
+          subStatusId: assembleStep.subStatusId,
+          subStatus: assembleStep.subStatus ?? null,
+          subStatusNote: assembleStep.subStatusNote ?? null,
+          startedAt: assembleStep.startedAt ?? null,
+          completedAt: assembleStep.completedAt ?? null,
+          completedQty: assembleStep.completedQty ?? null,
+          scrapQty: assembleStep.scrapQty ?? null,
+          notes: assembleStep.notes ?? null,
+        },
+        componentsComplete: wo.childWOs.filter((c) => c.status === "Complete").length,
+        componentsTotal: wo.childWOs.length,
+      })
+    : undefined;
+
   return {
     wo: {
       workOrderId: wo.workOrderId,
@@ -421,6 +444,7 @@ export async function getWorkOrderDetail(
       ...(paintProcess ? { PAINT: paintProcess } : {}),
       ...(print3dProcess ? { PRINT_3D: print3dProcess } : {}),
       ...(distributionProcess ? { DISTRIBUTION: distributionProcess } : {}),
+      ...(assemblyProcess ? { ASSEMBLY: assemblyProcess } : {}),
     },
     part: partLayer,
     entityAuditLog,

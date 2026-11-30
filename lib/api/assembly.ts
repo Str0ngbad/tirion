@@ -1,0 +1,124 @@
+"use client";
+
+import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query";
+import { apiFetch } from "./client";
+
+export type AssemblyChildItemWire = {
+  workOrderId: number;
+  partNumber: string;
+  partName: string;
+  status: string;
+  quantity: string;        // Decimal → string
+  projectNumber: string;
+  projectColor: string | null;
+};
+
+export type AssemblyRowWire = {
+  workOrderId: number;
+  assemblyNumber: string;
+  assemblyName: string;
+  componentsComplete: number;
+  componentsTotal: number;
+  assembleStepId: number;
+  assembleStepState: string;
+  subStatus: string | null;
+  subStatusNote: string | null;
+  projectId: number;
+  projectNumber: string;
+  projectColor: string | null;
+  quantity: string;        // Decimal → string
+  cumulativeQty: string;   // Decimal → string
+  priority: number | null;
+  dueDate: string | null;  // ISO
+  startedAt: string | null; // ISO
+  indicators: { type: "red" | "yellow"; label: string }[];
+  children: AssemblyChildItemWire[];
+};
+
+export type AssemblySubStatus = {
+  processTypeSubStatusId: number;
+  subStatusName: string;
+};
+
+export type AssemblyViewResponse = {
+  data: AssemblyRowWire[];
+  subStatuses: AssemblySubStatus[];
+};
+
+const ASSEMBLY_QUERY_KEY = "assemblyViewData";
+
+export function useAssemblySubStatuses() {
+  return useQuery<AssemblyViewResponse, Error, AssemblySubStatus[]>({
+    queryKey: [ASSEMBLY_QUERY_KEY],
+    queryFn: () => apiFetch<AssemblyViewResponse>("/api/v1/assembly"),
+    select: (data) => data.subStatuses,
+    staleTime: 60_000,
+  });
+}
+
+export function useAssemblyViewData() {
+  return useQuery<AssemblyViewResponse>({
+    queryKey: [ASSEMBLY_QUERY_KEY],
+    queryFn: () => apiFetch<AssemblyViewResponse>("/api/v1/assembly"),
+    staleTime: 0,
+    placeholderData: keepPreviousData,
+  });
+}
+
+function invalidateAssemblyAndPanel(
+  qc: ReturnType<typeof useQueryClient>,
+  workOrderId: number,
+) {
+  qc.invalidateQueries({ queryKey: [ASSEMBLY_QUERY_KEY] });
+  qc.invalidateQueries({ queryKey: ["workOrderDetail", workOrderId] });
+}
+
+export function useStartAssembly() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, { workOrderId: number }>({
+    mutationFn: ({ workOrderId }) =>
+      apiFetch(`/api/v1/assembly/wos/${workOrderId}/start`, { method: "POST" }),
+    onSuccess: (_, { workOrderId }) => {
+      invalidateAssemblyAndPanel(qc, workOrderId);
+    },
+  });
+}
+
+export function useCompleteAssembly() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, { workOrderId: number; completedQty: number; scrapQty: number }>({
+    mutationFn: ({ workOrderId, completedQty, scrapQty }) =>
+      apiFetch(`/api/v1/assembly/wos/${workOrderId}/complete`, {
+        method: "POST",
+        body: JSON.stringify({ completedQty, scrapQty }),
+      }),
+    onSuccess: (_, { workOrderId }) => {
+      invalidateAssemblyAndPanel(qc, workOrderId);
+    },
+  });
+}
+
+export function useBlockAssembly() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, { workOrderId: number }>({
+    mutationFn: ({ workOrderId }) =>
+      apiFetch(`/api/v1/assembly/wos/${workOrderId}/block`, { method: "POST" }),
+    onSuccess: (_, { workOrderId }) => {
+      invalidateAssemblyAndPanel(qc, workOrderId);
+    },
+  });
+}
+
+export function useUpdateAssemblySubStatus() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, { workOrderId: number; subStatusId: number | null; note?: string | null }>({
+    mutationFn: ({ workOrderId, subStatusId, note }) =>
+      apiFetch(`/api/v1/assembly/wos/${workOrderId}/sub-status`, {
+        method: "POST",
+        body: JSON.stringify({ subStatusId, note: note ?? null }),
+      }),
+    onSuccess: (_, { workOrderId }) => {
+      invalidateAssemblyAndPanel(qc, workOrderId);
+    },
+  });
+}

@@ -9,6 +9,16 @@ export type RowIndicator = {
   label: string;
 };
 
+export type AssemblyChildItem = {
+  workOrderId: number;
+  partNumber: string;
+  partName: string;
+  status: string;
+  quantity: Decimal;
+  projectNumber: string;
+  projectColor: string | null;
+};
+
 export type AssemblyRow = {
   workOrderId: number;
   // Assembly number and name
@@ -37,4 +47,6 @@ export type AssemblyRow = {
   startedAt: Date | null;
   // Indicators
   indicators: RowIndicator[];
+  // Child WOs (for explode view — non-cancelled only)
+  children: AssemblyChildItem[];
 };

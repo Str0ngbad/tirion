@@ -7,7 +7,7 @@ import {
   AssembleStepNotInStateError,
   AssemblyBlockerCreationNotAvailableError,
 } from "@/lib/errors/assembly-errors";
-import type { AssemblyRow } from "./types";
+import type { AssemblyRow, AssemblyChildItem } from "./types";
 import type { StepState } from "@/lib/types/step-state";
 
 const ASSEMBLE_CODE = "ASSEMBLE";
@@ -43,7 +43,11 @@ export async function getAssemblyViewData(): Promise<AssemblyRow[]> {
       },
       childWOs: {
         where: { status: { not: "Cancelled" } },
-        select: { status: true },
+        include: {
+          part: { select: { partNumber: true, partName: true } },
+          project: { select: { projectNumber: true, color: true } },
+        },
+        orderBy: { workOrderId: "asc" },
       },
     },
   });
@@ -62,6 +66,16 @@ export async function getAssemblyViewData(): Promise<AssemblyRow[]> {
     const assembleStep = wo.steps.find((s) => s.processType.processCode === ASSEMBLE_CODE)!;
     const componentsTotal = wo.childWOs.length;
     const componentsComplete = wo.childWOs.filter((c) => c.status === "Complete").length;
+
+    const children: AssemblyChildItem[] = wo.childWOs.map((c) => ({
+      workOrderId: c.workOrderId,
+      partNumber: c.part.partNumber,
+      partName: c.part.partName,
+      status: c.status,
+      quantity: c.quantity,
+      projectNumber: c.project.projectNumber,
+      projectColor: c.project.color ?? null,
+    }));
 
     return {
       workOrderId: wo.workOrderId,
@@ -82,6 +96,7 @@ export async function getAssemblyViewData(): Promise<AssemblyRow[]> {
       dueDate: wo.dueDate,
       startedAt: assembleStep.startedAt ?? null,
       indicators: [],
+      children,
     };
   });
 
@@ -227,6 +242,59 @@ export async function completeAssembly(
           completedQty: completedQty.toString(),
           scrapQty: scrapQty.toString(),
         },
+      },
+    });
+  }, { timeout: 30_000 });
+}
+
+// ─── updateAssemblySubStatus ──────────────────────────────────────────────────
+
+// Sets or clears the sub-status + optional note on the Assemble step.
+// subStatusId=null clears; note=null clears note.
+export async function updateAssemblySubStatus(
+  workOrderId: number,
+  subStatusId: number | null,
+  note: string | null,
+  actingUserId: number
+): Promise<void> {
+  const wo = await prisma.workOrder.findUnique({
+    where: { workOrderId },
+    include: {
+      project: { select: { status: true } },
+      steps: {
+        include: { processType: { select: { processCode: true } } },
+      },
+    },
+  });
+
+  if (!wo) throw new WONotAssemblyCandidateError(workOrderId, "work order not found");
+  if (wo.status !== "Open") throw new WONotAssemblyCandidateError(workOrderId, `status is ${wo.status}`);
+  if (wo.project.status !== "Active") throw new WONotAssemblyCandidateError(workOrderId, "project is not Active");
+
+  const assembleStep = wo.steps.find((s) => s.processType.processCode === ASSEMBLE_CODE);
+  if (!assembleStep) throw new AssembleStepNotFoundError(workOrderId);
+
+  const subStatusUpdatedAction = await prisma.auditAction.findUniqueOrThrow({
+    where: { actionName: "SubStatusUpdated" },
+  });
+
+  await prisma.$transaction(async (tx) => {
+    await tx.workOrderStep.update({
+      where: { workOrderStepId: assembleStep.workOrderStepId },
+      data: {
+        subStatusId: subStatusId ?? null,
+        subStatusNote: note ?? null,
+      },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        entityType: "WorkOrderStep",
+        entityId: assembleStep.workOrderStepId,
+        auditActionId: subStatusUpdatedAction.auditActionId,
+        changedByUserId: actingUserId,
+        previousValue: { subStatusId: assembleStep.subStatusId },
+        newValue: { subStatusId },
       },
     });
   }, { timeout: 30_000 });
