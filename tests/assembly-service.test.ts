@@ -1,0 +1,297 @@
+/**
+ * Tests for lib/assembly/service.ts
+ * Uses mocked Prisma and completeStepAndAdvance to isolate service logic.
+ */
+
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { Prisma } from "@prisma/client";
+import {
+  WONotAssemblyCandidateError,
+  AssembleStepNotFoundError,
+  AssembleStepNotInStateError,
+  AssemblyBlockerCreationNotAvailableError,
+} from "@/lib/errors/assembly-errors";
+
+// ─── Mock prisma ──────────────────────────────────────────────────────────────
+
+vi.mock("@/lib/db/client", () => ({
+  prisma: {
+    workOrder: {
+      findMany: vi.fn(),
+      findUnique: vi.fn(),
+    },
+    auditAction: {
+      findUniqueOrThrow: vi.fn().mockResolvedValue({ auditActionId: 99 }),
+    },
+    $transaction: vi.fn().mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => {
+      const tx = {
+        workOrderStep: {
+          update: vi.fn().mockResolvedValue({}),
+        },
+        auditLog: {
+          create: vi.fn().mockResolvedValue({}),
+        },
+      };
+      return fn(tx);
+    }),
+  },
+}));
+
+vi.mock("@/lib/work-orders/step-completion", () => ({
+  completeStepAndAdvance: vi.fn().mockResolvedValue({ woCompleted: true }),
+}));
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+function makeAssembleStep(state: string, stepIndex = 0) {
+  return {
+    workOrderStepId: 10,
+    stepIndex,
+    state,
+    startedAt: null,
+    subStatusNote: null,
+    processType: { processCode: "ASSEMBLE" },
+    subStatus: null,
+  };
+}
+
+function makeWO(opts: {
+  status?: string;
+  partType?: string;
+  projectStatus?: string;
+  assembleStepState?: string;
+  quantity?: number;
+}) {
+  const {
+    status = "Open",
+    partType = "Assembly",
+    projectStatus = "Active",
+    assembleStepState = "Ready",
+    quantity = 5,
+  } = opts;
+  return {
+    workOrderId: 1,
+    status,
+    quantity: new Prisma.Decimal(quantity),
+    cumulativeQty: null,
+    priority: null,
+    dueDate: null,
+    part: { partType, partNumber: "ASM-001", partName: "Test Assembly" },
+    project: { projectId: 100, projectNumber: "P-001", status: projectStatus, color: null },
+    steps: [makeAssembleStep(assembleStepState)],
+    childWOs: [{ status: "Complete" }, { status: "Complete" }],
+  };
+}
+
+// ─── getAssemblyViewData ──────────────────────────────────────────────────────
+
+describe("getAssemblyViewData", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("includes Waiting WOs in the pipeline (planning rows)", async () => {
+    const { prisma } = await import("@/lib/db/client");
+    const { getAssemblyViewData } = await import("@/lib/assembly/service");
+
+    vi.mocked(prisma.workOrder.findMany).mockResolvedValueOnce([
+      { ...makeWO({ assembleStepState: "Waiting" }), childWOs: [] },
+    ] as any);
+
+    const rows = await getAssemblyViewData();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.assembleStepState).toBe("Waiting");
+  });
+
+  it("computes componentsComplete from non-cancelled children", async () => {
+    const { prisma } = await import("@/lib/db/client");
+    const { getAssemblyViewData } = await import("@/lib/assembly/service");
+
+    // 3 non-cancelled children: 2 Complete, 1 Open. Cancelled child not included
+    // (the query filters status: { not: "Cancelled" }, so result won't contain it).
+    vi.mocked(prisma.workOrder.findMany).mockResolvedValueOnce([
+      {
+        ...makeWO({}),
+        childWOs: [
+          { status: "Complete" },
+          { status: "Complete" },
+          { status: "Open" },
+        ],
+      },
+    ] as any);
+
+    const rows = await getAssemblyViewData();
+    expect(rows[0]!.componentsComplete).toBe(2);
+    expect(rows[0]!.componentsTotal).toBe(3);
+  });
+
+  it("sorts Ready rows before Waiting rows", async () => {
+    const { prisma } = await import("@/lib/db/client");
+    const { getAssemblyViewData } = await import("@/lib/assembly/service");
+
+    vi.mocked(prisma.workOrder.findMany).mockResolvedValueOnce([
+      { ...makeWO({ assembleStepState: "Waiting" }), workOrderId: 1, childWOs: [] },
+      { ...makeWO({ assembleStepState: "Ready" }), workOrderId: 2, childWOs: [{ status: "Complete" }] },
+    ] as any);
+
+    const rows = await getAssemblyViewData();
+    expect(rows[0]!.assembleStepState).toBe("Ready");
+    expect(rows[1]!.assembleStepState).toBe("Waiting");
+  });
+
+  it("returns empty array when no candidates", async () => {
+    const { prisma } = await import("@/lib/db/client");
+    const { getAssemblyViewData } = await import("@/lib/assembly/service");
+
+    vi.mocked(prisma.workOrder.findMany).mockResolvedValueOnce([]);
+
+    const rows = await getAssemblyViewData();
+    expect(rows).toHaveLength(0);
+  });
+});
+
+// ─── startAssembly ────────────────────────────────────────────────────────────
+
+describe("startAssembly", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("throws WONotAssemblyCandidateError when WO not found", async () => {
+    const { prisma } = await import("@/lib/db/client");
+    const { startAssembly } = await import("@/lib/assembly/service");
+
+    vi.mocked(prisma.workOrder.findUnique).mockResolvedValueOnce(null);
+
+    await expect(startAssembly(1, 1)).rejects.toBeInstanceOf(WONotAssemblyCandidateError);
+  });
+
+  it("throws WONotAssemblyCandidateError when status is not Open", async () => {
+    const { prisma } = await import("@/lib/db/client");
+    const { startAssembly } = await import("@/lib/assembly/service");
+
+    vi.mocked(prisma.workOrder.findUnique).mockResolvedValueOnce(makeWO({ status: "Complete" }) as any);
+
+    await expect(startAssembly(1, 1)).rejects.toBeInstanceOf(WONotAssemblyCandidateError);
+  });
+
+  it("throws AssembleStepNotInStateError when Assemble step is not Ready", async () => {
+    const { prisma } = await import("@/lib/db/client");
+    const { startAssembly } = await import("@/lib/assembly/service");
+
+    vi.mocked(prisma.workOrder.findUnique).mockResolvedValueOnce(
+      makeWO({ assembleStepState: "Waiting" }) as any
+    );
+
+    await expect(startAssembly(1, 1)).rejects.toBeInstanceOf(AssembleStepNotInStateError);
+  });
+
+  it("throws AssembleStepNotFoundError when no Assemble step exists", async () => {
+    const { prisma } = await import("@/lib/db/client");
+    const { startAssembly } = await import("@/lib/assembly/service");
+
+    const wo = { ...makeWO({}), steps: [] };
+    vi.mocked(prisma.workOrder.findUnique).mockResolvedValueOnce(wo as any);
+
+    await expect(startAssembly(1, 1)).rejects.toBeInstanceOf(AssembleStepNotFoundError);
+  });
+
+  it("transitions Assemble step to Started on happy path", async () => {
+    const { prisma } = await import("@/lib/db/client");
+    const { startAssembly } = await import("@/lib/assembly/service");
+
+    vi.mocked(prisma.workOrder.findUnique).mockResolvedValueOnce(makeWO({}) as any);
+
+    await startAssembly(1, 1);
+
+    expect(prisma.$transaction).toHaveBeenCalled();
+  });
+});
+
+// ─── completeAssembly ─────────────────────────────────────────────────────────
+
+describe("completeAssembly", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("throws WONotAssemblyCandidateError when WO not found", async () => {
+    const { prisma } = await import("@/lib/db/client");
+    const { completeAssembly } = await import("@/lib/assembly/service");
+
+    vi.mocked(prisma.workOrder.findUnique).mockResolvedValueOnce(null);
+
+    await expect(
+      completeAssembly(1, new Prisma.Decimal(5), new Prisma.Decimal(0), 1)
+    ).rejects.toBeInstanceOf(WONotAssemblyCandidateError);
+  });
+
+  it("throws AssembleStepNotInStateError when Assemble step is not Started", async () => {
+    const { prisma } = await import("@/lib/db/client");
+    const { completeAssembly } = await import("@/lib/assembly/service");
+
+    vi.mocked(prisma.workOrder.findUnique).mockResolvedValueOnce(
+      makeWO({ assembleStepState: "Ready" }) as any
+    );
+
+    await expect(
+      completeAssembly(1, new Prisma.Decimal(5), new Prisma.Decimal(0), 1)
+    ).rejects.toBeInstanceOf(AssembleStepNotInStateError);
+  });
+
+  it("throws AssemblyBlockerCreationNotAvailableError (501) when completedQty < demand (HR7)", async () => {
+    const { prisma } = await import("@/lib/db/client");
+    const { completeAssembly } = await import("@/lib/assembly/service");
+
+    vi.mocked(prisma.workOrder.findUnique).mockResolvedValueOnce(
+      makeWO({ assembleStepState: "Started", quantity: 10 }) as any
+    );
+
+    await expect(
+      completeAssembly(1, new Prisma.Decimal(3), new Prisma.Decimal(0), 1)
+    ).rejects.toBeInstanceOf(AssemblyBlockerCreationNotAvailableError);
+  });
+
+  it("completes when completedQty equals demand", async () => {
+    const { prisma } = await import("@/lib/db/client");
+    const { completeAssembly } = await import("@/lib/assembly/service");
+    const { completeStepAndAdvance } = await import("@/lib/work-orders/step-completion");
+
+    vi.mocked(prisma.workOrder.findUnique).mockResolvedValueOnce(
+      makeWO({ assembleStepState: "Started", quantity: 5 }) as any
+    );
+
+    await completeAssembly(1, new Prisma.Decimal(5), new Prisma.Decimal(0), 1);
+
+    expect(completeStepAndAdvance).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        workOrderStepId: 10,
+        completedQty: new Prisma.Decimal(5),
+        scrapQty: new Prisma.Decimal(0),
+        clearSubStatus: true,
+        actingUserId: 1,
+      })
+    );
+  });
+
+  it("allows completedQty to exceed demand (overage accepted)", async () => {
+    const { prisma } = await import("@/lib/db/client");
+    const { completeAssembly } = await import("@/lib/assembly/service");
+    const { completeStepAndAdvance } = await import("@/lib/work-orders/step-completion");
+
+    vi.mocked(prisma.workOrder.findUnique).mockResolvedValueOnce(
+      makeWO({ assembleStepState: "Started", quantity: 5 }) as any
+    );
+
+    await completeAssembly(1, new Prisma.Decimal(7), new Prisma.Decimal(0), 1);
+
+    expect(completeStepAndAdvance).toHaveBeenCalled();
+  });
+});
+
+// ─── blockAssembly (Phase 9 seam) ─────────────────────────────────────────────
+
+describe("blockAssembly", () => {
+  it("always throws AssemblyBlockerCreationNotAvailableError (501 seam)", async () => {
+    const { blockAssembly } = await import("@/lib/assembly/service");
+
+    await expect(blockAssembly(42)).rejects.toBeInstanceOf(
+      AssemblyBlockerCreationNotAvailableError
+    );
+  });
+});

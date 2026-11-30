@@ -1,0 +1,46 @@
+import { DomainError } from "@/lib/errors/base";
+
+export class WONotAssemblyCandidateError extends DomainError {
+  readonly statusCode = 409;
+  readonly errorCode = "WO_NOT_ASSEMBLY_CANDIDATE";
+  readonly details: Record<string, unknown>;
+
+  constructor(workOrderId: number, reason: string) {
+    super(`Work order ${workOrderId} is not eligible for assembly action: ${reason}`);
+    this.details = { workOrderId, reason };
+  }
+}
+
+export class AssembleStepNotFoundError extends DomainError {
+  readonly statusCode = 409;
+  readonly errorCode = "ASSEMBLE_STEP_NOT_FOUND";
+  readonly details: Record<string, unknown>;
+
+  constructor(workOrderId: number) {
+    super(`Work order ${workOrderId} has no Assemble step`);
+    this.details = { workOrderId };
+  }
+}
+
+export class AssembleStepNotInStateError extends DomainError {
+  readonly statusCode = 409;
+  readonly errorCode = "ASSEMBLE_STEP_WRONG_STATE";
+  readonly details: Record<string, unknown>;
+
+  constructor(workOrderId: number, state: string, expected: string) {
+    super(`Assemble step on work order ${workOrderId} is in state ${state}, expected ${expected}`);
+    this.details = { workOrderId, state, expected };
+  }
+}
+
+// Phase 9: wire blocker creation — see BLOCKER_SEAMS.md
+export class AssemblyBlockerCreationNotAvailableError extends DomainError {
+  readonly statusCode = 501;
+  readonly errorCode = "NOT_IMPLEMENTED";
+  readonly details: Record<string, unknown>;
+
+  constructor(workOrderId: number) {
+    super(`Blocker creation not yet available (Phase 9) for assembly work order ${workOrderId}`);
+    this.details = { workOrderId, seam: "BLOCKER_SEAMS.md" };
+  }
+}
