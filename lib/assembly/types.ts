@@ -29,6 +29,8 @@ export type AssemblyRow = {
   projectColor: string | null;
   // Demand
   quantity: Decimal;
+  // Sum of quantity across all pipeline WOs for this assembly part (same partId).
+  cumulativeQty: Decimal;
   priority: number | null;
   dueDate: Date | null;
   // Timing

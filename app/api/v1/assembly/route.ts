@@ -9,6 +9,7 @@ export async function GET(_request: NextRequest) {
     const serializedRows = rows.map((row) => ({
       ...row,
       quantity: row.quantity.toString(),
+      cumulativeQty: row.cumulativeQty.toString(),
       dueDate: row.dueDate?.toISOString() ?? null,
       startedAt: row.startedAt?.toISOString() ?? null,
     }));

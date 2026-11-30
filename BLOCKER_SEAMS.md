@@ -113,3 +113,21 @@ Phase 9 wires a checklist rather than re-deriving each lens cold.
 - **UI (Cycle 4):** the forced downward-entry choice offers Partial only until
   the Short seam is wired; the Blocked action is absent until then.
 - **Trigger:** Phase 9 blocker subsystem lands.
+
+---
+
+## Assembly (Phase 8)
+
+- **blockAssembly, operator-initiated** (assembly defect / missing component / rework — note +
+  Local/Escalated; preBlockerState=Started): must transition Started → Blocked and create a standard
+  blocker record. Currently throws the guarded seam error.
+  Seam: `lib/assembly/service.ts`, `blockAssembly`.
+- **completeAssembly, under-demand** (completedQty < demand → complete-with-shortfall + under-
+  production blocker): must write a partial completion and create the standard under-production
+  blocker. Currently throws the guarded seam error without writing any state.
+  Seam: `lib/assembly/service.ts`, `completeAssembly` under-demand branch.
+- **Phase 9 wiring:** `Blocked` state is already included in `getAssemblyViewData` candidacy
+  filter (`state: { in: ["Waiting","Ready","Started","Blocked"] }`), so blocked assembly steps
+  will appear in the grid once the blocker subsystem lands.
+- **Trigger:** Phase 9 blocker subsystem lands. Replace `blockAssembly` and
+  `AssemblyBlockerCreationNotAvailableError` throw in `completeAssembly` with real blocker creation.

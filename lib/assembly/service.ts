@@ -50,6 +50,14 @@ export async function getAssemblyViewData(): Promise<AssemblyRow[]> {
 
   if (wos.length === 0) return [];
 
+  // Pre-compute cumulative quantity per assembly part across the pipeline.
+  // "Cumulative Qty" = total demand for this assembly part across all pipeline WOs.
+  const qtyByPart = new Map<number, Prisma.Decimal>();
+  for (const wo of wos) {
+    const existing = qtyByPart.get(wo.partId) ?? new Prisma.Decimal(0);
+    qtyByPart.set(wo.partId, existing.add(wo.quantity));
+  }
+
   const rows: AssemblyRow[] = wos.map((wo) => {
     const assembleStep = wo.steps.find((s) => s.processType.processCode === ASSEMBLE_CODE)!;
     const componentsTotal = wo.childWOs.length;
@@ -69,6 +77,7 @@ export async function getAssemblyViewData(): Promise<AssemblyRow[]> {
       projectNumber: wo.project.projectNumber,
       projectColor: wo.project.color ?? null,
       quantity: wo.quantity,
+      cumulativeQty: qtyByPart.get(wo.partId)!,
       priority: wo.priority,
       dueDate: wo.dueDate,
       startedAt: assembleStep.startedAt ?? null,
@@ -76,9 +85,10 @@ export async function getAssemblyViewData(): Promise<AssemblyRow[]> {
     };
   });
 
-  // Sort: readiness-first (Ready before Waiting/others), then priority (lower = higher), then due date.
+  // Sort: readiness-first (Ready/Started before Waiting/Blocked), then priority, then due date.
+  // Spec says "Ready before Waiting"; Started (active work) is treated as equally prominent.
   rows.sort((a, b) => {
-    const readyOrder = (s: StepState) => (s === "Ready" ? 0 : 1);
+    const readyOrder = (s: StepState) => (s === "Ready" || s === "Started" ? 0 : 1);
     const rDiff = readyOrder(a.assembleStepState) - readyOrder(b.assembleStepState);
     if (rDiff !== 0) return rDiff;
 
