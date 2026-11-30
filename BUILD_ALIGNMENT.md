@@ -96,3 +96,12 @@ artifact match the decision.
 - **Provenance:** 2026-07-09 session — receiving-surface design pass.
 
 *(Session design notes retired — fold landed 2026-07-10. See spec/receiving_lens_spec.md and DEVIATIONS.md entries 2026-07-10.)*
+
+---
+
+## Assembler Review Flag — Operations Lens surfacing deferred *(owed)*
+
+- **Owed:** When an Assembly WO has an open `AssemblerReviewFlag`, the Operations Lens should surface an indicator on that row (consistent with the Assembly Lens "Review" red dot). This was scoped to Assembly Lens + Project View in Assembly Cycle 3 because the Operations Lens is not yet built.
+- **Decision:** Operations Lens surfacing deferred to whenever that lens ships. The flag model and service are complete; the surfacing is a one-line indicator addition once the lens exists.
+- **Provenance:** Assembly Cycle 3 scope decision — 2026-11-30.
+- **Status:** Owed — wire when Operations Lens lands.

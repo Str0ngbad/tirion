@@ -22,6 +22,7 @@ export type TopLevelItemDetail = {
   partId: number;
   quantity: string;
   topLevelIndex: number;
+  hasOpenReviewFlag: boolean;
   part: {
     partNumber: string;
     partName: string;
