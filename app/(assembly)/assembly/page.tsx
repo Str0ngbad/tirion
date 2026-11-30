@@ -270,6 +270,13 @@ function AssemblyStateCell({
 
 // ─── Child row ────────────────────────────────────────────────────────────────
 
+// Column widths shared between parent card and child rows.
+// Keep in sync with AssemblyCard's inline styles.
+const COL_FLAGS_W = 52;   // flags / indicators
+const COL_PROJ_W = 160;   // project / qty / comp-ready
+const COL_DUE_W = 90;     // due date / priority (child: process chip)
+const COL_ACTION_W = 190; // action / state (child: status label)
+
 function ChildRow({
   child,
   isSelected,
@@ -285,48 +292,51 @@ function ChildRow({
     Cancelled: "bg-muted-foreground/30",
   };
   const dotColor = colorMap[child.status] ?? "bg-amber-400";
+  const qty = parseFloat(child.quantity);
 
   return (
     <div
       className={[
-        "flex items-center gap-2 rounded px-2 py-1.5 cursor-pointer select-none transition-colors text-xs",
+        "flex items-center rounded cursor-pointer select-none transition-colors text-xs",
         isSelected
           ? "bg-blue-50/40 dark:bg-blue-950/20 border border-blue-400/40"
           : "hover:bg-muted/40",
       ].join(" ")}
       onClick={(e) => { e.stopPropagation(); onChildClick(child.workOrderId); }}
     >
-      {/* Status dot */}
-      <span className={`h-2 w-2 rounded-full shrink-0 ${dotColor}`} />
+      {/* Col 1 — Part #/Name: pl-9 indents content to align under parent name (flex-1) */}
+      <div className="flex-1 min-w-0 flex items-center gap-1.5 py-1.5 pl-9 pr-2.5">
+        <span className={`h-2 w-2 rounded-full shrink-0 ${dotColor}`} />
+        <span className="font-mono text-[11px] text-muted-foreground shrink-0">{child.partNumber}</span>
+        <span className="text-muted-foreground truncate" onMouseEnter={setTitleIfTruncated}>
+          {child.partName}
+        </span>
+      </div>
 
-      {/* Part #/Name */}
-      <span className="font-mono text-[11px] text-muted-foreground shrink-0">{child.partNumber}</span>
-      <span
-        className="text-muted-foreground truncate max-w-[180px]"
-        onMouseEnter={setTitleIfTruncated}
-      >
-        {child.partName}
-      </span>
+      {/* Col 2 — Flags spacer: same width as parent flags cell */}
+      <div className="shrink-0" style={{ width: COL_FLAGS_W }} />
 
-      {/* Active process chip */}
-      {child.activeStep && (ALL_PROCESS_TYPES as string[]).includes(child.activeStep) && (
-        <ProcessTypeChip processType={child.activeStep as ProcessTypeKey} size="xs" />
-      )}
-
-      {/* Qty */}
-      <span className="tabular-nums text-muted-foreground shrink-0">{parseFloat(child.quantity)}</span>
-
-      {/* Project badge */}
-      <div className="shrink-0">
+      {/* Col 3 — Project + Qty: same width as parent project/comp-ready cell */}
+      <div className="shrink-0 flex items-center gap-2 px-3 py-1.5" style={{ width: COL_PROJ_W }}>
         <ProjectBadge
           projectNumbers={[child.projectNumber]}
           projectColors={{ [child.projectNumber]: child.projectColor }}
           batchId={null}
         />
+        <span className="text-[10px] text-muted-foreground tabular-nums">× {qty}</span>
       </div>
 
-      {/* Status label */}
-      <span className="text-muted-foreground/70 shrink-0">{child.status}</span>
+      {/* Col 4 — Process chip: same width as parent due-date/priority cell */}
+      <div className="shrink-0 flex items-center px-3 py-1.5" style={{ width: COL_DUE_W }}>
+        {child.activeStep && (ALL_PROCESS_TYPES as string[]).includes(child.activeStep) && (
+          <ProcessTypeChip processType={child.activeStep as ProcessTypeKey} size="xs" />
+        )}
+      </div>
+
+      {/* Col 5 — Status: same width as parent action/state cell */}
+      <div className="shrink-0 flex items-center px-3 py-1.5" style={{ width: COL_ACTION_W }}>
+        <span className="text-muted-foreground/70">{child.status}</span>
+      </div>
     </div>
   );
 }
@@ -407,10 +417,10 @@ function AssemblyCard({
           </div>
         </div>
 
-        {/* 2. Flags — indicator cell with room for all three icons */}
+        {/* 2. Flags — indicator cell; fixed width matches COL_FLAGS_W used by child rows */}
         <div
           className="shrink-0 flex items-center border-l border-border/40 px-2.5"
-          style={{ minWidth: row.indicators.length > 0 ? 52 : 24 }}
+          style={{ width: COL_FLAGS_W }}
         >
           <IndicatorCell indicators={row.indicators} />
         </div>
@@ -418,7 +428,7 @@ function AssemblyCard({
         {/* 3. Project / Qty / Components Ready */}
         <div
           className="shrink-0 flex flex-col justify-center border-l border-border/40 px-3 py-2"
-          style={{ width: 160 }}
+          style={{ width: COL_PROJ_W }}
         >
           <ComponentsReadyCell complete={row.componentsComplete} total={row.componentsTotal} />
           <div className="flex items-center gap-2 mt-1">
@@ -434,7 +444,7 @@ function AssemblyCard({
         {/* 4. Priority / Due Date */}
         <div
           className="shrink-0 flex flex-col justify-center border-l border-border/40 px-3 py-2"
-          style={{ width: 90 }}
+          style={{ width: COL_DUE_W }}
         >
           {row.dueDate ? (
             <span className="text-xs tabular-nums">{formatDate(row.dueDate)}</span>
@@ -449,7 +459,7 @@ function AssemblyCard({
         {/* 5. Action/State */}
         <div
           className="shrink-0 flex items-center border-l border-border/40 px-3"
-          style={{ width: 190 }}
+          style={{ width: COL_ACTION_W }}
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex flex-col gap-1 items-start">
@@ -463,7 +473,7 @@ function AssemblyCard({
 
       {/* Children flat list */}
       {isExpanded && visibleChildren.length > 0 && (
-        <div className="flex flex-col gap-0.5 ml-6 mt-0.5 mb-0.5">
+        <div className="flex flex-col gap-0.5 mt-0.5 mb-0.5">
           {visibleChildren.map((child) => (
             <ChildRow
               key={child.workOrderId}
