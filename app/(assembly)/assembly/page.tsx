@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useCallback, useRef } from "react";
+import React, { useState, useMemo, useCallback } from "react";
 import { toast } from "sonner";
 import {
   useAssemblyViewData,
@@ -18,8 +18,6 @@ import {
 import { ProjectBadge } from "@/components/lens/project-badge";
 import { IndicatorCell } from "@/components/lens/indicator-cell";
 import { formatDate, setTitleIfTruncated } from "@/lib/lens/date-utils";
-import { LensGrid, type LensGroup } from "@/components/lens/lens-grid";
-import type { LensColumnMeta } from "@/lib/lens/types";
 import ProcessTypeChip from "@/components/process-type-chip";
 import type { ProcessTypeKey } from "@/lib/process-types";
 import { ALL_PROCESS_TYPES } from "@/lib/process-types";
@@ -33,12 +31,6 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import {
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -51,7 +43,6 @@ import {
 import {
   ChevronDown,
   ChevronRight,
-  Columns3,
   Play,
   CheckSquare,
   ShieldAlert,
@@ -60,54 +51,16 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 
-// ─── Display row union ────────────────────────────────────────────────────────
-
-type AssemblyDisplayRow =
-  | { kind: "assembly"; data: AssemblyRowWire }
-  | { kind: "child"; parentId: number; child: AssemblyChildItemWire };
-
-function rowKey(row: AssemblyDisplayRow): string {
-  return row.kind === "assembly"
-    ? String(row.data.workOrderId)
-    : `child-${row.parentId}-${row.child.workOrderId}`;
-}
-
-// ─── Column definitions ───────────────────────────────────────────────────────
-
-const ASM_COLUMNS: LensColumnMeta[] = [
-  { id: "assemblyNumber",   label: "Part #",             width: 100, align: "left",   sortable: false, filterable: false, dataType: "text"    },
-  { id: "assemblyName",     label: "Assembly Name",      width: 180, align: "left",   sortable: false, filterable: false, dataType: "text"    },
-  { id: "indicators",       label: "",                   width: 36,  align: "left",   sortable: false, filterable: false, dataType: "text",    noDrag: true, noMenu: true },
-  { id: "componentsReady",  label: "Components Ready",   width: 140, align: "left",   sortable: false, filterable: false, dataType: "text"    },
-  { id: "explode",          label: "",                   width: 32,  align: "center", sortable: false, filterable: false, dataType: "text",    noDrag: true, noMenu: true },
-  { id: "quantity",         label: "Qty",                width: 60,  align: "right",  sortable: false, filterable: false, dataType: "numeric" },
-  { id: "cumulativeQty",    label: "Cum. Qty",           width: 70,  align: "right",  sortable: false, filterable: false, dataType: "numeric" },
-  { id: "project",          label: "Project",            width: 80,  align: "left",   sortable: false, filterable: false, dataType: "text"    },
-  { id: "priority",         label: "Priority",           width: 70,  align: "center", sortable: false, filterable: false, dataType: "numeric" },
-  { id: "dueDate",          label: "Due Date",           width: 90,  align: "left",   sortable: false, filterable: false, dataType: "text"    },
-  { id: "processState",     label: "State",              width: 180, align: "left",   sortable: false, filterable: false, dataType: "text",    noDrag: true, noMenu: true },
-  { id: "subStatus",        label: "Sub-Status",         width: 150, align: "left",   sortable: false, filterable: false, dataType: "text",    noDrag: true, noMenu: true },
-];
-
-const HIDDEN_BY_DEFAULT = new Set(["cumulativeQty", "subStatus"]);
-const PICKER_EXCLUDED = new Set(["explode", "processState", "subStatus", "indicators"]);
-
-const DEFAULT_VISIBLE = new Set<string>(
-  ASM_COLUMNS.filter((c) => !HIDDEN_BY_DEFAULT.has(c.id)).map((c) => c.id)
-);
-
-const INLINE_EDIT_COLS = new Set(["explode", "processState", "subStatus", "indicators"]);
-
 // ─── Components Ready cell ────────────────────────────────────────────────────
 
 function ComponentsReadyCell({ complete, total }: { complete: number; total: number }) {
-  if (total === 0) return <span className="text-muted-foreground/40">—</span>;
+  if (total === 0) return <span className="text-muted-foreground/40 text-xs">—</span>;
 
   const pct = Math.round((complete / total) * 100);
   const isReady = complete === total;
 
   return (
-    <div className="flex flex-col gap-0.5 w-full">
+    <div className="flex flex-col gap-0.5">
       <span className={`text-xs font-medium tabular-nums ${isReady ? "text-emerald-600 dark:text-emerald-400" : ""}`}>
         {complete}/{total}
       </span>
@@ -117,23 +70,6 @@ function ComponentsReadyCell({ complete, total }: { complete: number; total: num
           style={{ width: `${pct}%` }}
         />
       </div>
-    </div>
-  );
-}
-
-// ─── Child WO state indicator ─────────────────────────────────────────────────
-
-function ChildStateIndicator({ status }: { status: string }) {
-  const colorMap: Record<string, string> = {
-    Open: "bg-blue-400",
-    Complete: "bg-emerald-500",
-    Cancelled: "bg-muted-foreground/30",
-  };
-  const color = colorMap[status] ?? "bg-amber-400";
-  return (
-    <div className="flex items-center gap-1.5">
-      <span className={`h-2 w-2 rounded-full shrink-0 ${color}`} />
-      <span className="text-xs text-muted-foreground">{status}</span>
     </div>
   );
 }
@@ -278,9 +214,7 @@ function AssemblyStateCell({
   const state = row.assembleStepState;
 
   if (state === "Waiting") {
-    return (
-      <span className="text-xs text-muted-foreground">Waiting</span>
-    );
+    return <span className="text-xs text-muted-foreground">Waiting</span>;
   }
 
   if (state === "Ready") {
@@ -331,41 +265,216 @@ function AssemblyStateCell({
     );
   }
 
+  return <span className="text-xs text-muted-foreground">{state}</span>;
+}
+
+// ─── Child row ────────────────────────────────────────────────────────────────
+
+function ChildRow({
+  child,
+  isSelected,
+  onChildClick,
+}: {
+  child: AssemblyChildItemWire;
+  isSelected: boolean;
+  onChildClick: (woId: number) => void;
+}) {
+  const colorMap: Record<string, string> = {
+    Open: "bg-blue-400",
+    Complete: "bg-emerald-500",
+    Cancelled: "bg-muted-foreground/30",
+  };
+  const dotColor = colorMap[child.status] ?? "bg-amber-400";
+
   return (
-    <span className="text-xs text-muted-foreground">{state}</span>
+    <div
+      className={[
+        "flex items-center gap-2 rounded px-2 py-1.5 cursor-pointer select-none transition-colors text-xs",
+        isSelected
+          ? "bg-blue-50/40 dark:bg-blue-950/20 border border-blue-400/40"
+          : "hover:bg-muted/40",
+      ].join(" ")}
+      onClick={(e) => { e.stopPropagation(); onChildClick(child.workOrderId); }}
+    >
+      {/* Status dot */}
+      <span className={`h-2 w-2 rounded-full shrink-0 ${dotColor}`} />
+
+      {/* Part #/Name */}
+      <span className="font-mono text-[11px] text-muted-foreground shrink-0">{child.partNumber}</span>
+      <span
+        className="text-muted-foreground truncate min-w-0 flex-1"
+        onMouseEnter={setTitleIfTruncated}
+      >
+        {child.partName}
+      </span>
+
+      {/* Active process chip */}
+      {child.activeStep && (ALL_PROCESS_TYPES as string[]).includes(child.activeStep) && (
+        <ProcessTypeChip processType={child.activeStep as ProcessTypeKey} size="xs" />
+      )}
+
+      {/* Qty */}
+      <span className="tabular-nums text-muted-foreground shrink-0">{parseFloat(child.quantity)}</span>
+
+      {/* Project badge */}
+      <div className="shrink-0">
+        <ProjectBadge
+          projectNumbers={[child.projectNumber]}
+          projectColors={{ [child.projectNumber]: child.projectColor }}
+          batchId={null}
+        />
+      </div>
+
+      {/* Status label */}
+      <span className="text-muted-foreground/70 shrink-0">{child.status}</span>
+    </div>
   );
 }
 
-// ─── Column picker ────────────────────────────────────────────────────────────
+// ─── Assembly card ────────────────────────────────────────────────────────────
 
-function ColumnPicker({ visibleCols, onToggle }: { visibleCols: Set<string>; onToggle: (col: string) => void }) {
+type AssemblyCardProps = {
+  row: AssemblyRowWire;
+  isSelected: boolean;
+  isExpanded: boolean;
+  showAllChildren: boolean;
+  panelWoId: number | null;
+  subStatuses: AssemblySubStatus[];
+  onCardClick: (woId: number) => void;
+  onChildClick: (woId: number) => void;
+  onToggleExpand: (woId: number) => void;
+  onStart: (row: AssemblyRowWire) => void;
+  onOpenComplete: (row: AssemblyRowWire) => void;
+  onSubStatus: (row: AssemblyRowWire, id: number | null) => void;
+};
+
+function AssemblyCard({
+  row,
+  isSelected,
+  isExpanded,
+  showAllChildren,
+  panelWoId,
+  subStatuses,
+  onCardClick,
+  onChildClick,
+  onToggleExpand,
+  onStart,
+  onOpenComplete,
+  onSubStatus,
+}: AssemblyCardProps) {
+  const hasChildren = row.children.length > 0;
+  const visibleChildren = showAllChildren
+    ? row.children
+    : row.children.filter((c) => c.status !== "Complete");
+
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs">
-          <Columns3 className="h-3.5 w-3.5" />
-          Columns
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-48">
-        {ASM_COLUMNS.filter((c) => !PICKER_EXCLUDED.has(c.id)).map((col) => (
-          <DropdownMenuItem
-            key={col.id}
-            onSelect={(e) => { e.preventDefault(); onToggle(col.id); }}
-            className="flex items-center gap-2 text-xs cursor-pointer"
-          >
-            <span className={`h-3.5 w-3.5 rounded border flex items-center justify-center shrink-0 ${visibleCols.has(col.id) ? "bg-primary border-primary" : "border-border"}`}>
-              {visibleCols.has(col.id) && (
-                <svg viewBox="0 0 10 8" fill="none" className="h-2 w-2 stroke-primary-foreground stroke-[2]">
-                  <polyline points="1,4 4,7 9,1" />
-                </svg>
-              )}
+    <div className="flex flex-col">
+      {/* Main card */}
+      <div
+        className={[
+          "group flex items-stretch rounded-md border cursor-pointer select-none transition-colors overflow-hidden",
+          isSelected
+            ? "border-l-[3px] border-l-blue-400 border-t-blue-400/40 border-r-blue-400/40 border-b-blue-400/40 bg-blue-50/20 dark:bg-blue-950/10"
+            : "border-border hover:bg-muted/40",
+        ].join(" ")}
+        onClick={(e) => { e.stopPropagation(); onCardClick(row.workOrderId); }}
+      >
+        {/* 1. Part #/Name with expand control */}
+        <div className="flex-1 min-w-0 flex items-center gap-1.5 py-2.5 px-2.5">
+          {hasChildren ? (
+            <button
+              type="button"
+              className="shrink-0 flex items-center justify-center h-5 w-5 rounded hover:bg-muted/60 transition-colors"
+              onClick={(e) => { e.stopPropagation(); onToggleExpand(row.workOrderId); }}
+              aria-label={isExpanded ? "Collapse children" : "Expand children"}
+            >
+              {isExpanded
+                ? <ChevronDown className="h-3 w-3 text-muted-foreground" />
+                : <ChevronRight className="h-3 w-3 text-muted-foreground" />
+              }
+            </button>
+          ) : (
+            <span className="shrink-0 w-5" />
+          )}
+          <div className="flex flex-col min-w-0">
+            <span className="font-mono text-[11px] text-muted-foreground leading-tight">{row.assemblyNumber}</span>
+            <span
+              className="text-xs font-medium leading-tight truncate"
+              onMouseEnter={setTitleIfTruncated}
+            >
+              {row.assemblyName}
             </span>
-            {col.label || col.id}
-          </DropdownMenuItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
+          </div>
+        </div>
+
+        {/* 2. Flags — indicator cell with room for all three icons */}
+        <div
+          className="shrink-0 flex items-center border-l border-border/40 px-2.5"
+          style={{ minWidth: row.indicators.length > 0 ? 52 : 24 }}
+        >
+          <IndicatorCell indicators={row.indicators} />
+        </div>
+
+        {/* 3. Project / Qty / Components Ready */}
+        <div
+          className="shrink-0 flex flex-col justify-center border-l border-border/40 px-3 py-2"
+          style={{ width: 160 }}
+        >
+          <ComponentsReadyCell complete={row.componentsComplete} total={row.componentsTotal} />
+          <div className="flex items-center gap-2 mt-1">
+            <ProjectBadge
+              projectNumbers={[row.projectNumber]}
+              projectColors={{ [row.projectNumber]: row.projectColor }}
+              batchId={null}
+            />
+            <span className="text-[10px] text-muted-foreground">× {parseFloat(row.quantity)}</span>
+          </div>
+        </div>
+
+        {/* 4. Priority / Due Date */}
+        <div
+          className="shrink-0 flex flex-col justify-center border-l border-border/40 px-3 py-2"
+          style={{ width: 90 }}
+        >
+          {row.dueDate ? (
+            <span className="text-xs tabular-nums">{formatDate(row.dueDate)}</span>
+          ) : (
+            <span className="text-muted-foreground/40 text-xs">—</span>
+          )}
+          {row.priority !== null ? (
+            <span className="text-[10px] text-muted-foreground mt-0.5">P{row.priority}</span>
+          ) : null}
+        </div>
+
+        {/* 5. Action/State */}
+        <div
+          className="shrink-0 flex items-center border-l border-border/40 px-3"
+          style={{ width: 190 }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex flex-col gap-1 items-start">
+            <AssemblyStateCell row={row} onStart={onStart} onOpenComplete={onOpenComplete} />
+            {row.subStatus && (
+              <SubStatusPopover row={row} subStatuses={subStatuses} onSelect={(id) => onSubStatus(row, id)} />
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Children flat list */}
+      {isExpanded && visibleChildren.length > 0 && (
+        <div className="flex flex-col gap-0.5 ml-6 mt-0.5 mb-0.5">
+          {visibleChildren.map((child) => (
+            <ChildRow
+              key={child.workOrderId}
+              child={child}
+              isSelected={panelWoId === child.workOrderId}
+              onChildClick={onChildClick}
+            />
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -380,13 +489,9 @@ export default function AssemblyPage() {
   const [search, setSearch] = useState("");
   const [panelWoId, setPanelWoId] = useState<number | null>(null);
   const [completeTarget, setCompleteTarget] = useState<AssemblyRowWire | null>(null);
-  const [visibleCols, setVisibleCols] = useState<Set<string>>(DEFAULT_VISIBLE);
-  const [columnOrder, setColumnOrder] = useState<string[]>(() => ASM_COLUMNS.map((c) => c.id));
   const [includeWaiting, setIncludeWaiting] = useState(true);
   const [expandedRowIds, setExpandedRowIds] = useState<Set<number>>(new Set());
   const [showAllChildren, setShowAllChildren] = useState(false);
-
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   const rows = data?.data ?? [];
   const subStatuses = data?.subStatuses ?? [];
@@ -405,34 +510,15 @@ export default function AssemblyPage() {
     return result;
   }, [rows, search, includeWaiting]);
 
-  // Flatten assembly rows with expanded child rows interspersed.
-  const displayRows = useMemo<AssemblyDisplayRow[]>(() => {
-    const result: AssemblyDisplayRow[] = [];
-    for (const row of filteredRows) {
-      result.push({ kind: "assembly", data: row });
-      if (expandedRowIds.has(row.workOrderId)) {
-        const childrenToShow = showAllChildren
-          ? row.children
-          : row.children.filter((c) => c.status !== "Complete");
-        for (const child of childrenToShow) {
-          result.push({ kind: "child", parentId: row.workOrderId, child });
-        }
-      }
-    }
-    return result;
-  }, [filteredRows, expandedRowIds, showAllChildren]);
-
-  const visibleColumns = useMemo(() => {
-    const visible = ASM_COLUMNS.filter((c) => visibleCols.has(c.id));
-    return [...visible].sort((a, b) => columnOrder.indexOf(a.id) - columnOrder.indexOf(b.id));
-  }, [visibleCols, columnOrder]);
-
   const panelEntity: DetailPanelEntity | null = panelWoId
     ? { type: "workOrder", id: panelWoId }
     : null;
 
-  const handleRowClick = useCallback((row: AssemblyDisplayRow) => {
-    const woId = row.kind === "assembly" ? row.data.workOrderId : row.child.workOrderId;
+  const handleCardClick = useCallback((woId: number) => {
+    setPanelWoId((prev) => (prev === woId ? null : woId));
+  }, []);
+
+  const handleChildClick = useCallback((woId: number) => {
     setPanelWoId((prev) => (prev === woId ? null : woId));
   }, []);
 
@@ -483,138 +569,7 @@ export default function AssemblyPage() {
     });
   }, []);
 
-  const toggleCol = useCallback((col: string) => {
-    setVisibleCols((prev) => {
-      const next = new Set(prev);
-      next.has(col) ? next.delete(col) : next.add(col);
-      return next;
-    });
-  }, []);
-
-  const lensGroups = useMemo<LensGroup<AssemblyDisplayRow>[]>(
-    () => [{ key: "all", rows: displayRows, expanded: true, renderHeader: () => null }],
-    [displayRows]
-  );
-
-  // ─── Cell renderer ──────────────────────────────────────────────────────
-
-  function renderAssemblyCell(row: AssemblyDisplayRow, columnId: string): React.ReactNode {
-    // Child row rendering
-    if (row.kind === "child") {
-      const { child } = row;
-      switch (columnId) {
-        case "assemblyNumber":
-          return (
-            <span className="pl-6 font-mono text-xs text-muted-foreground">{child.partNumber}</span>
-          );
-        case "assemblyName":
-          return (
-            <span className="text-xs text-muted-foreground truncate max-w-[180px] inline-block" onMouseEnter={setTitleIfTruncated}>
-              {child.partName}
-            </span>
-          );
-        case "componentsReady":
-          return (
-            <div className="flex items-center gap-1.5">
-              <ChildStateIndicator status={child.status} />
-              {child.activeStep && (ALL_PROCESS_TYPES as string[]).includes(child.activeStep) && (
-                <ProcessTypeChip processType={child.activeStep as ProcessTypeKey} size="xs" />
-              )}
-            </div>
-          );
-        case "explode":
-          return null;
-        case "quantity":
-          return <span className="tabular-nums text-xs text-muted-foreground">{parseFloat(child.quantity)}</span>;
-        case "cumulativeQty":
-          return null;
-        case "project":
-          return (
-            <ProjectBadge
-              projectNumbers={[child.projectNumber]}
-              projectColors={{ [child.projectNumber]: child.projectColor }}
-              batchId={null}
-            />
-          );
-        case "processState":
-          return null;
-        default:
-          return null;
-      }
-    }
-
-    // Assembly row rendering
-    const { data: asmRow } = row;
-    const isExpanded = expandedRowIds.has(asmRow.workOrderId);
-
-    switch (columnId) {
-      case "assemblyNumber":
-        return <span className="font-mono">{asmRow.assemblyNumber}</span>;
-      case "assemblyName":
-        return (
-          <span className="truncate max-w-[180px] inline-block" onMouseEnter={setTitleIfTruncated}>
-            {asmRow.assemblyName}
-          </span>
-        );
-      case "componentsReady":
-        return <ComponentsReadyCell complete={asmRow.componentsComplete} total={asmRow.componentsTotal} />;
-      case "explode":
-        if (asmRow.children.length === 0) return null;
-        return (
-          <button
-            type="button"
-            className="flex items-center justify-center h-5 w-5 rounded hover:bg-muted/60 transition-colors"
-            onClick={(e) => { e.stopPropagation(); toggleExpand(asmRow.workOrderId); }}
-            aria-label={isExpanded ? "Collapse" : "Expand"}
-          >
-            {isExpanded
-              ? <ChevronDown className="h-3 w-3 text-muted-foreground" />
-              : <ChevronRight className="h-3 w-3 text-muted-foreground" />
-            }
-          </button>
-        );
-      case "quantity":
-        return <span className="tabular-nums">{parseFloat(asmRow.quantity)}</span>;
-      case "cumulativeQty":
-        return <span className="tabular-nums text-muted-foreground">{parseFloat(asmRow.cumulativeQty)}</span>;
-      case "project":
-        return (
-          <ProjectBadge
-            projectNumbers={[asmRow.projectNumber]}
-            projectColors={{ [asmRow.projectNumber]: asmRow.projectColor }}
-            batchId={null}
-          />
-        );
-      case "priority":
-        return asmRow.priority !== null
-          ? <span className="tabular-nums">P{asmRow.priority}</span>
-          : <span className="text-muted-foreground/40">—</span>;
-      case "dueDate":
-        return asmRow.dueDate
-          ? <span className="text-xs tabular-nums">{formatDate(asmRow.dueDate)}</span>
-          : <span className="text-muted-foreground/40">—</span>;
-      case "processState":
-        return (
-          <AssemblyStateCell
-            row={asmRow}
-            onStart={handleStart}
-            onOpenComplete={(r) => setCompleteTarget(r)}
-          />
-        );
-      case "subStatus":
-        return (
-          <SubStatusPopover
-            row={asmRow}
-            subStatuses={subStatuses}
-            onSelect={(id) => handleSubStatus(asmRow, id)}
-          />
-        );
-      case "indicators":
-        return <IndicatorCell indicators={asmRow.indicators} />;
-      default:
-        return null;
-    }
-  }
+  const anyExpanded = expandedRowIds.size > 0;
 
   // ─── Layout ─────────────────────────────────────────────────────────────
 
@@ -646,7 +601,7 @@ export default function AssemblyPage() {
             </Label>
           </div>
 
-          {expandedRowIds.size > 0 && (
+          {anyExpanded && (
             <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
               <Switch
                 id="show-all-children"
@@ -661,13 +616,11 @@ export default function AssemblyPage() {
           )}
 
           <div className="flex-1" />
-          <ColumnPicker visibleCols={visibleCols} onToggle={toggleCol} />
         </div>
 
         {/* Content */}
         <div
-          ref={scrollContainerRef}
-          className="flex-1 overflow-auto"
+          className="flex-1 overflow-auto p-3"
           onClick={(e) => e.stopPropagation()}
         >
           {isLoading && (
@@ -688,22 +641,25 @@ export default function AssemblyPage() {
             </div>
           )}
           {!isLoading && !isError && filteredRows.length > 0 && (
-            <LensGrid
-              groups={lensGroups}
-              columns={visibleColumns}
-              sorts={[]}
-              filters={[]}
-              scrollContainerRef={scrollContainerRef}
-              renderCell={renderAssemblyCell}
-              getRowKey={rowKey}
-              isRowSelected={(row) => {
-                const woId = row.kind === "assembly" ? row.data.workOrderId : row.child.workOrderId;
-                return woId === panelWoId;
-              }}
-              onRowClick={handleRowClick}
-              inlineEditColumns={INLINE_EDIT_COLS}
-              onColumnReorder={setColumnOrder}
-            />
+            <div className="flex flex-col gap-1.5">
+              {filteredRows.map((row) => (
+                <AssemblyCard
+                  key={row.workOrderId}
+                  row={row}
+                  isSelected={panelWoId === row.workOrderId}
+                  isExpanded={expandedRowIds.has(row.workOrderId)}
+                  showAllChildren={showAllChildren}
+                  panelWoId={panelWoId}
+                  subStatuses={subStatuses}
+                  onCardClick={handleCardClick}
+                  onChildClick={handleChildClick}
+                  onToggleExpand={toggleExpand}
+                  onStart={handleStart}
+                  onOpenComplete={(r) => setCompleteTarget(r)}
+                  onSubStatus={handleSubStatus}
+                />
+              ))}
+            </div>
           )}
         </div>
       </div>
