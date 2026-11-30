@@ -403,14 +403,32 @@ describe("resolveAssemblerReviewFlag", () => {
     const { resolveAssemblerReviewFlag } = await import("@/lib/assembly/service");
     const { AssemblerReviewFlagNotFoundError } = await import("@/lib/errors/assembly-errors");
 
-    // need assemblerReviewFlag on prisma mock — extend the mock
     (prisma as any).assemblerReviewFlag = {
       findUnique: vi.fn().mockResolvedValueOnce(null),
       update: vi.fn(),
     };
 
-    await expect(resolveAssemblerReviewFlag(99, "noted", 1)).rejects.toBeInstanceOf(
+    await expect(resolveAssemblerReviewFlag(10, 99, "noted", 1)).rejects.toBeInstanceOf(
       AssemblerReviewFlagNotFoundError
+    );
+  });
+
+  it("rejects if flag belongs to a different WO (ownership mismatch → 404)", async () => {
+    const { prisma } = await import("@/lib/db/client");
+    const { resolveAssemblerReviewFlag } = await import("@/lib/assembly/service");
+    const { AssemblerReviewFlagWrongWorkOrderError } = await import("@/lib/errors/assembly-errors");
+
+    (prisma as any).assemblerReviewFlag = {
+      findUnique: vi.fn().mockResolvedValueOnce({
+        flagId: 7,
+        workOrderId: 99, // flag belongs to WO 99, not the requested WO 10
+        resolvedAt: null,
+      }),
+      update: vi.fn(),
+    };
+
+    await expect(resolveAssemblerReviewFlag(10, 7, "noted", 1)).rejects.toBeInstanceOf(
+      AssemblerReviewFlagWrongWorkOrderError
     );
   });
 
@@ -422,13 +440,13 @@ describe("resolveAssemblerReviewFlag", () => {
     (prisma as any).assemblerReviewFlag = {
       findUnique: vi.fn().mockResolvedValueOnce({
         flagId: 1,
+        workOrderId: 1,
         resolvedAt: new Date(),
-        workOrder: { workOrderId: 1 },
       }),
       update: vi.fn(),
     };
 
-    await expect(resolveAssemblerReviewFlag(1, "already done", 2)).rejects.toBeInstanceOf(
+    await expect(resolveAssemblerReviewFlag(1, 1, "already done", 2)).rejects.toBeInstanceOf(
       AssemblerReviewFlagAlreadyResolvedError
     );
   });
@@ -442,8 +460,8 @@ describe("resolveAssemblerReviewFlag", () => {
     (prisma as any).assemblerReviewFlag = {
       findUnique: vi.fn().mockResolvedValueOnce({
         flagId: 5,
+        workOrderId: 10,
         resolvedAt: null,
-        workOrder: { workOrderId: 10 },
       }),
       update: vi.fn(),
     };
@@ -456,7 +474,7 @@ describe("resolveAssemblerReviewFlag", () => {
       return fn(tx);
     });
 
-    await resolveAssemblerReviewFlag(5, "reviewed and accepted", 3);
+    await resolveAssemblerReviewFlag(10, 5, "reviewed and accepted", 3);
 
     expect(txFlagUpdate).toHaveBeenCalledWith(
       expect.objectContaining({

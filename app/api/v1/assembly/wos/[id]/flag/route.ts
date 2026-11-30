@@ -2,9 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createAssemblerReviewFlag } from "@/lib/assembly/service";
 import { handleApiError } from "@/lib/api/errors";
-import {
-  WONotAssemblyCandidateError,
-} from "@/lib/errors/assembly-errors";
 
 const CreateFlagSchema = z.object({
   note: z.string().min(1, "note is required"),
@@ -54,12 +51,6 @@ export async function POST(
     const result = await createAssemblerReviewFlag(workOrderId, parsed.data.note, actingUserId);
     return NextResponse.json(result, { status: 201 });
   } catch (err) {
-    if (err instanceof WONotAssemblyCandidateError) {
-      return NextResponse.json(
-        { error: { code: err.errorCode, message: err.message, details: err.details } },
-        { status: err.statusCode }
-      );
-    }
     return handleApiError(err);
   }
 }

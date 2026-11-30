@@ -66,6 +66,18 @@ export class AssemblerReviewFlagAlreadyResolvedError extends DomainError {
   }
 }
 
+export class AssemblerReviewFlagWrongWorkOrderError extends DomainError {
+  // 404 intentionally — don't reveal a flag exists on a different WO.
+  readonly statusCode = 404;
+  readonly errorCode = "ASSEMBLER_REVIEW_FLAG_NOT_FOUND";
+  readonly details: Record<string, unknown>;
+
+  constructor(flagId: number, workOrderId: number) {
+    super(`Assembler review flag ${flagId} not found on work order ${workOrderId}`);
+    this.details = { flagId, workOrderId };
+  }
+}
+
 // Phase 9: wire blocker creation — see BLOCKER_SEAMS.md
 export class AssemblyBlockerCreationNotAvailableError extends DomainError {
   readonly statusCode = 501;

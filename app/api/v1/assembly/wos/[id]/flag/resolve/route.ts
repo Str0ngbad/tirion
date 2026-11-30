@@ -2,10 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveAssemblerReviewFlag } from "@/lib/assembly/service";
 import { handleApiError } from "@/lib/api/errors";
-import {
-  AssemblerReviewFlagNotFoundError,
-  AssemblerReviewFlagAlreadyResolvedError,
-} from "@/lib/errors/assembly-errors";
 
 const ALLOWED_ROLES = new Set(["Manager", "Admin"]);
 
@@ -63,21 +59,9 @@ export async function POST(
   }
 
   try {
-    await resolveAssemblerReviewFlag(parsed.data.flagId, parsed.data.resolutionNote, actingUserId);
+    await resolveAssemblerReviewFlag(workOrderId, parsed.data.flagId, parsed.data.resolutionNote, actingUserId);
     return new NextResponse(null, { status: 204 });
   } catch (err) {
-    if (err instanceof AssemblerReviewFlagNotFoundError) {
-      return NextResponse.json(
-        { error: { code: err.errorCode, message: err.message, details: err.details } },
-        { status: err.statusCode }
-      );
-    }
-    if (err instanceof AssemblerReviewFlagAlreadyResolvedError) {
-      return NextResponse.json(
-        { error: { code: err.errorCode, message: err.message, details: err.details } },
-        { status: err.statusCode }
-      );
-    }
     return handleApiError(err);
   }
 }

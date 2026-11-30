@@ -9,6 +9,7 @@ import {
   InvalidSubStatusError,
   AssemblerReviewFlagNotFoundError,
   AssemblerReviewFlagAlreadyResolvedError,
+  AssemblerReviewFlagWrongWorkOrderError,
 } from "@/lib/errors/assembly-errors";
 import type { AssemblyRow, AssemblyChildItem } from "./types";
 import type { StepState } from "@/lib/types/step-state";
@@ -377,29 +378,34 @@ export async function createAssemblerReviewFlag(
 // ─── resolveAssemblerReviewFlag ───────────────────────────────────────────────
 
 // Manager/Admin resolves an open assembler review flag with a required note.
+// workOrderId is the path WO — flag must belong to it (404 if not, to avoid info leak).
 // Can be called at any WO state; does NOT change WO/step state.
 export async function resolveAssemblerReviewFlag(
+  workOrderId: number,
   flagId: number,
   resolutionNote: string,
   actingUserId: number
 ): Promise<void> {
   const flag = await prisma.assemblerReviewFlag.findUnique({
     where: { flagId },
-    include: { workOrder: { select: { workOrderId: true } } },
+    select: { workOrderId: true, resolvedAt: true },
   });
 
   if (!flag) throw new AssemblerReviewFlagNotFoundError(flagId);
+  if (flag.workOrderId !== workOrderId) throw new AssemblerReviewFlagWrongWorkOrderError(flagId, workOrderId);
   if (flag.resolvedAt !== null) throw new AssemblerReviewFlagAlreadyResolvedError(flagId);
 
   const action = await prisma.auditAction.findUniqueOrThrow({
     where: { actionName: "AssemblerReviewFlagResolved" },
   });
 
+  const now = new Date();
+
   await prisma.$transaction(async (tx) => {
     await tx.assemblerReviewFlag.update({
       where: { flagId },
       data: {
-        resolvedAt: new Date(),
+        resolvedAt: now,
         resolvedByUserId: actingUserId,
         resolutionNote,
       },
@@ -408,11 +414,11 @@ export async function resolveAssemblerReviewFlag(
     await tx.auditLog.create({
       data: {
         entityType: "WorkOrder",
-        entityId: flag.workOrder.workOrderId,
+        entityId: workOrderId,
         auditActionId: action.auditActionId,
         changedByUserId: actingUserId,
         previousValue: { flagId, resolvedAt: null },
-        newValue: { flagId, resolvedAt: new Date().toISOString(), resolutionNote },
+        newValue: { flagId, resolvedAt: now.toISOString(), resolutionNote },
       },
     });
   }, { timeout: 30_000 });
