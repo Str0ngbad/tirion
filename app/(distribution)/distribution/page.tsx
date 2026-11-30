@@ -44,8 +44,7 @@ const DIST_COLUMNS: LensColumnMeta[] = [
   { id: "partNumber",       label: "Part #",           width: 100, align: "left",   sortable: false, filterable: false, dataType: "text"    },
   { id: "partName",         label: "Part Name",        width: 180, align: "left",   sortable: false, filterable: false, dataType: "text"    },
   { id: "woId",             label: "WO / Batch",       width: 90,  align: "left",   sortable: false, filterable: false, dataType: "text"    },
-  { id: "inventoryLoc",     label: "Inv. Location",    width: 120, align: "left",   sortable: false, filterable: false, dataType: "text"    },
-  { id: "inStock",          label: "In Stock",         width: 80,  align: "right",  sortable: false, filterable: false, dataType: "numeric" },
+  { id: "locStock",         label: "Location / Stock", width: 140, align: "left",   sortable: false, filterable: false, dataType: "text"    },
   { id: "totalProduced",    label: "Total Produced",   width: 100, align: "right",  sortable: false, filterable: false, dataType: "numeric" },
   { id: "demand",           label: "Demand",           width: 80,  align: "right",  sortable: false, filterable: false, dataType: "numeric" },
   { id: "priority",         label: "Priority",         width: 70,  align: "center", sortable: false, filterable: false, dataType: "numeric" },
@@ -237,7 +236,6 @@ function DistributionCard({
 }) {
   const produced = parseFloat(row.totalProduced);
   const demand = parseFloat(row.demandQty);
-  const inStock = parseFloat(row.inStockQty);
   const isShortfall = produced < demand;
 
   return (
@@ -254,9 +252,9 @@ function DistributionCard({
       <div className="flex-1 min-w-0 flex flex-col justify-center py-2.5 px-2.5">
         <span className="text-xs font-semibold leading-tight truncate" onMouseEnter={setTitleIfTruncated}>{row.partName}</span>
         <span className="text-[11px] font-mono text-muted-foreground leading-tight mt-0.5">{row.partNumber}</span>
-        {row.inventoryLocation && (
-          <span className="text-[10px] text-muted-foreground/60 leading-tight mt-0.5">{row.inventoryLocation}</span>
-        )}
+        <span className="text-[10px] text-muted-foreground/60 leading-tight mt-0.5">
+          {[row.inventoryLocation, `${parseFloat(row.inStockQty)} in stk`].filter(Boolean).join(" · ")}
+        </span>
       </div>
 
       {/* Quantities block */}
@@ -268,10 +266,6 @@ function DistributionCard({
         <div className="flex items-center justify-between gap-2 mt-0.5">
           <span className="text-[10px] text-muted-foreground">Demand</span>
           <span className="font-mono text-xs tabular-nums">{demand}</span>
-        </div>
-        <div className="flex items-center justify-between gap-2 mt-0.5">
-          <span className="text-[10px] text-muted-foreground/60">In Stock</span>
-          <span className="font-mono text-[10px] tabular-nums text-muted-foreground/70">{inStock}</span>
         </div>
       </div>
 
@@ -399,12 +393,15 @@ export default function DistributionPage() {
             {row.rowType === "Batch" ? `B-${row.batchId}` : `WO-${row.workOrderIds[0]}`}
           </span>
         );
-      case "inventoryLoc":
-        return row.inventoryLocation
-          ? <span className="text-xs">{row.inventoryLocation}</span>
-          : <span className="text-muted-foreground/40">—</span>;
-      case "inStock":
-        return <span className="tabular-nums text-xs text-muted-foreground/70">{parseFloat(row.inStockQty)}</span>;
+      case "locStock":
+        return (
+          <span className="flex flex-col leading-tight">
+            <span className="text-xs truncate" onMouseEnter={setTitleIfTruncated}>
+              {row.inventoryLocation ?? <span className="text-muted-foreground/40">—</span>}
+            </span>
+            <span className="text-[11px] tabular-nums text-muted-foreground/60">{parseFloat(row.inStockQty)} in stock</span>
+          </span>
+        );
       case "totalProduced": {
         const p = parseFloat(row.totalProduced);
         const d = parseFloat(row.demandQty);
