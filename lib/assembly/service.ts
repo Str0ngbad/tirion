@@ -1,4 +1,4 @@
-﻿import { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
 import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
 import {
@@ -17,7 +17,7 @@ const ASSEMBLE_CODE = "ASSEMBLE";
 // Waiting = component-readiness planning row (included per spec).
 const PIPELINE_STEP_STATES: StepState[] = ["Waiting", "Ready", "Started", "Blocked"];
 
-// â”€â”€â”€ getAssemblyViewData â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── getAssemblyViewData ──────────────────────────────────────────────────────
 
 export async function getAssemblyViewData(): Promise<AssemblyRow[]> {
   const wos = await prisma.workOrder.findMany({
@@ -123,10 +123,10 @@ export async function getAssemblyViewData(): Promise<AssemblyRow[]> {
   return rows;
 }
 
-// â”€â”€â”€ startAssembly â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── startAssembly ────────────────────────────────────────────────────────────
 
-// Transitions the Assemble step from Ready â†’ Started. Stamps startedAt.
-// Assembly WOs are always standalone â€” no batch behavior.
+// Transitions the Assemble step from Ready → Started. Stamps startedAt.
+// Assembly WOs are always standalone — no batch behavior.
 export async function startAssembly(
   workOrderId: number,
   actingUserId: number
@@ -179,10 +179,10 @@ export async function startAssembly(
   }, { timeout: 30_000 });
 }
 
-// â”€â”€â”€ completeAssembly â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── completeAssembly ─────────────────────────────────────────────────────────
 
-// completedQty >= demand â†’ Started â†’ Complete via completeStepAndAdvance (HR7).
-// completedQty < demand â†’ routes to the Phase 9 blocker seam.
+// completedQty >= demand → Started → Complete via completeStepAndAdvance (HR7).
+// completedQty < demand → routes to the Phase 9 blocker seam.
 export async function completeAssembly(
   workOrderId: number,
   completedQty: Prisma.Decimal,
@@ -248,7 +248,7 @@ export async function completeAssembly(
   }, { timeout: 30_000 });
 }
 
-// â”€â”€â”€ updateAssemblySubStatus â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── updateAssemblySubStatus ──────────────────────────────────────────────────
 
 // Sets or clears the sub-status + optional note on the Assemble step.
 // subStatusId=null clears; note=null clears note.
@@ -314,7 +314,7 @@ export async function updateAssemblySubStatus(
   }, { timeout: 30_000 });
 }
 
-// â”€â”€â”€ blockAssembly (Phase 9 seam) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── blockAssembly (Phase 9 seam) ─────────────────────────────────────────────
 
 // Single guarded seam for assembly blocker creation. Phase 9 replaces this body.
 // See BLOCKER_SEAMS.md.
