@@ -20,6 +20,15 @@ vi.mock("@/lib/db/client", () => ({
       findMany: vi.fn(),
       findUnique: vi.fn(),
     },
+    assemblerReviewFlag: {
+      findMany: vi.fn().mockResolvedValue([]),
+    },
+    blocker: {
+      findMany: vi.fn().mockResolvedValue([]),
+    },
+    definitionChangeFlag: {
+      findMany: vi.fn().mockResolvedValue([]),
+    },
     auditAction: {
       findUniqueOrThrow: vi.fn().mockResolvedValue({ auditActionId: 99 }),
     },
