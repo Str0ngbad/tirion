@@ -23,10 +23,12 @@ export type WeldChildItem = {
 
 export type WeldRow = {
   workOrderId: number;
+  // Whether the part is an Assembly (true → show components fraction + explode + child gate)
+  isAssembly: boolean;
   // Assembly number and name
   assemblyNumber: string;
   assemblyName: string;
-  // Component readiness (non-cancelled children: complete / total)
+  // Component readiness (non-cancelled children: complete / total; meaningful only when isAssembly)
   componentsComplete: number;
   componentsTotal: number;
   // Weld step

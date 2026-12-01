@@ -16,6 +16,7 @@ export type WeldChildItemWire = {
 
 export type WeldRowWire = {
   workOrderId: number;
+  isAssembly: boolean;
   assemblyNumber: string;
   assemblyName: string;
   componentsComplete: number;

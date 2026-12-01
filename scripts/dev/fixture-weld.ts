@@ -152,11 +152,29 @@ async function main() {
   });
   console.log(`  WO ${woC.workOrderId} (DEV-WLD-B): [ASSEMBLE(Complete,0), WELD(Ready,1)] — standard readiness`);
 
+  // ── Scenario 3: NON-ASSEMBLY WELD WO ─────────────────────────────────────────
+  // A Part (not Assembly) with a WELD step — candidacy relaxed, no child gate,
+  // Components Ready shows N/A, no explode control.
+
+  const partC = await prisma.part.create({
+    data: { partNumber: "DEV-WLD-C", partName: "Weld Fixture — Non-Assembly Part", partType: "Part", isActive: true },
+  });
+
+  // WO-D: single WELD step, Ready (no children, standard readiness)
+  const woD = await prisma.workOrder.create({
+    data: { projectId: project.projectId, partId: partC.partId, routingTemplateDefinitionId: rtId, quantity: new Prisma.Decimal(3), status: "Open", topLevelIndex: null },
+  });
+  await prisma.workOrderStep.create({
+    data: { workOrderId: woD.workOrderId, processTypeId: weldPT.processTypeId, stepIndex: 0, state: "Ready" },
+  });
+  console.log(`  WO ${woD.workOrderId} (DEV-WLD-C): WELD stepIndex=0, Ready — non-assembly part (N/A)`);
+
   console.log("\nDone — DEV-WLD fixture rows created.");
   console.log("\nExpected Weld Lens state:");
   console.log(`  DEV-WLD-A WO#${woA.workOrderId}: Waiting (1/2 children complete — child-gated)`);
   console.log(`  DEV-WLD-A WO#${woB.workOrderId}: Ready (2/2 children complete)`);
   console.log(`  DEV-WLD-B WO#${woC.workOrderId}: Ready (Assemble done, Weld is next step)`);
+  console.log(`  DEV-WLD-C WO#${woD.workOrderId}: Ready (non-assembly, Components Ready = N/A, no explode)`);
 }
 
 main()

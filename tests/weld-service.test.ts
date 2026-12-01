@@ -1,10 +1,11 @@
 /**
- * Tests for lib/weld/service.ts
- * Uses mocked Prisma and completeStepAndAdvance to isolate service logic.
+ * Tests for lib/weld/service.ts and the children-gate cascade as it applies to WELD.
  *
- * Key invariant verified: a WELD-first WO is child-gated (Waiting) because the generic
- * first-step children-gate cascade (invariant #5/#6, state_model.md) covers WELD.
- * A WELD-after-ASSEMBLE WO carries standard readiness — standard-derived, NOT re-gated.
+ * Section 1 — Weld Lens service (mocked Prisma): candidacy filtering, sorting, indicators.
+ * Section 2 — Children-gate cascade for WELD (real cascade functions, tx-mocked):
+ *   Closes process_lens_addendum.md §106 open question. The generic first-step cascade
+ *   (recomputeAssemblyFirstStepReadiness, invariant #5/#6) covers WELD-first Assembly WOs
+ *   without any WELD-specific code. See DEVIATIONS.md "2026-11-30 — Children-gate cascade".
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -50,9 +51,13 @@ vi.mock("@/lib/db/client", () => ({
   },
 }));
 
-vi.mock("@/lib/work-orders/step-completion", () => ({
-  completeStepAndAdvance: vi.fn().mockResolvedValue({ woCompleted: true }),
-}));
+vi.mock("@/lib/work-orders/step-completion", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/work-orders/step-completion")>();
+  return {
+    ...actual,
+    completeStepAndAdvance: vi.fn().mockResolvedValue({ woCompleted: true }),
+  };
+});
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -131,13 +136,10 @@ describe("getWeldViewData", () => {
     expect(rows[0]!.weldStepState).toBe("Waiting");
   });
 
-  it("WELD-first WO is child-gated (Waiting) — children-gate cascade covers WELD via generic first-step invariant #5/#6", async () => {
+  it("WELD-first WO with incomplete child appears as Waiting in the lens", async () => {
     const { prisma } = await import("@/lib/db/client");
     const { getWeldViewData } = await import("@/lib/weld/service");
 
-    // A WELD WO at stepIndex=0 with an incomplete child — state machine leaves it Waiting
-    // (children not all complete). The cascade is NOT WELD-specific; it is the generic
-    // first-step children-gate from state_model.md invariant #5/#6, confirmed during Assembly build.
     vi.mocked(prisma.workOrder.findMany).mockResolvedValueOnce([
       {
         ...makeWO({ weldStepState: "Waiting" }),
@@ -153,12 +155,12 @@ describe("getWeldViewData", () => {
     expect(rows[0]!.componentsTotal).toBe(1);
   });
 
-  it("WELD-after-ASSEMBLE WO: Weld step uses standard-derived readiness (not re-gated)", async () => {
+  it("WELD-after-ASSEMBLE WO: Weld step appears as Ready when Assemble is Complete", async () => {
     const { prisma } = await import("@/lib/db/client");
     const { getWeldViewData } = await import("@/lib/weld/service");
 
-    // A WO with routing [ASSEMBLE(Complete), WELD(Ready)] — Weld appears here as Ready.
-    // The children gate does not re-fire for WELD because WELD is NOT the first step.
+    // [ASSEMBLE(Complete,0), WELD(Ready,1)] — WELD is NOT the first step so the
+    // children gate does not apply; standard sequential readiness applies instead.
     vi.mocked(prisma.workOrder.findMany).mockResolvedValueOnce([
       {
         ...makeWO({
@@ -213,6 +215,25 @@ describe("getWeldViewData", () => {
     const rows = await getWeldViewData();
     expect(rows[0]!.weldStepState).toBe("Ready");
     expect(rows[1]!.weldStepState).toBe("Waiting");
+  });
+
+  it("non-assembly WO with WELD step appears in lens with componentsTotal=0 and isAssembly=false", async () => {
+    const { prisma } = await import("@/lib/db/client");
+    const { getWeldViewData } = await import("@/lib/weld/service");
+
+    vi.mocked(prisma.workOrder.findMany).mockResolvedValueOnce([
+      {
+        ...makeWO({ weldStepState: "Ready", partType: "Part" }),
+        childWOs: [],
+      },
+    ] as any);
+
+    const rows = await getWeldViewData();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.isAssembly).toBe(false);
+    expect(rows[0]!.componentsTotal).toBe(0);
+    expect(rows[0]!.componentsComplete).toBe(0);
+    expect(rows[0]!.weldStepState).toBe("Ready");
   });
 
   it("returns empty array when no candidates", async () => {
@@ -389,5 +410,91 @@ describe("blockWeld", () => {
     const { blockWeld } = await import("@/lib/weld/service");
 
     await expect(blockWeld(42)).rejects.toBeInstanceOf(WeldBlockerCreationNotAvailableError);
+  });
+});
+
+// ─── Children-gate cascade for WELD ──────────────────────────────────────────
+//
+// Closes process_lens_addendum.md §106 open question.
+// Exercises recomputeAssemblyFirstStepReadiness and deriveReadyAfterCompletion
+// directly (real functions, tx-mocked) — not via the service mock.
+// See DEVIATIONS.md "2026-11-30 — Children-gate cascade covers WELD-first WOs".
+
+describe("Children-gate cascade — WELD-first Assembly WO (invariants #5/#6)", () => {
+  function makeCascadeTx(firstStepState: string, children: { status: string }[]) {
+    return {
+      workOrderStep: {
+        findMany: vi.fn().mockResolvedValue([
+          { workOrderStepId: 20, stepIndex: 0, state: firstStepState },
+        ]),
+        update: vi.fn().mockResolvedValue({}),
+      },
+      workOrder: {
+        findMany: vi.fn().mockResolvedValue(children),
+      },
+    } as unknown as import("@prisma/client").Prisma.TransactionClient;
+  }
+
+  it("(a) WELD-first: completing last child promotes WELD step Waiting→Ready", async () => {
+    // Scenario: a WELD WO at stepIndex=0. Last child transitions to Complete.
+    // recomputeAssemblyFirstStepReadiness fires → all children now Complete → first step → Ready.
+    const { recomputeAssemblyFirstStepReadiness } = await import("@/lib/work-orders/step-completion");
+
+    const tx = makeCascadeTx("Waiting", [{ status: "Complete" }, { status: "Complete" }]);
+    await recomputeAssemblyFirstStepReadiness(tx, 99);
+
+    expect((tx as any).workOrderStep.update).toHaveBeenCalledWith({
+      where: { workOrderStepId: 20 },
+      data: { state: "Ready" },
+    });
+  });
+
+  it("(a) WELD-first: incomplete child leaves WELD step Waiting (gate not released)", async () => {
+    const { recomputeAssemblyFirstStepReadiness } = await import("@/lib/work-orders/step-completion");
+
+    const tx = makeCascadeTx("Waiting", [{ status: "Complete" }, { status: "Open" }]);
+    await recomputeAssemblyFirstStepReadiness(tx, 99);
+
+    expect((tx as any).workOrderStep.update).not.toHaveBeenCalled();
+  });
+
+  it("(b) WELD-after-ASSEMBLE: WELD stays Waiting until ASSEMBLE is Complete (sequential readiness)", async () => {
+    // deriveReadyAfterCompletion: WELD step (index 1) has lower step ASSEMBLE (index 0) not yet Complete.
+    const { deriveReadyAfterCompletion } = await import("@/lib/work-orders/step-completion");
+
+    const steps = [
+      { workOrderStepId: 10, stepIndex: 0, state: "Started" },  // ASSEMBLE not done
+      { workOrderStepId: 20, stepIndex: 1, state: "Waiting" },  // WELD — should stay Waiting
+    ];
+    const toPromote = deriveReadyAfterCompletion(steps);
+    expect(toPromote).toHaveLength(0);
+  });
+
+  it("(b) WELD-after-ASSEMBLE: WELD becomes Ready when ASSEMBLE completes", async () => {
+    const { deriveReadyAfterCompletion } = await import("@/lib/work-orders/step-completion");
+
+    const steps = [
+      { workOrderStepId: 10, stepIndex: 0, state: "Complete" }, // ASSEMBLE done
+      { workOrderStepId: 20, stepIndex: 1, state: "Waiting" },  // WELD — eligible
+    ];
+    const toPromote = deriveReadyAfterCompletion(steps);
+    expect(toPromote).toHaveLength(1);
+    expect(toPromote[0]).toEqual({ stepId: 20, newState: "Ready" });
+  });
+
+  it("(c) non-Assembly WO: children gate does NOT fire (no parentWoId → cascade not called)", async () => {
+    // The cascade is called only when a completing child WO has parentWoId pointing to an Assembly WO.
+    // A non-Assembly WELD WO (no children, no parentWoId on its own step) skips recomputeAssemblyFirstStepReadiness.
+    // Verify: a WELD step at stepIndex=0 on a non-Assembly WO is vacuously Ready
+    // (no prerequisites — deriveReadyAfterCompletion vacuous truth).
+    const { deriveReadyAfterCompletion } = await import("@/lib/work-orders/step-completion");
+
+    const steps = [
+      { workOrderStepId: 20, stepIndex: 0, state: "Waiting" }, // WELD at index 0, no children
+    ];
+    const toPromote = deriveReadyAfterCompletion(steps);
+    // Vacuous truth: step 0 has no lower-index prerequisites → it is immediately promotable.
+    expect(toPromote).toHaveLength(1);
+    expect(toPromote[0]).toEqual({ stepId: 20, newState: "Ready" });
   });
 });

@@ -46,7 +46,16 @@ import { Label } from "@/components/ui/label";
 
 // ─── Components Ready cell ────────────────────────────────────────────────────
 
-function ComponentsReadyCell({ complete, total }: { complete: number; total: number }) {
+function ComponentsReadyCell({
+  complete,
+  total,
+  isAssembly,
+}: {
+  complete: number;
+  total: number;
+  isAssembly: boolean;
+}) {
+  if (!isAssembly) return <span className="text-muted-foreground/40 text-xs">N/A</span>;
   if (total === 0) return <span className="text-muted-foreground/40 text-xs">—</span>;
 
   const pct = Math.round((complete / total) * 100);
@@ -311,7 +320,7 @@ function WeldCard({
   onStart,
   onOpenComplete,
 }: WeldCardProps) {
-  const hasChildren = row.children.length > 0;
+  const hasChildren = row.isAssembly && row.children.length > 0;
   const visibleChildren = showAllChildren
     ? row.children
     : row.children.filter((c) => c.status !== "Complete");
@@ -369,7 +378,7 @@ function WeldCard({
           className="shrink-0 flex flex-col justify-center border-l border-border/40 px-3 py-2"
           style={{ width: COL_PROJ_W }}
         >
-          <ComponentsReadyCell complete={row.componentsComplete} total={row.componentsTotal} />
+          <ComponentsReadyCell complete={row.componentsComplete} total={row.componentsTotal} isAssembly={row.isAssembly} />
           <div className="flex items-center gap-2 mt-1">
             <ProjectBadge
               projectNumbers={[row.projectNumber]}

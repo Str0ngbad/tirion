@@ -22,7 +22,6 @@ export async function getWeldViewData(): Promise<WeldRow[]> {
   const wos = await prisma.workOrder.findMany({
     where: {
       status: "Open",
-      part: { partType: "Assembly" },
       project: { status: "Active" },
       steps: {
         some: {
@@ -32,7 +31,7 @@ export async function getWeldViewData(): Promise<WeldRow[]> {
       },
     },
     include: {
-      part: { select: { partNumber: true, partName: true } },
+      part: { select: { partNumber: true, partName: true, partType: true } },
       project: { select: { projectId: true, projectNumber: true, color: true } },
       steps: {
         include: {
@@ -84,10 +83,11 @@ export async function getWeldViewData(): Promise<WeldRow[]> {
 
   const rows: WeldRow[] = wos.map((wo) => {
     const weldStep = wo.steps.find((s) => s.processType.processCode === WELD_CODE)!;
-    const componentsTotal = wo.childWOs.length;
-    const componentsComplete = wo.childWOs.filter((c) => c.status === "Complete").length;
+    const isAssembly = wo.part.partType === "Assembly";
+    const componentsTotal = isAssembly ? wo.childWOs.length : 0;
+    const componentsComplete = isAssembly ? wo.childWOs.filter((c) => c.status === "Complete").length : 0;
 
-    const children: WeldChildItem[] = wo.childWOs.map((c) => {
+    const children: WeldChildItem[] = isAssembly ? wo.childWOs.map((c) => {
       const activeStepObj = c.steps.find(
         (s) => s.state !== "Complete" && s.state !== "Skipped"
       );
@@ -101,10 +101,11 @@ export async function getWeldViewData(): Promise<WeldRow[]> {
         projectColor: c.project.color ?? null,
         activeStep: activeStepObj?.processType.processName ?? null,
       };
-    });
+    }) : [];
 
     return {
       workOrderId: wo.workOrderId,
+      isAssembly,
       assemblyNumber: wo.part.partNumber,
       assemblyName: wo.part.partName,
       componentsComplete,
@@ -163,7 +164,6 @@ export async function startWeld(
   const wo = await prisma.workOrder.findUnique({
     where: { workOrderId },
     include: {
-      part: { select: { partType: true } },
       project: { select: { status: true } },
       steps: {
         include: { processType: { select: { processCode: true } } },
@@ -174,7 +174,6 @@ export async function startWeld(
 
   if (!wo) throw new WONotWeldCandidateError(workOrderId, "work order not found");
   if (wo.status !== "Open") throw new WONotWeldCandidateError(workOrderId, `status is ${wo.status}`);
-  if (wo.part.partType !== "Assembly") throw new WONotWeldCandidateError(workOrderId, "part is not Assembly type");
   if (wo.project.status !== "Active") throw new WONotWeldCandidateError(workOrderId, "project is not Active");
 
   const weldStep = wo.steps.find((s) => s.processType.processCode === WELD_CODE);
@@ -221,7 +220,6 @@ export async function completeWeld(
   const wo = await prisma.workOrder.findUnique({
     where: { workOrderId },
     include: {
-      part: { select: { partType: true } },
       project: { select: { status: true } },
       steps: {
         include: { processType: { select: { processCode: true } } },
@@ -232,7 +230,6 @@ export async function completeWeld(
 
   if (!wo) throw new WONotWeldCandidateError(workOrderId, "work order not found");
   if (wo.status !== "Open") throw new WONotWeldCandidateError(workOrderId, `status is ${wo.status}`);
-  if (wo.part.partType !== "Assembly") throw new WONotWeldCandidateError(workOrderId, "part is not Assembly type");
   if (wo.project.status !== "Active") throw new WONotWeldCandidateError(workOrderId, "project is not Active");
 
   const weldStep = wo.steps.find((s) => s.processType.processCode === WELD_CODE);
