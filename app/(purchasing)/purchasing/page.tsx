@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useCallback, useRef } from "react";
+import React, { useState, useMemo, useCallback, useRef, useEffect } from "react";
 import { toast } from "sonner";
 import {
   usePurchasingViewData,
@@ -21,6 +21,8 @@ import { ProjectBadge } from "@/components/lens/project-badge";
 import { IndicatorCell, type Indicator } from "@/components/lens/indicator-cell";
 import { formatDate, formatCardDate, setTitleIfTruncated } from "@/lib/lens/date-utils";
 import { purchaseStepDisplayLabel } from "@/lib/purchasing/display";
+import { groupRows } from "@/lib/purchasing/group-rows";
+import type { VendorGroup, MatSubGroup } from "@/lib/purchasing/group-rows";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -164,48 +166,7 @@ function getSortVal(row: PurchasingRowWire, col: ColId): string | number {
 }
 
 // ─── Grouping ─────────────────────────────────────────────────────────────────
-
-type MatSubGroup = {
-  materialSpecName: string;
-  rows: PurchasingRowWire[];
-};
-
-type VendorGroup = {
-  vendorName: string;
-  subGroups: MatSubGroup[];
-};
-
-function groupRows(rows: PurchasingRowWire[]): VendorGroup[] {
-  // Sort by Priority (asc, nulls last) then Due Date (asc, nulls last)
-  const sorted = [...rows].sort((a, b) => {
-    const pa = a.priority ?? 9999;
-    const pb = b.priority ?? 9999;
-    if (pa !== pb) return pa - pb;
-    const da = a.dueDate ?? "9999-99-99";
-    const db = b.dueDate ?? "9999-99-99";
-    return da < db ? -1 : da > db ? 1 : 0;
-  });
-
-  const vendorMap = new Map<string, Map<string, PurchasingRowWire[]>>();
-  for (const row of sorted) {
-    const vendor = row.effectiveVendorName ?? "(No Vendor)";
-    const material = row.materialSpecName ?? "(No Material)";
-    if (!vendorMap.has(vendor)) vendorMap.set(vendor, new Map());
-    const matMap = vendorMap.get(vendor)!;
-    if (!matMap.has(material)) matMap.set(material, []);
-    matMap.get(material)!.push(row);
-  }
-
-  const result: VendorGroup[] = [];
-  for (const [vendorName, matMap] of vendorMap) {
-    const subGroups: MatSubGroup[] = [];
-    for (const [materialSpecName, rows] of matMap) {
-      subGroups.push({ materialSpecName, rows });
-    }
-    result.push({ vendorName, subGroups });
-  }
-  return result;
-}
+// groupRows, VendorGroup, MatSubGroup live in lib/purchasing/group-rows.ts
 
 // ─── Sub-status helpers ───────────────────────────────────────────────────────
 
@@ -897,6 +858,18 @@ export default function PurchasingPage() {
     });
   }, []);
 
+  // Prune stale entries from grid collapsed-vendor set when groupedView changes (same
+  // race guard as the card view — see collapsedCardVendors pruning below).
+  useEffect(() => {
+    setCollapsedGridVendors((prev) => {
+      if (prev.size === 0) return prev;
+      const liveVendors = new Set(groupedView.map((vg) => vg.vendorName));
+      const pruned = new Set([...prev].filter((name) => liveVendors.has(name)));
+      if (pruned.size === prev.size) return prev;
+      return pruned;
+    });
+  }, [groupedView]);
+
   const [gridColumnOrder, setGridColumnOrder] = useState<string[]>(() => PUR_COLUMNS.map((c) => c.id));
 
   // Sorted flat rows for grid sort mode (collapses grouping, mirrors old GridView behavior)
@@ -1006,6 +979,20 @@ export default function PurchasingPage() {
       return next;
     });
   }, []);
+
+  // Keep collapsedCardVendors pruned to only vendors that exist in groupedView.
+  // A vendor that disappears mid-cascade (all rows left the lens) and then reappears
+  // (sibling row still present after refetch settles) would otherwise stay collapsed
+  // if the user accidentally clicked the toggle during the cascade window.
+  useEffect(() => {
+    setCollapsedCardVendors((prev) => {
+      if (prev.size === 0) return prev;
+      const liveVendors = new Set(groupedView.map((vg) => vg.vendorName));
+      const pruned = new Set([...prev].filter((name) => liveVendors.has(name)));
+      if (pruned.size === prev.size) return prev; // no change — avoid re-render
+      return pruned;
+    });
+  }, [groupedView]);
 
   // Pre-flattened card groups: same structure as lensGroups (header-only vendor groups +
   // row-bearing material subgroups with expanded:true) but with card-specific header rendering.
