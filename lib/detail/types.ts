@@ -262,6 +262,7 @@ export type WOLayerData = {
   dueDate: Date | null;
   lastActivityAt: Date | null;
   demandQty: Decimal;
+  plannedQty: Decimal;
   quantity: Decimal;
   partId: number;
   partNumber: string;

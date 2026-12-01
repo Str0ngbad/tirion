@@ -399,6 +399,39 @@ describe("getWorkOrderDetail", () => {
     const result = await getWorkOrderDetail(1001);
     expect(result.process.PURCHASE).toBeUndefined();
   });
+
+  it("WO layer plannedQty falls back to demand when plannedQuantity is null", async () => {
+    setupCommonMocks();
+    mockPrisma.workOrder.findUniqueOrThrow.mockResolvedValue(
+      makeWOFixture({ quantity: new Prisma.Decimal(50) })
+    );
+
+    const result = await getWorkOrderDetail(1001);
+    expect(result.wo.demandQty.toNumber()).toBe(50);
+    expect(result.wo.plannedQty.toNumber()).toBe(50);
+  });
+
+  it("WO layer plannedQty shows overage when WO.plannedQuantity is set", async () => {
+    setupCommonMocks();
+    mockPrisma.workOrder.findUniqueOrThrow.mockResolvedValue(
+      makeWOFixture({ quantity: new Prisma.Decimal(50), plannedQuantity: new Prisma.Decimal(60) })
+    );
+
+    const result = await getWorkOrderDetail(1001);
+    expect(result.wo.demandQty.toNumber()).toBe(50);
+    expect(result.wo.plannedQty.toNumber()).toBe(60);
+  });
+
+  it("PURCHASE plannedQty for standalone WO uses wo.plannedQuantity when set", async () => {
+    setupCommonMocks();
+    mockPrisma.workOrder.findUniqueOrThrow.mockResolvedValue(
+      makeWOFixture({ quantity: new Prisma.Decimal(50), plannedQuantity: new Prisma.Decimal(60) })
+    );
+
+    const result = await getWorkOrderDetail(1001);
+    expect(result.process.PURCHASE?.demandQty.toNumber()).toBe(50);
+    expect(result.process.PURCHASE?.plannedQty.toNumber()).toBe(60);
+  });
 });
 
 // ─── getBatchDetail ───────────────────────────────────────────────────────────

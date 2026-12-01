@@ -19,6 +19,7 @@ import { buildAssemblyProcess } from "./process-builders/assembly";
 import { fetchMachineHistory } from "@/lib/queries/machine-history";
 import type { WorkOrderDetail, DetailRoutingStep, BatchContextData } from "./types";
 import { Prisma } from "@prisma/client";
+import { effectivePlanned } from "@/lib/work-orders/planned-quantity";
 
 const PURCHASE_CODE = "PURCHASE";
 const RECEIVE_CODE = "RECEIVE";
@@ -236,7 +237,7 @@ export async function getWorkOrderDetail(
         materialCost: wo.part.partCost,
         costUpdatedAt: wo.part.partCostUpdatedAt,
         demandQty: wo.quantity,
-        plannedQty: wo.batch?.plannedQuantity ?? wo.quantity,
+        plannedQty: effectivePlanned(wo, wo.batch ?? null),
       })
     : undefined;
 
@@ -417,6 +418,7 @@ export async function getWorkOrderDetail(
       priority: wo.priority,
       dueDate: wo.dueDate,
       demandQty: wo.quantity,
+      plannedQty: effectivePlanned(wo, wo.batch ?? null),
       quantity: wo.quantity,
       partId: wo.partId,
       partNumber: wo.part.partNumber,

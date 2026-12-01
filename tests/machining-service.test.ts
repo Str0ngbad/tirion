@@ -102,13 +102,12 @@ function makeWO(overrides: Partial<{
     quantity,
     priority: null,
     dueDate: null,
-    project: { status: "Active" },
+    project: { status: "Active", projectId: 10, projectNumber: "P-10", color: null },
     steps: [PURCHASE_STEP, RECEIVE_STEP, machineStep],
     supplyOrderAllocations: [],
     part: { partId: 5, partNumber: "P-001", partName: "Shaft", stockSize: null, materialSpec: null, blankLength: null, procurementCategory: null },
     batch: null,
-    plannedQuantity: null,
-    project: { status: "Active", projectId: 10, projectNumber: "P-10", color: null },
+    plannedQuantity: null as Prisma.Decimal | null,
   };
 }
 
