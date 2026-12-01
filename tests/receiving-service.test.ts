@@ -152,9 +152,11 @@ function makeViewWO(overrides: Record<string, unknown> = {}) {
     workOrderId: 1,
     status: "Open",
     batchId: null,
+    batch: null,
     priority: null,
     dueDate: null,
     quantity: new Prisma.Decimal(5),
+    plannedQuantity: null,
     part: { partId: 1, partNumber: "P-001", partName: "Part One", stockSize: "1in x 12ft", vendorPartNumber: "VP-001" },
     project: { projectId: 10, projectNumber: "P10", color: null },
     steps: [
@@ -204,9 +206,10 @@ describe("getReceivingViewData", () => {
     expect(result.supplyOrders[0]!.groupETA).toEqual(new Date("2026-03-01"));
   });
 
-  it("deduplicates SO headers when batch and standalone share the same SO", async () => {
-    const batchMember1 = makeViewWO({ workOrderId: 1, batchId: 5 });
-    const batchMember2 = { ...makeViewWO({ workOrderId: 2, batchId: 5 }), supplyOrderAllocations: batchMember1.supplyOrderAllocations };
+  it("deduplicates SO headers when batch members share the same SO", async () => {
+    const sharedBatch = { batchId: 5, plannedQuantity: null, totalQuantity: new Prisma.Decimal(10), priority: null, dueDate: null };
+    const batchMember1 = makeViewWO({ workOrderId: 1, batchId: 5, batch: sharedBatch });
+    const batchMember2 = { ...makeViewWO({ workOrderId: 2, batchId: 5, batch: sharedBatch }), supplyOrderAllocations: batchMember1.supplyOrderAllocations };
     mockPrisma.workOrder.findMany.mockResolvedValue([batchMember1, batchMember2]);
 
     const result = await getReceivingViewData();
@@ -216,6 +219,42 @@ describe("getReceivingViewData", () => {
     expect(result.rows[0]!.rowType).toBe("Batch");
     expect(result.supplyOrders).toHaveLength(1);
     expect(result.supplyOrders[0]!.vendorName).toBe("Acme Metals");
+  });
+
+  it("uses standalone WO.plannedQuantity as quantity when set", async () => {
+    const wo = makeViewWO({ plannedQuantity: new Prisma.Decimal(8) });
+    mockPrisma.workOrder.findMany.mockResolvedValue([wo]);
+
+    const result = await getReceivingViewData();
+    expect(result.rows[0]!.quantity.toString()).toBe("8");
+  });
+
+  it("falls back to WO demand as quantity when standalone has no plannedQuantity", async () => {
+    const wo = makeViewWO();
+    mockPrisma.workOrder.findMany.mockResolvedValue([wo]);
+
+    const result = await getReceivingViewData();
+    expect(result.rows[0]!.quantity.toString()).toBe("5");
+  });
+
+  it("uses batch.plannedQuantity as quantity when batch has an overage planned", async () => {
+    const batch = { batchId: 7, plannedQuantity: new Prisma.Decimal(12), totalQuantity: new Prisma.Decimal(10), priority: null, dueDate: null };
+    const batchMember1 = makeViewWO({ workOrderId: 1, batchId: 7, batch, quantity: new Prisma.Decimal(5) });
+    const batchMember2 = makeViewWO({ workOrderId: 2, batchId: 7, batch, quantity: new Prisma.Decimal(5) });
+    mockPrisma.workOrder.findMany.mockResolvedValue([batchMember1, batchMember2]);
+
+    const result = await getReceivingViewData();
+    expect(result.rows[0]!.quantity.toString()).toBe("12");
+  });
+
+  it("falls back to totalQuantity as batch quantity when no batch plannedQuantity", async () => {
+    const batch = { batchId: 7, plannedQuantity: null, totalQuantity: new Prisma.Decimal(10), priority: null, dueDate: null };
+    const batchMember1 = makeViewWO({ workOrderId: 1, batchId: 7, batch, quantity: new Prisma.Decimal(5) });
+    const batchMember2 = makeViewWO({ workOrderId: 2, batchId: 7, batch, quantity: new Prisma.Decimal(5) });
+    mockPrisma.workOrder.findMany.mockResolvedValue([batchMember1, batchMember2]);
+
+    const result = await getReceivingViewData();
+    expect(result.rows[0]!.quantity.toString()).toBe("10");
   });
 
   it("returns empty rows and supplyOrders when no WOs match", async () => {

@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
 import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
+import { effectivePlanned } from "@/lib/work-orders/planned-quantity";
 import { stampStaged, stampStagedFields } from "@/lib/work-orders/step-distribution";
 import {
   WONotFoundError,
@@ -159,7 +160,7 @@ export async function getReceivingViewData(): Promise<ReceivingViewData> {
       nextProcess: deriveNextProcess(first.steps, RECEIVE_CODE),
       priority,
       dueDate,
-      quantity: totalQty,
+      quantity: effectivePlanned(first, first.batch ?? null),
       routingSteps: first.steps.map((s) => ({
         stepIndex: s.stepIndex,
         processTypeName: s.processType.processName,
@@ -220,7 +221,7 @@ export async function getReceivingViewData(): Promise<ReceivingViewData> {
       nextProcess: deriveNextProcess(wo.steps, RECEIVE_CODE),
       priority: wo.priority,
       dueDate: wo.dueDate,
-      quantity: wo.quantity,
+      quantity: effectivePlanned(wo, null),
       routingSteps: wo.steps.map((s) => ({
         stepIndex: s.stepIndex,
         processTypeName: s.processType.processName,
