@@ -7,7 +7,13 @@
 
 ## app/
 
+- app/(3d-print)/3d-print/page.tsx — default export
+- app/(assembly)/assembly/page.tsx — default export
 - app/(batching)/batching/page.tsx — default export
+- app/(blacken)/blacken/page.tsx — default export
+- app/(distribution)/distribution/page.tsx — default export
+- app/(machining)/machining/page.tsx — default export
+- app/(paint)/paint/page.tsx — default export
 - app/(projects)/projects/[id]/_components/active-summary.tsx — exports: ActiveSummary
 - app/(projects)/projects/[id]/edit/_components/bom-tree-preview.tsx — exports: BomTreePreview
 - app/(projects)/projects/[id]/edit/_components/color-picker.tsx — exports: ColorPickerPopover,ColorSwatch
@@ -22,21 +28,51 @@
 - app/(purchasing)/purchasing/page.tsx — default export
 - app/(receiving)/receiving/page.tsx — default export
 - app/(stock-fulfillment)/stock-fulfillment/page.tsx — default export
+- app/(weld)/weld/page.tsx — default export
 - app/_lib/use-truncated-title.ts — exports: useTruncatedTitle
+- app/api/v1/3d-print/route.ts — route handlers: GET
+- app/api/v1/3d-print/wos/[id]/block/route.ts — route handlers: POST
+- app/api/v1/3d-print/wos/[id]/complete/route.ts — route handlers: POST
+- app/api/v1/3d-print/wos/[id]/operator/route.ts — route handlers: POST
+- app/api/v1/3d-print/wos/[id]/start/route.ts — route handlers: POST
 - app/api/v1/assemblies/[id]/bom-tree/route.ts — route handlers: GET
+- app/api/v1/assembly/route.ts — route handlers: GET
+- app/api/v1/assembly/wos/[id]/block/route.ts — route handlers: POST
+- app/api/v1/assembly/wos/[id]/complete/route.ts — route handlers: POST
+- app/api/v1/assembly/wos/[id]/dcf/[flagId]/resolve/route.ts — route handlers: POST
+- app/api/v1/assembly/wos/[id]/flag/resolve/route.ts — route handlers: POST
+- app/api/v1/assembly/wos/[id]/flag/route.ts — route handlers: POST
+- app/api/v1/assembly/wos/[id]/start/route.ts — route handlers: POST
+- app/api/v1/assembly/wos/[id]/sub-status/route.ts — route handlers: POST
 - app/api/v1/batches/[id]/detail/route.ts — route handlers: GET
 - app/api/v1/batching/batches/[batchId]/planned-qty/route.ts — route handlers: PATCH
 - app/api/v1/batching/confirm-draft/route.ts — route handlers: POST
 - app/api/v1/batching/route.ts — route handlers: GET
+- app/api/v1/blacken/route.ts — route handlers: GET
+- app/api/v1/blacken/wos/[id]/block/route.ts — route handlers: POST
+- app/api/v1/blacken/wos/[id]/receive/route.ts — route handlers: POST
+- app/api/v1/blacken/wos/[id]/send/route.ts — route handlers: POST
 - app/api/v1/bom-edges/[id]/route.ts — route handlers: DELETE,PATCH
 - app/api/v1/bom-edges/bulk-delete/route.ts — route handlers: POST
 - app/api/v1/bom-edges/route.ts — route handlers: POST
+- app/api/v1/distribution/route.ts — route handlers: GET
+- app/api/v1/distribution/wos/[id]/block/route.ts — route handlers: POST
+- app/api/v1/distribution/wos/[id]/distribute/route.ts — route handlers: POST
 - app/api/v1/health/route.ts — route handlers: GET
+- app/api/v1/machining/route.ts — route handlers: GET
+- app/api/v1/machining/wos/[id]/block/route.ts — route handlers: POST
+- app/api/v1/machining/wos/[id]/complete/route.ts — route handlers: POST
+- app/api/v1/machining/wos/[id]/operator/route.ts — route handlers: POST
+- app/api/v1/machining/wos/[id]/start/route.ts — route handlers: POST
+- app/api/v1/machining/wos/[id]/sub-status/route.ts — route handlers: POST
 - app/api/v1/material-specs/[id]/audit-log/route.ts — route handlers: GET
 - app/api/v1/material-specs/[id]/deactivate/route.ts — route handlers: POST
 - app/api/v1/material-specs/[id]/reactivate/route.ts — route handlers: POST
 - app/api/v1/material-specs/[id]/route.ts — route handlers: GET,PATCH
 - app/api/v1/material-specs/route.ts — route handlers: GET,POST
+- app/api/v1/paint/route.ts — route handlers: GET
+- app/api/v1/paint/wos/[id]/block/route.ts — route handlers: POST
+- app/api/v1/paint/wos/[id]/complete/route.ts — route handlers: POST
 - app/api/v1/parts/[id]/audit-log/route.ts — route handlers: GET
 - app/api/v1/parts/[id]/bom-children/route.ts — route handlers: GET
 - app/api/v1/parts/[id]/bom-parents/route.ts — route handlers: GET
@@ -107,6 +143,10 @@
 - app/api/v1/vendors/route.ts — route handlers: GET,POST
 - app/api/v1/views/[id]/route.ts — route handlers: DELETE,GET,PATCH
 - app/api/v1/views/route.ts — route handlers: GET,POST
+- app/api/v1/weld/route.ts — route handlers: GET
+- app/api/v1/weld/wos/[id]/block/route.ts — route handlers: POST
+- app/api/v1/weld/wos/[id]/complete/route.ts — route handlers: POST
+- app/api/v1/weld/wos/[id]/start/route.ts — route handlers: POST
 - app/api/v1/work-orders/[id]/detail/route.ts — route handlers: GET
 - app/api/v1/work-orders/[id]/notes/[noteId]/route.ts — route handlers: PATCH
 - app/api/v1/work-orders/[id]/notes/route.ts — route handlers: GET,POST
@@ -294,15 +334,21 @@
 
 ## lib/
 
+- lib/api/assembly.ts — exports: useAssemblySubStatuses,useAssemblyViewData,useBlockAssembly,useCompleteAssembly,useCreateAssemblerReviewFlag,useResolveAssemblerReviewFlag,useStartAssembly,useUpdateAssemblySubStatus
 - lib/api/auth.ts — exports: requireUser
 - lib/api/batching.ts — exports: useBatchingViewData,useConfirmDraft,useUpdatePlannedQty
+- lib/api/blacken.ts — exports: useBlackenViewData,useBlockBlacken,useReceiveFromBlackener,useSendToBlackener
 - lib/api/bom.ts — exports: useAddBomChild,useBomTree,useBulkRemoveBomChildren,useRemoveBomChild,useUpdateBomQuantity
 - lib/api/client-error.ts
 - lib/api/client.ts — exports: CURRENT_USER_ID,CURRENT_USER_ROLE,apiFetch
 - lib/api/detail-panel.ts — exports: useAddStepNote,useAddWONote,useBatchDetail,useEditWONote,useStepNotes,useVendorList,useWorkOrderDetail
+- lib/api/distribution.ts — exports: useBlockDistribution,useDistribute,useDistributionViewData
 - lib/api/errors.ts — exports: handleApiError
+- lib/api/machining.ts — exports: useBlockMachining,useCompleteMachining,useMachiningViewData,useSetOperatorAssignment,useStartMachining,useUpdateMachiningSubStatus
 - lib/api/material-specs.ts — exports: useCreateMaterialSpec,useDeactivateMaterialSpec,useMaterialSpec,useMaterialSpecAuditLog,useMaterialSpecs,useReactivateMaterialSpec,useUpdateMaterialSpec
+- lib/api/paint.ts — exports: useBlockPaint,useCompletePaint,usePaintViewData
 - lib/api/parts.ts — exports: useAllActiveParts,useAssemblies,useBomChildren,useBomParents,useCreatePart,useDistinctValues,usePart,usePartAuditLog,usePartOpenWos,usePartsGrid,useProcessTypes,useSetPartActive,useUpdateInventoryLocation,useUpdatePart,useUpdateStockCount
+- lib/api/print-3d.ts — exports: useBlockPrint3D,useCompletePrint3D,usePrint3DViewData,useSetPrint3DOperator,useStartPrint3D
 - lib/api/process-type-sub-statuses.ts — exports: useCreateProcessTypeSubStatus,useDeactivateProcessTypeSubStatus,useProcessTypeSubStatus,useProcessTypeSubStatusAuditLog,useProcessTypeSubStatuses,useReactivateProcessTypeSubStatus,useReorderProcessTypeSubStatuses,useUpdateProcessTypeSubStatus
 - lib/api/process-types.ts — exports: useProcessTypeAuditLog,useProcessTypeDetail,useProcessTypes,useUpdateProcessType
 - lib/api/procurement-categories.ts — exports: useCreateProcurementCategory,useDeactivateProcurementCategory,useProcurementCategories,useProcurementCategory,useProcurementCategoryAuditLog,useReactivateProcurementCategory,useReorderProcurementCategories,useUpdateProcurementCategory
@@ -315,10 +361,15 @@
 - lib/api/users.ts — exports: useCreateUser,useDeactivateUser,useReactivateUser,useUpdateUser,useUser,useUserAuditLog,useUsers
 - lib/api/vendors.ts — exports: useCreateVendor,useDeactivateVendor,useReactivateVendor,useUpdateVendor,useVendor,useVendorAuditLog,useVendors
 - lib/api/views.ts — exports: useCreateView,useDeleteView,useUpdateView,useViews
+- lib/api/weld.ts — exports: useBlockWeld,useCompleteWeld,useStartWeld,useWeldViewData
+- lib/assembly/service.ts — exports: blockAssembly,completeAssembly,createAssemblerReviewFlag,getAssemblyViewData,resolveAssemblerReviewFlag,startAssembly,updateAssemblySubStatus
+- lib/assembly/types.ts
 - lib/audit/mutateWithAudit.ts — exports: mutateWithAudit
 - lib/batching/schemas.ts — exports: BatchAssignmentSchema,ConfirmDraftSchema,UpdatePlannedQtySchema
 - lib/batching/service.ts — exports: confirmDraft,deriveProductionState,getBatchingViewData,updatePlannedQty
 - lib/batching/types.ts
+- lib/blacken/service.ts — exports: blockBlacken,getBlackenViewData,receiveFromBlackener,sendToBlackener
+- lib/blacken/types.ts
 - lib/bom/buildable-helpers.ts — exports: buildableCountForAllAssemblies
 - lib/bom/client-validation.ts — exports: DEPTH_HARD,DEPTH_SOFT,computeAddDepth,findCycleChain,partMatchesQuery,rankPartMatch,wouldCreateCycle
 - lib/bom/cte-helpers.ts — exports: detectCycle,getMaxAncestorDepth,getMaxDescendantDepth
@@ -332,17 +383,31 @@
 - lib/db/p2002.ts — exports: isP2002OnComposite,isP2002OnField
 - lib/detail/batch-detail-service.ts — exports: getBatchDetail
 - lib/detail/builders.ts — exports: buildBatchAuditLog,buildBlocker,buildDefinitionFlags,buildIndicators,buildPartAuditLog,buildPartLayer,buildWOAuditLog,buildWONotes,costStale
+- lib/detail/process-builders/assembly.ts — exports: buildAssemblyProcess
+- lib/detail/process-builders/blacken.ts — exports: buildBlackenProcess
+- lib/detail/process-builders/distribution.ts — exports: buildDistributionProcess
+- lib/detail/process-builders/machine.ts — exports: buildMachineProcess
+- lib/detail/process-builders/paint.ts — exports: buildPaintProcess
+- lib/detail/process-builders/print-3d.ts — exports: buildPrint3DProcess
 - lib/detail/process-builders/purchase.ts — exports: buildPurchaseProcess
 - lib/detail/process-builders/receive.ts — exports: buildReceiveProcess
 - lib/detail/types.ts
 - lib/detail/wo-detail-service.ts — exports: getWorkOrderDetail
+- lib/distribution/service.ts — exports: blockDistribution,distribute,getDistributionViewData
+- lib/distribution/types.ts
+- lib/errors/assembly-errors.ts
 - lib/errors/auth.ts
 - lib/errors/base.ts
 - lib/errors/batching-errors.ts
+- lib/errors/blacken-errors.ts
 - lib/errors/bom.ts
+- lib/errors/distribution-errors.ts
 - lib/errors/index.ts
+- lib/errors/machining-errors.ts
 - lib/errors/material-spec.ts
+- lib/errors/paint-errors.ts
 - lib/errors/part.ts
+- lib/errors/print-3d-errors.ts
 - lib/errors/process-type-sub-status.ts
 - lib/errors/process-type.ts
 - lib/errors/procurement-category.ts
@@ -355,6 +420,7 @@
 - lib/errors/user.ts
 - lib/errors/vendor.ts
 - lib/errors/view.ts
+- lib/errors/weld-errors.ts
 - lib/errors/wo-notes.ts
 - lib/grids/filter-builder.ts — exports: buildPartWhereClause
 - lib/grids/schemas.ts — exports: GridQueryBodySchema
@@ -365,12 +431,18 @@
 - lib/lens/filter-utils.ts — exports: filterTooltip
 - lib/lens/types.ts
 - lib/logger.ts — exports: logger
+- lib/machining/service.ts — exports: blockMachining,completeMachining,getMachiningViewData,previousProductionHistory,setOperatorAssignment,startMachining,updateMachiningSubStatus
+- lib/machining/types.ts
 - lib/material-specs/schemas.ts — exports: CreateMaterialSpecSchema,ListMaterialSpecsQuerySchema,MaterialSpecWithCountsSchema,MaterialSpecWithPartsSchema,UpdateMaterialSpecSchema
 - lib/material-specs/service.ts — exports: createMaterialSpec,deactivateMaterialSpec,getMaterialSpec,listMaterialSpecs,reactivateMaterialSpec,updateMaterialSpec
 - lib/material-specs/types.ts
+- lib/paint/service.ts — exports: blockPaint,completePaint,getPaintViewData
+- lib/paint/types.ts
 - lib/parts/schemas.ts — exports: CreatePartSchema,ListPartsQuerySchema,PartDetailSchema,PartRowSchema,UpdateInventoryLocationSchema,UpdatePartSchema,UpdateStockCountSchema
 - lib/parts/service.ts — exports: createPart,deactivatePart,getPart,listParts,queryPartsGrid,reactivatePart,updateInventoryLocation,updatePart,updateStockCount
 - lib/parts/types.ts
+- lib/print-3d/service.ts — exports: blockPrint3D,completePrint3D,getPrint3DViewData,setPrint3DOperator,startPrint3D
+- lib/print-3d/types.ts
 - lib/process-type-sub-statuses/schemas.ts — exports: CreateProcessTypeSubStatusSchema,ListProcessTypeSubStatusesQuerySchema,ProcessTypeSubStatusSchema,UpdateProcessTypeSubStatusSchema
 - lib/process-type-sub-statuses/service.ts — exports: createProcessTypeSubStatus,deactivateProcessTypeSubStatus,getProcessTypeSubStatus,listProcessTypeSubStatuses,reactivateProcessTypeSubStatus,reorderProcessTypeSubStatuses,updateProcessTypeSubStatus
 - lib/process-type-sub-statuses/types.ts
@@ -385,6 +457,7 @@
 - lib/purchasing/schemas.ts — exports: CreateSupplyOrderSchema,MarkOnHandSchema,SetVendorOverrideSchema,UpdateSubStatusSchema
 - lib/purchasing/service.ts — exports: createSupplyOrder,getPurchasingViewData,markOnHand,setVendorOverride,updateSubStatus
 - lib/purchasing/types.ts
+- lib/queries/machine-history.ts — exports: fetchMachineHistory
 - lib/receiving/service.ts — exports: clearLineException,getReceivingViewData,markReceived,setLineException,stageReceiveForWO,updateLineETA,updateReceiveSubStatus,updateSupplyOrderGroupETA
 - lib/receiving/types.ts — exports: PARTIAL_REASONS
 - lib/routing-templates/schemas.ts — exports: CreateRoutingTemplateSchema,ListRoutingTemplatesQuerySchema,RoutingTemplateStepInputSchema,UpdateRoutingTemplateSchema
@@ -393,6 +466,7 @@
 - lib/stock-fulfillment/schemas.ts — exports: FulfillFromStockSchema,PassThroughSchema,ReconcileStockSchema,ReleaseAllSchema,ReleaseProjectSchema,SfFiltersSchema
 - lib/stock-fulfillment/service.ts — exports: fulfillFromStock,getDescendantWoIds,getSfViewData,locationSortedProject,passThrough,reconcileStock,releaseAll,releaseProject
 - lib/stock-fulfillment/types.ts
+- lib/types/step-state.ts
 - lib/users/schemas.ts — exports: CreateUserSchema,ListUsersQuerySchema,RoleSchema,UpdateUserSchema,UserWithProcessTypesSchema
 - lib/users/service.ts — exports: createUser,deactivateUser,getUser,listUsers,reactivateUser,updateUser
 - lib/users/types.ts
@@ -404,8 +478,11 @@
 - lib/views/schemas.ts — exports: CreateViewSchema,FilterSchema,SortSpecSchema,UpdateViewSchema
 - lib/views/service.ts — exports: createView,deleteView,getView,listViews,updateView
 - lib/views/types.ts
+- lib/weld/service.ts — exports: blockWeld,completeWeld,getWeldViewData,startWeld
+- lib/weld/types.ts
 - lib/work-orders/notes-service.ts — exports: createStepNote,createWONote,listStepNotes,listWONotes,updateWONote
-- lib/work-orders/step-completion.ts — exports: completeStepAndAdvance,deriveReadyAfterCompletion,transitionWorkOrdersToOpen
+- lib/work-orders/planned-quantity.ts — exports: effectivePlanned
+- lib/work-orders/step-completion.ts — exports: completeStepAndAdvance,deriveReadyAfterCompletion,recomputeAssemblyFirstStepReadiness,transitionWorkOrdersToOpen
 - lib/work-orders/step-distribution.ts — exports: markStaged,stampStaged,stampStagedFields
 
 ## components/
@@ -481,20 +558,30 @@
 
 ## tests/
 
+- tests/assembly-cascade.test.ts
+- tests/assembly-service.test.ts
+- tests/batching-confirmDraft-planned.test.ts
 - tests/batching-service.test.ts
+- tests/blacken-service.test.ts
 - tests/detail-service.test.ts
+- tests/distribution-service.test.ts
+- tests/machining-service.test.ts
 - tests/notes-service.test.ts
+- tests/paint-service.test.ts
+- tests/planned-quantity.test.ts
+- tests/print-3d-service.test.ts
 - tests/purchasing-on-hand.test.ts
 - tests/purchasing-service.test.ts
 - tests/receiving-service.test.ts
 - tests/sanity.test.ts
 - tests/step-distribution.test.ts
 - tests/stock-fulfillment-service.test.ts
+- tests/weld-service.test.ts
 - tests/work-order-step-completion.test.ts
 
 ## prisma/
 
-- prisma/schema.prisma — Prisma schema: 26 model(s), 12 enum(s)
+- prisma/schema.prisma — Prisma schema: 27 model(s), 12 enum(s)
 - prisma/migrations/20260510022221_init/migration.sql — migration SQL
 - prisma/migrations/20260521175345_add_vendor_lead_time_and_unique_name/migration.sql — migration SQL
 - prisma/migrations/20260521180000_material_spec_reconciliation/migration.sql — migration SQL
@@ -517,6 +604,9 @@
 - prisma/migrations/20260703170815_phase6_notes_audit_index/migration.sql — migration SQL
 - prisma/migrations/20260706190009_add_step_distribution/migration.sql — migration SQL
 - prisma/migrations/20260710000001_rename_distributed_to_staged/migration.sql — migration SQL
+- prisma/migrations/20261129195810_add_sent_qty/migration.sql — migration SQL
+- prisma/migrations/20261130181821_add_assembler_review_flag/migration.sql — migration SQL
+- prisma/migrations/20261201155516_add_wo_planned_quantity/migration.sql — migration SQL
 - prisma/migrations/migration_lock.toml
 - prisma/seed.ts
 
@@ -536,6 +626,7 @@
 - spec/operations_lens_spec.md — Tirion — Operations Lens Spec (Foreman View)
 - spec/parts_master_grid_spec.md — Parts Master Grid
 - spec/parts_master_spec.md — Tirion — Parts Master Spec
+- spec/process_lens_addendum.md — Process Lens Addendum
 - spec/project_creation_view_spec.md — Tirion — Project Creation View Spec
 - spec/project_view_spec.md — Tirion — Project View Spec
 - spec/purchasing_lens_spec.md — Tirion — Purchasing Lens Spec
