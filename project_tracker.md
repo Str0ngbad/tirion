@@ -33,13 +33,13 @@
 **Status:** Done
 
 ## Phase 7 — Receiving Lens
-**Status:** In Progress
+**Status:** Done
 
 ## Phase 8 — Machining Lens and Remaining Execution Lenses
-**Status:** Not Started
+**Status:** Done
 
 ## Phase 9 — Project View / WIP Details + Batching Open Row Validation
-**Status:** Not Started
+**Status:** In Progress
 
 ## Phase 10 — Deferred Active Project Features + Polish
 **Status:** Not Started
