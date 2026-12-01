@@ -3280,3 +3280,56 @@ test changes needed; this is a service-layer addition not reflected in spec.
 <!-- Duplicate stub removed 2026-11-30. Full resolved entry is at top of file:
      "Children-gate cascade covers WELD-first WOs via generic first-step logic" (commit 7c703c9).
      Commit 47276855 auto-generated this stub; it was mislabeled Phase 7 and superseded. -->
+
+## 2026-12-01 — Planned given per-WO home (WorkOrder.plannedQuantity); reconciles batching vs purchasing spec
+
+**Phase:** Phase A (Planned Decoupling — schema foundation)
+**Spec section:** spec/purchasing_lens_spec.md (Grid Columns and Side Panel); spec/batching_lens_spec.md §Planned Quantity
+**Discovered by:** Consultant (pre-implementation planning)
+**Status:** Resolved-Spec-Updated
+**Commit:** 3a9b80d431226565b5f38c7af53d84eacad09fa1
+
+### What was discovered
+
+The batching spec says Planned Quantity is editable on each Production Row (per-WO for standalone,
+per-batch for batched). The purchasing spec said Planned Quantity "falls back to WO demand when
+standalone" — implying planned was batch-only and standalone rows simply used demand. These two
+specs contradicted each other: the batching spec implies a standalone WO can carry its own planned
+overage, the purchasing spec implies it cannot.
+
+Additionally, `confirmDraft`'s standalone branch dropped any planned a planner set, and the
+purchasing lens hardcoded standalone `plannedQty = demand`, leaving no place for a standalone
+planner to record an overage target.
+
+The root cause: `ProductionBatch.plannedQuantity` existed but no equivalent field existed on
+`WorkOrder`. Planned was implicitly batch-only even though the batching spec treated standalone
+rows as first-class planning targets.
+
+### Resolution
+
+Approved resolution: planned attaches to whichever object Qty Planning acts on.
+- `WorkOrder.plannedQuantity Decimal?` added (nullable; null = use demand). Phase A: schema only.
+- `ProductionBatch.plannedQuantity` unchanged.
+- Both specs updated: purchasing spec now says "falls back to demand when no planned is set";
+  batching spec §Planned Quantity notes the storage split.
+- `effectivePlanned()` helper in `lib/work-orders/planned-quantity.ts` encodes the two-branch
+  semantics: batched → batch.plannedQuantity ?? batch.totalQuantity; standalone → wo.plannedQuantity ?? wo.quantity.
+- Lens wire-up (Phases B and C) is deferred; nothing behaves differently after Phase A.
+
+### Files affected
+
+- `prisma/schema.prisma` — `WorkOrder.plannedQuantity Decimal?` added; false comment removed
+- `prisma/migrations/20261201155516_add_wo_planned_quantity/migration.sql` — migration
+- `lib/work-orders/planned-quantity.ts` — `effectivePlanned` helper
+- `tests/planned-quantity.test.ts` — 6 unit tests (all 4 cases + ≥-demand invariants)
+- `spec/purchasing_lens_spec.md` — two phrasings updated
+- `spec/batching_lens_spec.md` — storage-split note added to §Planned Quantity
+- `spec/schema.md` — `plannedQuantity` added to WorkOrder model; PQ1 change log entry
+
+### Tests reconciled?
+
+New unit tests added in `tests/planned-quantity.test.ts` covering all four semantic cases
+(batched w/ and w/o batch planned; standalone w/ and w/o wo planned) plus the ≥-demand
+invariant. Full suite: 354 tests pass.
+
+---
