@@ -3280,3 +3280,52 @@ test changes needed; this is a service-layer addition not reflected in spec.
 <!-- Duplicate stub removed 2026-11-30. Full resolved entry is at top of file:
      "Children-gate cascade covers WELD-first WOs via generic first-step logic" (commit 7c703c9).
      Commit 47276855 auto-generated this stub; it was mislabeled Phase 7 and superseded. -->
+
+## 2026-12-01 — Purchasing sort -> alpha vendor/material + stock size; priority dropped from sort
+
+**Phase:** Phase 7 — Receiving Lens
+**Spec section:** spec/purchasing_lens_spec.md
+**Discovered by:** Bug investigation — On Hand action caused visible group-jump in UI.
+**Status:** Resolved — spec updated to match implementation.
+**Commit:** d4c4a25deefe69bb3d0a3d0a9abd287a0dc1631d
+
+### What was discovered
+
+The original spec stated "Within each group, sort by Priority then Due Date."
+When implemented, this caused an observable bug: marking a row On Hand removed
+it from the data set, the surviving rows re-sorted by Priority, and the vendor
+group relocated to a different scroll position — visually indistinguishable from
+the row (or its group) disappearing.
+
+The root cause is that Priority is a row-level datum that changes dynamically
+(the max of member WO priorities for a batch). Using it as a primary sort key
+makes group positions unstable under any action that changes row membership.
+
+### Resolution
+
+Replaced the Priority→Due Date sort with fully stable, attribute-driven keys:
+- Vendor groups: alphabetical (locale), "(No Vendor)" placeholder last.
+- Material subgroups: alphabetical (locale), "(No Material)" placeholder last.
+- Rows within a subgroup: stockSize (plain string, matching legacy Sheets
+  behavior — no numeric parser), null last; tiebreaker: partNumber (alpha).
+
+Priority remains a displayed column but is no longer a sort key. With stable
+keys, removing any row is guaranteed not to relocate its sibling rows or groups.
+Spec updated at spec/purchasing_lens_spec.md §"Default Grouping and Sort".
+
+### Files affected
+
+- `lib/purchasing/group-rows.ts` — rewritten sort logic
+- `app/(purchasing)/purchasing/page.tsx` — removed erroneous useEffect pruning
+- `spec/purchasing_lens_spec.md` — Default Grouping and Sort section updated
+- `tests/purchasing/group-rows.test.ts` — rewritten; 10 tests including stability
+
+### Tests reconciled?
+
+Yes. `tests/purchasing/group-rows.test.ts` rewritten with 10 unit tests:
+alpha vendor order, alpha material order, stockSize+partNumber row sort,
+null-stockSize handling, priority-is-not-a-sort-key assertion, and an
+exhaustive stability test that verifies removing any single row leaves every
+other row's position unchanged.
+
+---
