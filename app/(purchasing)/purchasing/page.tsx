@@ -856,8 +856,12 @@ export default function PurchasingPage() {
 
   const handleMarkOnHand = useCallback(async (row: PurchasingRowWire) => {
     try {
+      // Standalone WO rows must only process one WO — guard against future scenarios
+      // where workOrderIds might have multiple entries for a WO-type row.
+      if (row.rowType === "WO" && row.workOrderIds.length === 0) return;
+      const woIds = row.rowType === "WO" ? row.workOrderIds.slice(0, 1) : row.workOrderIds;
       await Promise.all(
-        row.workOrderIds.map((woId) =>
+        woIds.map((woId) =>
           markOnHandMutation.mutateAsync({ workOrderId: woId, batchId: row.batchId })
         )
       );
