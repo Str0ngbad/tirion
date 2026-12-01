@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
 import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
+import { effectivePlanned } from "@/lib/work-orders/planned-quantity";
 import {
   WONotAssemblyCandidateError,
   AssembleStepNotFoundError,
@@ -122,7 +123,7 @@ export async function getAssemblyViewData(): Promise<AssemblyRow[]> {
       projectId: wo.project.projectId,
       projectNumber: wo.project.projectNumber,
       projectColor: wo.project.color ?? null,
-      quantity: wo.quantity,
+      quantity: effectivePlanned(wo, null),
       cumulativeQty: qtyByPart.get(wo.partId)!,
       priority: wo.priority,
       dueDate: wo.dueDate,

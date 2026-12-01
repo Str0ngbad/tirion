@@ -31,6 +31,7 @@ import {
   updateMachiningSubStatus,
   setOperatorAssignment,
   blockMachining,
+  getMachiningViewData,
 } from "@/lib/machining/service";
 import {
   WONotMachiningCandidateError,
@@ -104,8 +105,10 @@ function makeWO(overrides: Partial<{
     project: { status: "Active" },
     steps: [PURCHASE_STEP, RECEIVE_STEP, machineStep],
     supplyOrderAllocations: [],
-    part: { partId: 5, partNumber: "P-001", partName: "Shaft", stockSize: null, materialSpec: null },
+    part: { partId: 5, partNumber: "P-001", partName: "Shaft", stockSize: null, materialSpec: null, blankLength: null, procurementCategory: null },
     batch: null,
+    plannedQuantity: null,
+    project: { status: "Active", projectId: 10, projectNumber: "P-10", color: null },
   };
 }
 
@@ -393,5 +396,46 @@ describe("blockMachining", () => {
     await expect(
       blockMachining(1, "note", "Local", 42)
     ).rejects.toThrow(MachineStepNotInStateError);
+  });
+});
+
+// ─── getMachiningViewData — effectivePlanned ──────────────────────────────────
+
+describe("getMachiningViewData — effectivePlanned quantity", () => {
+  it("standalone WO with plannedQuantity shows planned, not demand", async () => {
+    const wo = makeWO({ quantity: new Prisma.Decimal(5) });
+    wo.plannedQuantity = new Prisma.Decimal(8);
+    mockPrisma.workOrder.findMany.mockResolvedValue([wo]);
+
+    const rows = await getMachiningViewData();
+    expect(rows[0]!.quantity.toString()).toBe("8");
+  });
+
+  it("standalone WO without plannedQuantity falls back to demand", async () => {
+    const wo = makeWO({ quantity: new Prisma.Decimal(5) });
+    mockPrisma.workOrder.findMany.mockResolvedValue([wo]);
+
+    const rows = await getMachiningViewData();
+    expect(rows[0]!.quantity.toString()).toBe("5");
+  });
+
+  it("batch WO with batch.plannedQuantity shows batch planned", async () => {
+    const batch = { batchId: 7, plannedQuantity: new Prisma.Decimal(12), totalQuantity: new Prisma.Decimal(10) };
+    const m1 = { ...makeWO({ workOrderId: 1, batchId: 7, quantity: new Prisma.Decimal(5) }), batch };
+    const m2 = { ...makeWO({ workOrderId: 2, batchId: 7, quantity: new Prisma.Decimal(5) }), batch };
+    mockPrisma.workOrder.findMany.mockResolvedValue([m1, m2]);
+
+    const rows = await getMachiningViewData();
+    expect(rows[0]!.quantity.toString()).toBe("12");
+  });
+
+  it("batch WO without plannedQuantity falls back to batch.totalQuantity", async () => {
+    const batch = { batchId: 7, plannedQuantity: null, totalQuantity: new Prisma.Decimal(10) };
+    const m1 = { ...makeWO({ workOrderId: 1, batchId: 7, quantity: new Prisma.Decimal(5) }), batch };
+    const m2 = { ...makeWO({ workOrderId: 2, batchId: 7, quantity: new Prisma.Decimal(5) }), batch };
+    mockPrisma.workOrder.findMany.mockResolvedValue([m1, m2]);
+
+    const rows = await getMachiningViewData();
+    expect(rows[0]!.quantity.toString()).toBe("10");
   });
 });

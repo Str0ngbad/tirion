@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
 import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
+import { effectivePlanned } from "@/lib/work-orders/planned-quantity";
 import {
   WONot3DPrintCandidateError,
   Print3DStepNotFoundError,
@@ -43,7 +44,7 @@ export async function getPrint3DViewData(): Promise<Print3DRow[]> {
         },
       },
       project: { select: { projectNumber: true, projectId: true, color: true } },
-      batch: { select: { batchId: true } },
+      batch: { select: { batchId: true, plannedQuantity: true, totalQuantity: true } },
       steps: {
         include: {
           processType: { select: { processCode: true, processName: true } },
@@ -110,7 +111,7 @@ export async function getPrint3DViewData(): Promise<Print3DRow[]> {
       nextProcess: deriveNextProcess(first.steps, PRINT_3D_CODE),
       projectNumbers: [...new Set(members.map((m) => m.project.projectNumber))],
       projectColors: Object.fromEntries(members.map((m) => [m.project.projectNumber, m.project.color ?? null])),
-      quantity: totalQty,
+      quantity: effectivePlanned(first, first.batch ?? null),
       priority,
       dueDate,
       print3dStepId: print3dStep.workOrderStepId,
@@ -146,7 +147,7 @@ export async function getPrint3DViewData(): Promise<Print3DRow[]> {
       nextProcess: deriveNextProcess(wo.steps, PRINT_3D_CODE),
       projectNumbers: [wo.project.projectNumber],
       projectColors: { [wo.project.projectNumber]: wo.project.color ?? null },
-      quantity: wo.quantity,
+      quantity: effectivePlanned(wo, null),
       priority: wo.priority,
       dueDate: wo.dueDate,
       print3dStepId: print3dStep.workOrderStepId,

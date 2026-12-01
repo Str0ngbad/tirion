@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
 import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
+import { effectivePlanned } from "@/lib/work-orders/planned-quantity";
 import {
   WONotPaintCandidateError,
   PaintStepNotFoundError,
@@ -45,7 +46,7 @@ export async function getPaintViewData(): Promise<PaintRow[]> {
         },
       },
       project: { select: { projectNumber: true, projectId: true, color: true } },
-      batch: { select: { batchId: true } },
+      batch: { select: { batchId: true, plannedQuantity: true, totalQuantity: true } },
       steps: {
         include: {
           processType: { select: { processCode: true, processName: true } },
@@ -114,7 +115,7 @@ export async function getPaintViewData(): Promise<PaintRow[]> {
       nextProcess: deriveNextProcess(first.steps, PAINT_CODE),
       projectNumbers: [...new Set(members.map((m) => m.project.projectNumber))],
       projectColors: Object.fromEntries(members.map((m) => [m.project.projectNumber, m.project.color ?? null])),
-      quantity: totalQty,
+      quantity: effectivePlanned(first, first.batch ?? null),
       priority,
       dueDate,
       paintStepId: paintStep.workOrderStepId,
@@ -151,7 +152,7 @@ export async function getPaintViewData(): Promise<PaintRow[]> {
       nextProcess: deriveNextProcess(wo.steps, PAINT_CODE),
       projectNumbers: [wo.project.projectNumber],
       projectColors: { [wo.project.projectNumber]: wo.project.color ?? null },
-      quantity: wo.quantity,
+      quantity: effectivePlanned(wo, null),
       priority: wo.priority,
       dueDate: wo.dueDate,
       paintStepId: paintStep.workOrderStepId,
