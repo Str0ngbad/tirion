@@ -465,6 +465,7 @@ model WorkOrder {
   eta                         DateTime? // per-WO ETA field. NOT written by the receiving ETA flow (which uses line/group inheritance — effective ETA = line.eta ?? SupplyOrder.expectedEta). Reserved for a future downstream per-WO arrival contract. See receiving_lens_spec.md ETA Model.
   status                      WOStatus  @default(Unreleased)
   batchId                     Int?      // FK to ProductionBatch; null if unbatched
+  plannedQuantity             Decimal?  // planner overage target for standalone WOs; null = use quantity (demand)
   stockFulfillmentReviewedAt  DateTime? // stamped when WO has a Stock Fulfillment decision recorded
   notes                       String?
   createdAt                   DateTime  @default(now())
@@ -1328,3 +1329,14 @@ Changes surfaced during mockup development work.
 Total Mockup Work: 3 changes applied.
 
 The schema is build-ready.
+
+---
+
+## Planned Quantity Decoupling Change Summary
+
+Changes applied to give Planned Quantity a per-WO home, resolving the
+batching vs. purchasing spec contradiction.
+
+| # | Change | Source |
+|---|--------|--------|
+| PQ1 | `WorkOrder.plannedQuantity` Decimal? added — planner overage target for standalone WOs; null = use demand | Planned decoupling Phase A |

@@ -96,7 +96,7 @@ means the check has not happened yet.
 | Priority | Global priority — MAX of member WOs for batch |
 | Due Date | Earliest due date — MIN of member WOs for batch |
 | Demand Quantity | Total demand for this Production Row |
-| Planned Quantity | From the Production Batch when batched; falls back to WO demand when standalone. The order-quantity driver — Supply Order lines default to this |
+| Planned Quantity | From the Production Batch when batched; falls back to demand when no planned is set. The order-quantity driver — Supply Order lines default to this |
 | Blank Length | `Part.blankLength` — read-only; cut length per piece for Stock Cut / Pre-Cut procurement |
 | Cumulative Quantity | Total open demand for this PartID across all Production Rows regardless of purchasing status. Awareness tool — not a decision driver |
 | Purchase State | Incomplete / Blocked / Complete |
@@ -276,7 +276,7 @@ and Dependency Context per the shared structure):
 | Supply Order Line Exceptions | Read-only display | If any associated Supply Order Line has `hasException = true`, displays a list with: Line item, exception note, who flagged it, when. Click an exception entry to open the Supply Order modal scoped to that line. The buyer can clear the exception from the modal once resolved with the vendor |
 | ETA | Editable | From associated Supply Order if one exists; editable for buyer notes pre-Supply-Order |
 | Blank Length | Read-only | `Part.blankLength` — cut length per piece. Read-only here; edit via Parts Master (definition field). Shown when relevant to the procurement type (Stock Cut / Pre-Cut) |
-| Demand / Planned Qty | Read-only | Both shown. Planned Quantity (from the row's Production Batch, or the WO's demand when standalone) is the order-quantity driver; Demand is shown for reference |
+| Demand / Planned Qty | Read-only | Both shown. Planned Quantity (from the row's Production Batch when batched, or the WO's plannedQuantity when standalone, falling back to demand when no planned is set) is the order-quantity driver; Demand is shown for reference |
 | Vendor Details (collapsed by default) | Read-only | Vendor contact, lead time, last cost — reference data. Last Cost renders in amber when older than 18 months (`partCostUpdatedAt` more than 18 months before now), flagging stale cost data. Threshold is fixed for Rev 1, not configurable. |
 | Purchase History (collapsed by default) | Read-only | Previous Supply Orders for this Part/Material |
 | Process Notes | Editable, append-only | Free text; timestamped and attributed; newest at top. Scoped to the Purchasing step |
