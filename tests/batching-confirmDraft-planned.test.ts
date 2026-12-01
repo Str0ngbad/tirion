@@ -1,0 +1,151 @@
+/**
+ * confirmDraft: standalone branch — plannedQuantity persistence.
+ * Isolates the write-path without exercising lens reads or effectivePlanned.
+ */
+
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { Prisma } from "@prisma/client";
+
+const { Decimal } = Prisma;
+
+vi.mock("@/lib/db/client", () => ({
+  prisma: {
+    workOrder: {
+      findMany: vi.fn(),
+      findUnique: vi.fn(),
+      update: vi.fn(),
+      updateMany: vi.fn(),
+    },
+    auditLog: { create: vi.fn() },
+    auditAction: { findMany: vi.fn() },
+    $transaction: vi.fn(),
+  },
+}));
+
+vi.mock("@/lib/work-orders/step-completion", () => ({
+  transitionWorkOrdersToOpen: vi.fn().mockResolvedValue(undefined),
+}));
+
+import { prisma } from "@/lib/db/client";
+import { confirmDraft } from "@/lib/batching/service";
+import { BatchEligibilityError } from "@/lib/errors/batching-errors";
+
+type MockPrisma = {
+  workOrder: {
+    findMany: ReturnType<typeof vi.fn>;
+    findUnique: ReturnType<typeof vi.fn>;
+    update: ReturnType<typeof vi.fn>;
+    updateMany: ReturnType<typeof vi.fn>;
+  };
+  auditLog: { create: ReturnType<typeof vi.fn> };
+  auditAction: { findMany: ReturnType<typeof vi.fn> };
+  $transaction: ReturnType<typeof vi.fn>;
+};
+
+const mockPrisma = prisma as unknown as MockPrisma;
+
+const AUDIT_ACTIONS = [
+  { auditActionId: 1, actionName: "BatchCreated" },
+  { auditActionId: 2, actionName: "WOAddedToOpenBatch" },
+  { auditActionId: 3, actionName: "SingletonConfirmed" },
+  { auditActionId: 4, actionName: "WOBatchingConfirmed" },
+];
+
+function mockValidWO(overrides: Partial<{ workOrderId: number; quantity: Prisma.Decimal }> = {}) {
+  return {
+    workOrderId: overrides.workOrderId ?? 10,
+    status: "Unreleased",
+    partId: 1,
+    quantity: overrides.quantity ?? new Decimal("5"),
+    stockFulfillmentReviewedAt: new Date(),
+  };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mockPrisma.$transaction.mockImplementation(
+    async (cb: (tx: MockPrisma) => Promise<unknown>) => cb(mockPrisma)
+  );
+  mockPrisma.auditAction.findMany.mockResolvedValue(AUDIT_ACTIONS);
+});
+
+describe("confirmDraft — standalone with plannedQty", () => {
+  it("persists plannedQuantity to WO when assignment carries plannedQty", async () => {
+    mockPrisma.workOrder.findMany.mockResolvedValueOnce([mockValidWO()]);
+
+    await confirmDraft(
+      { assignments: [{ workOrderIds: [10], targetType: "standalone", plannedQty: 8 }] },
+      1
+    );
+
+    expect(mockPrisma.workOrder.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { workOrderId: 10 },
+        data: expect.objectContaining({ plannedQuantity: expect.anything() }),
+      })
+    );
+    const call = mockPrisma.workOrder.update.mock.calls[0][0] as { data: { plannedQuantity: Prisma.Decimal } };
+    expect(call.data.plannedQuantity.equals(new Decimal("8"))).toBe(true);
+  });
+
+  it("includes plannedQuantity in SingletonConfirmed audit newValue", async () => {
+    mockPrisma.workOrder.findMany.mockResolvedValueOnce([mockValidWO()]);
+
+    await confirmDraft(
+      { assignments: [{ workOrderIds: [10], targetType: "standalone", plannedQty: 8 }] },
+      1
+    );
+
+    const auditCall = mockPrisma.auditLog.create.mock.calls[0][0] as {
+      data: { newValue: { status: string; plannedQuantity: string } };
+    };
+    expect(auditCall.data.newValue.status).toBe("Open");
+    expect(auditCall.data.newValue.plannedQuantity).toBe("8");
+  });
+
+  it("does NOT write plannedQuantity when assignment has no plannedQty", async () => {
+    mockPrisma.workOrder.findMany.mockResolvedValueOnce([mockValidWO()]);
+
+    await confirmDraft(
+      { assignments: [{ workOrderIds: [10], targetType: "standalone" }] },
+      1
+    );
+
+    expect(mockPrisma.workOrder.update).not.toHaveBeenCalled();
+
+    const auditCall = mockPrisma.auditLog.create.mock.calls[0][0] as {
+      data: { newValue: Record<string, unknown> };
+    };
+    expect(auditCall.data.newValue).not.toHaveProperty("plannedQuantity");
+  });
+
+  it("treats empty-string plannedQty as no planned (does not throw, persists null)", async () => {
+    mockPrisma.workOrder.findMany.mockResolvedValueOnce([mockValidWO()]);
+
+    await confirmDraft(
+      { assignments: [{ workOrderIds: [10], targetType: "standalone", plannedQty: "" as unknown as number }] },
+      1
+    );
+
+    expect(mockPrisma.workOrder.update).not.toHaveBeenCalled();
+    const auditCall = mockPrisma.auditLog.create.mock.calls[0][0] as {
+      data: { newValue: Record<string, unknown> };
+    };
+    expect(auditCall.data.newValue).not.toHaveProperty("plannedQuantity");
+  });
+
+  it("throws BatchEligibilityError when plannedQty < WO demand", async () => {
+    mockPrisma.workOrder.findMany.mockResolvedValueOnce([mockValidWO({ quantity: new Decimal("10") })]);
+
+    await expect(
+      confirmDraft(
+        { assignments: [{ workOrderIds: [10], targetType: "standalone", plannedQty: 5 }] },
+        1
+      )
+    ).rejects.toBeInstanceOf(BatchEligibilityError);
+
+    // No DB writes should have occurred
+    expect(mockPrisma.workOrder.update).not.toHaveBeenCalled();
+    expect(mockPrisma.auditLog.create).not.toHaveBeenCalled();
+  });
+});

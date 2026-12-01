@@ -440,6 +440,8 @@ not a replacement.
   increases automatically by the new member's demand (Case 1 above)
 - Planned Quantity is set manually in all other cases — no auto-adjustment
 - Planned Quantity ≥ Demand Quantity always enforced
+- When a Production Row is a **standalone WO**, Planned Quantity stores on `WorkOrder.plannedQuantity`.
+  When batched, it stores on `ProductionBatch.plannedQuantity`.
 
 ---
 

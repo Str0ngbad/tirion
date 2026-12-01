@@ -1,0 +1,289 @@
+import { Prisma } from "@prisma/client";
+
+export type StepSnapshot = {
+  workOrderStepId: number;
+  stepIndex: number;
+  state: string; // StepState
+};
+
+const TERMINAL = new Set(["Complete", "Skipped"]);
+
+// See state_model.md line 50, 64: a Waiting step becomes Ready when all
+// lower-stepIndex steps on the same WO are Complete OR Skipped.
+export function deriveReadyAfterCompletion(
+  steps: StepSnapshot[]
+): { stepId: number; newState: "Ready" }[] {
+  const result: { stepId: number; newState: "Ready" }[] = [];
+  for (const step of steps) {
+    if (step.state !== "Waiting") continue;
+    const lowerSteps = steps.filter((s) => s.stepIndex < step.stepIndex);
+    // A step with no lower-index prerequisites is trivially Ready
+    // (vacuous truth: "all prerequisites complete" is satisfied when there are
+    // no prerequisites). Do NOT reintroduce a length>0 guard here — it was the
+    // cause of the step-0-stuck-at-Waiting bug.
+    if (lowerSteps.length === 0 || lowerSteps.every((s) => TERMINAL.has(s.state))) {
+      result.push({ stepId: step.workOrderStepId, newState: "Ready" });
+    }
+  }
+  return result;
+}
+
+// recomputeAssemblyFirstStepReadiness recomputes whether the lowest-stepIndex
+// step on an Assembly WO should be Ready or Waiting based on child completion.
+//
+// Ready  ← all non-cancelled child WOs are Complete (and there is at least one)
+// Waiting ← any non-cancelled child WO is not yet Complete
+//
+// This covers both the FORWARD direction (child completes → parent may become
+// Ready) and the REVERSE direction (child completion reversed → parent steps
+// back to Waiting). No AuditLog entries are written — these are system-derived
+// transitions, following the established convention.
+//
+// REVERSE TRIGGER NOTE: The reverse direction is implemented here but is NOT
+// called anywhere yet — rollback and Return-to-Stock paths don't exist in Rev 1.
+// Wire this function into those paths when they land (state_model.md invariant #6).
+export async function recomputeAssemblyFirstStepReadiness(
+  tx: Prisma.TransactionClient,
+  assemblyWorkOrderId: number
+): Promise<void> {
+  const steps = await tx.workOrderStep.findMany({
+    where: { workOrderId: assemblyWorkOrderId },
+    orderBy: { stepIndex: "asc" },
+    select: { workOrderStepId: true, stepIndex: true, state: true },
+  });
+  if (steps.length === 0) return;
+
+  const firstStep = steps[0]!;
+
+  // Non-cancelled children; cancelled ones are excluded from both sides
+  // (state_model.md Assembly-Specific Rules).
+  const children = await tx.workOrder.findMany({
+    where: { parentWoId: assemblyWorkOrderId, status: { not: "Cancelled" } },
+    select: { status: true },
+  });
+
+  const allChildrenComplete =
+    children.length > 0 && children.every((c) => c.status === "Complete");
+
+  if (allChildrenComplete && firstStep.state === "Waiting") {
+    await tx.workOrderStep.update({
+      where: { workOrderStepId: firstStep.workOrderStepId },
+      data: { state: "Ready" },
+    });
+  } else if (!allChildrenComplete && firstStep.state === "Ready") {
+    await tx.workOrderStep.update({
+      where: { workOrderStepId: firstStep.workOrderStepId },
+      data: { state: "Waiting" },
+    });
+  }
+}
+
+// transitionWorkOrdersToOpen sets status="Open" on the given WOs and
+// immediately promotes the lowest step of each to Ready via deriveReadyAfterCompletion.
+// This is the single point where "becoming Open" and "first step becomes actionable"
+// are coupled — callers must NOT write status:"Open" themselves.
+// batchId is intentionally NOT set here; each call site assigns its own batch linkage.
+// Ready promotions follow the same no-audit-entry convention as completeStepAndAdvance
+// (system-derived transitions are not individually audited).
+//
+// ASSEMBLY EXCEPTION: Assembly WOs' first step is never vacuously promoted to
+// Ready at Open time (invariant #5). Instead, recomputeAssemblyFirstStepReadiness
+// checks child completion.
+export async function transitionWorkOrdersToOpen(
+  tx: Prisma.TransactionClient,
+  workOrderIds: number[]
+): Promise<void> {
+  await tx.workOrder.updateMany({
+    where: { workOrderId: { in: workOrderIds } },
+    data: { status: "Open" },
+  });
+
+  for (const workOrderId of workOrderIds) {
+    const wo = await tx.workOrder.findUniqueOrThrow({
+      where: { workOrderId },
+      include: {
+        part: { select: { partType: true } },
+        steps: {
+          orderBy: { stepIndex: "asc" },
+          select: { workOrderStepId: true, stepIndex: true, state: true },
+        },
+      },
+    });
+
+    const steps: StepSnapshot[] = wo.steps;
+
+    if (wo.part.partType === "Assembly") {
+      // Suppress vacuous-truth promotion on step-0 for Assembly WOs. Run
+      // derivation on the FULL steps array so later steps (e.g. Distribution)
+      // see the Assemble step as a prerequisite and stay Waiting. Then filter
+      // out any promotion of the first step — that is handled exclusively by
+      // recomputeAssemblyFirstStepReadiness below (invariant #5).
+      // BUG THAT THIS FIXES: passing only nonFirstSteps caused the Distribution
+      // step to have no lower-index prerequisite in the array, so vacuous-truth
+      // promoted it to Ready before assembly work was done.
+      const minIdx =
+        steps.length > 0 ? Math.min(...steps.map((s) => s.stepIndex)) : null;
+      const firstStepId =
+        minIdx !== null
+          ? (steps.find((s) => s.stepIndex === minIdx)?.workOrderStepId ?? null)
+          : null;
+      const toReady = deriveReadyAfterCompletion(steps).filter(
+        (r) => r.stepId !== firstStepId
+      );
+      if (toReady.length > 0) {
+        await tx.workOrderStep.updateMany({
+          where: { workOrderStepId: { in: toReady.map((r) => r.stepId) } },
+          data: { state: "Ready" },
+        });
+      }
+      await recomputeAssemblyFirstStepReadiness(tx, workOrderId);
+    } else {
+      const toReady = deriveReadyAfterCompletion(steps);
+      if (toReady.length > 0) {
+        await tx.workOrderStep.updateMany({
+          where: { workOrderStepId: { in: toReady.map((r) => r.stepId) } },
+          data: { state: "Ready" },
+        });
+      }
+    }
+  }
+}
+
+export class NotImplementedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "NotImplementedError";
+  }
+}
+
+// completeStepAndAdvance completes a single step, derives Ready on newly
+// eligible Waiting steps, and transitions the WO to Complete if all steps
+// are now terminal. Caller is responsible for wrapping this in a transaction.
+//
+// ASSEMBLY FORWARD CASCADE: When a child WO completes (woCompleted=true) and
+// that WO has a parent Assembly WO, recomputeAssemblyFirstStepReadiness fires
+// to potentially promote the Assembly's first step from Waiting→Ready
+// (invariant #5). Multi-level hierarchies cascade upward correctly because
+// each completion walks one level toward the root.
+export async function completeStepAndAdvance(
+  tx: Prisma.TransactionClient,
+  opts: {
+    workOrderStepId: number;
+    completedQty?: Prisma.Decimal | null;
+    scrapQty?: Prisma.Decimal | null;
+    clearSubStatus?: boolean;
+    actingUserId: number;
+  }
+): Promise<{ woCompleted: boolean }> {
+  const now = new Date();
+
+  // 1. Load the step + WO (with part type and all steps for derivation).
+  //    All scalar fields (including parentWoId) are returned by default.
+  const step = await tx.workOrderStep.findUniqueOrThrow({
+    where: { workOrderStepId: opts.workOrderStepId },
+  });
+
+  const wo = await tx.workOrder.findUniqueOrThrow({
+    where: { workOrderId: step.workOrderId },
+    include: {
+      part: { select: { partType: true } },
+      steps: { orderBy: { stepIndex: "asc" }, select: { workOrderStepId: true, stepIndex: true, state: true } },
+    },
+  });
+
+  const siblings: StepSnapshot[] = wo.steps;
+
+  // 2. Complete the step.
+  await tx.workOrderStep.update({
+    where: { workOrderStepId: opts.workOrderStepId },
+    data: {
+      state: "Complete",
+      completedAt: now,
+      ...(opts.completedQty !== undefined ? { completedQty: opts.completedQty } : {}),
+      ...(opts.scrapQty !== undefined ? { scrapQty: opts.scrapQty } : {}),
+      ...(opts.clearSubStatus ? { subStatusId: null } : {}),
+    },
+  });
+
+  // 3. Build in-memory post-completion snapshot and derive Ready.
+  //    Assembly WOs' first step is handled by standard derivation here — after
+  //    the Assemble step itself completes, any subsequent steps are promoted
+  //    normally. The special guard only applied to vacuous-truth promotion at
+  //    Open time, not to completing the step once it has been worked.
+  const snapshot: StepSnapshot[] = siblings.map((s) =>
+    s.workOrderStepId === opts.workOrderStepId ? { ...s, state: "Complete" } : s
+  );
+
+  const toReady = deriveReadyAfterCompletion(snapshot);
+  if (toReady.length > 0) {
+    await tx.workOrderStep.updateMany({
+      where: { workOrderStepId: { in: toReady.map((r) => r.stepId) } },
+      data: { state: "Ready" },
+    });
+  }
+
+  // 4. Check WO completion using the final in-memory state.
+  const readyIds = new Set(toReady.map((r) => r.stepId));
+  const finalSnapshot: StepSnapshot[] = snapshot.map((s) =>
+    readyIds.has(s.workOrderStepId) ? { ...s, state: "Ready" } : s
+  );
+  const allTerminal = finalSnapshot.every((s) => TERMINAL.has(s.state));
+
+  let woCompleted = false;
+  if (allTerminal) {
+    await tx.workOrder.update({
+      where: { workOrderId: step.workOrderId },
+      data: { status: "Complete" },
+    });
+    woCompleted = true;
+  }
+
+  // 5. Forward cascade to parent Assembly when this WO completes.
+  //    If this WO is a child of an Assembly, its completion may unlock the
+  //    Assembly's first step (invariant #5).
+  if (woCompleted && wo.parentWoId != null) {
+    const parentAssembly = await tx.workOrder.findFirst({
+      where: { workOrderId: wo.parentWoId, part: { partType: "Assembly" } },
+      select: { workOrderId: true },
+    });
+    if (parentAssembly) {
+      await recomputeAssemblyFirstStepReadiness(tx, parentAssembly.workOrderId);
+    }
+  }
+
+  // 6. Write StepStateChanged AuditLog for the human-triggered completion.
+  //    Ready-derivation does not get its own audit entries — system-derived.
+  const stepChangedAction = await tx.auditAction.findUniqueOrThrow({
+    where: { actionName: "StepStateChanged" },
+  });
+
+  await tx.auditLog.create({
+    data: {
+      entityType: "WorkOrderStep",
+      entityId: opts.workOrderStepId,
+      auditActionId: stepChangedAction.auditActionId,
+      changedByUserId: opts.actingUserId,
+      previousValue: { state: step.state },
+      newValue: { state: "Complete" },
+    },
+  });
+
+  // 7. If WO completed, write WOCompleted AuditLog.
+  if (woCompleted) {
+    const woCompletedAction = await tx.auditAction.findUniqueOrThrow({
+      where: { actionName: "WOCompleted" },
+    });
+    await tx.auditLog.create({
+      data: {
+        entityType: "WorkOrder",
+        entityId: step.workOrderId,
+        auditActionId: woCompletedAction.auditActionId,
+        changedByUserId: opts.actingUserId,
+        previousValue: { status: "Open" },
+        newValue: { status: "Complete" },
+      },
+    });
+  }
+
+  return { woCompleted };
+}

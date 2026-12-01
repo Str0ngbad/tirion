@@ -96,6 +96,8 @@ means the check has not happened yet.
 | Priority | Global priority — MAX of member WOs for batch |
 | Due Date | Earliest due date — MIN of member WOs for batch |
 | Demand Quantity | Total demand for this Production Row |
+| Planned Quantity | From the Production Batch when batched; falls back to demand when no planned is set. The order-quantity driver — Supply Order lines default to this |
+| Blank Length | `Part.blankLength` — read-only; cut length per piece for Stock Cut / Pre-Cut procurement |
 | Cumulative Quantity | Total open demand for this PartID across all Production Rows regardless of purchasing status. Awareness tool — not a decision driver |
 | Purchase State | Incomplete / Blocked / Complete |
 | Sub-Status | Validated dropdown + free text overflow |
@@ -104,6 +106,49 @@ means the check has not happened yet.
 | Supply Order Reference | Supply Order ID if one exists for this row |
 | ETA | From associated Supply Order if created |
 | Indicators | Row Indicators per `terminology_lock.md` Cluster 9: Red Flag (Blocker), Yellow Flag (Definition Change Flag), White Flag (Supply Order Exception). Display order: Red → Yellow → White |
+
+---
+
+## View Modes
+
+The lens offers two view modes, toggled in the toolbar:
+
+**Card view (default).** A compact horizontal card layout. Each card
+renders the decision-relevant fields as fixed-width blocks: Part
+(name + number), Material (stock size + spec), Vendor (effective +
+vendor part #), Procurement (type + unit cost), Project (project
+badge + demand→planned qty + due + priority), Status (state icon +
+sub-status abbreviation + indicators). Card view surfaces a
+scan-first workflow that the grid cannot support at reasonable
+viewport widths without horizontal scroll — all decision fields are
+visible simultaneously in a compact fixed-height row.
+
+Card-row interactions: the selection checkbox (appears on hover or
+when checked) and the click-to-open-panel behavior are separate
+interactions. Inline state and sub-status editing are available
+directly on cards via popovers (see Inline Editing below).
+
+**Grid view.** The full sortable/filterable table with the column
+picker, header filter/sort popovers, and all columns from the Grid
+Columns table. Grid view exposes a pull-tab slide-out detail panel
+at the right edge (the detail panel is always-visible in card view's
+split layout; in grid view it slides in on row selection and out via
+the pull tab).
+
+### Inline Editing (Card View)
+
+Card rows support inline editing of two fields via popovers:
+
+- **Purchase State** — popover with Incomplete / Blocked / On Hand
+  (see On Hand State below)
+- **Sub-Status** — popover with all sub-status options except Order
+  Placed. Order Placed is settable only via the full side panel,
+  preventing premature assignment without a Supply Order context
+
+Sub-status renders on cards as a color-coded abbreviation pill
+(SC / RFQ / QR / OP / DLY) with the full label on hover. Blank
+sub-status renders as a muted dash — visually distinct from any set
+status, so unchecked rows are scannable.
 
 ---
 
@@ -120,8 +165,15 @@ pattern as the original spreadsheet workflow.
 
 ## Supply Order Creation
 
-The buyer selects one or more Production Rows and clicks "Create Supply Order."
-This opens a Supply Order draft populated with those rows.
+The buyer selects one or more Production Rows and clicks "Create
+Supply Order." This opens a Supply Order draft in the right pane —
+the same pane area used by the detail panel. The Supply Order panel
+and the detail panel are mutually exclusive occupants of the right
+pane: opening the Supply Order draft replaces the detail panel;
+closing it restores the detail panel if a row is still selected. The
+right-pane model (rather than a modal) lets the buyer keep the row
+list visible while editing the draft, so they can verify the
+selected rows without dismissing the draft.
 
 **Draft contents:**
 - Vendor (auto-populated from Default Vendor on the Part record — editable)
@@ -129,7 +181,9 @@ This opens a Supply Order draft populated with those rows.
 - Tracking Number (nullable)
 - Order Reference (nullable — PO number, Amazon order ID, etc.)
 - Line items: one per selected Production Row, showing Part Number, Part Name,
-  Material Spec, Stock Size, Quantity (editable), Unit Cost (editable)
+  Material Spec, Stock Size, Blank Length (shown when any selected row is
+  Stock Cut or Pre-Cut), Quantity (editable — defaults to the row's Planned
+  Quantity, not Demand Quantity), Unit Cost (editable)
 
 **Draft behavior:**
 - All fields editable before confirming
@@ -144,6 +198,58 @@ A single Supply Order can cover multiple Production Rows — for example, all
 WOs for a given material from the same vendor. The buyer selects all relevant
 rows before opening the draft. The draft shows them as line items.
 
+### Cost Update Opt-Out
+
+The Supply Order panel includes an "Update part cost records from
+this order" checkbox, checked by default. When checked, on confirm
+each line's unit cost is written to the **Part record**
+(`Part.partCost`) and `Part.partCostUpdatedAt` is set — cost is a
+part-level datum that all future orders should see. When unchecked,
+existing Part cost records are preserved. The opt-out exists for
+anomalous orders (spot purchases, emergency buys at inflated price)
+that should not update the Part's baseline cost.
+
+The cost write targets the Part record, never the WorkOrder or
+WorkOrderStep — Last Cost is part-level truth.
+
+### Multi-Vendor Advisory
+
+When the selected rows span more than one effective vendor, the
+Supply Order panel displays an amber advisory banner ("Multiple
+vendors in selection — consider creating separate Supply Orders per
+vendor") and an inline warning below the vendor field. This is
+advisory only — the buyer may proceed. The system does not block
+multi-vendor Supply Orders.
+
+---
+
+## On Hand State
+
+A buyer frequently encounters material that is already physically on
+the shop floor before they review the row — no Supply Order is
+needed. "On Hand" is a one-step path to mark such a row done.
+
+Selecting On Hand (from the card inline state popover or the side
+panel state selector):
+
+- Sets the Purchase step to Complete
+- Atomically completes the Receiving step as well — there is nothing
+  to receive; the material is already here
+- Does not create a Supply Order or any SupplyOrderLineAllocation
+  records
+- Clears the row's sub-status
+- Records an audit entry distinct from Supply-Order completion
+
+On Hand is conceptually parallel to Fulfill from Stock in the Stock
+Fulfillment lens, but operates at the step level (completing
+Purchase + Receive) rather than skipping the whole WO. The
+atomicity guarantee matters: both steps complete together or neither
+does.
+
+The exact AuditAction, the Receiving-step interaction, and the
+transaction boundary are defined in the implementation. On Hand is
+a deliberate state transition, not a sub-status.
+
 ---
 
 ## Side Panel — Process-Specific Section
@@ -151,6 +257,13 @@ rows before opening the draft. The draft shows them as line items.
 The shared Detail Panel structure (per `detail_panel_spec.md`) handles
 Header, Status, Routing Detail, Dependency Context, Batch Context, Pending
 Definition Changes, Blocker Section, WO-level Notes, and Actions.
+
+All Purchasing-specific content below is rendered within the single
+Process-Specific Section of the shared panel (per
+`detail_panel_spec.md`), organized into sub-groupings — not split
+into separate top-level panel sections. Vendor override, in
+particular, lives within the Vendor Details sub-grouping (vendor is
+part-level metadata), not as a standalone section.
 
 This lens's Process-Specific Section content (rendered between Routing Detail
 and Dependency Context per the shared structure):
@@ -162,7 +275,9 @@ and Dependency Context per the shared structure):
 | Associated Supply Order(s) | Read-only reference; clickable | Supply Order(s) covering this WO. Click to open the Supply Order modal — same modal accessed from the Receiving Lens. Buyer can review the Supply Order, edit ETAs, set/clear Line Exceptions, etc. |
 | Supply Order Line Exceptions | Read-only display | If any associated Supply Order Line has `hasException = true`, displays a list with: Line item, exception note, who flagged it, when. Click an exception entry to open the Supply Order modal scoped to that line. The buyer can clear the exception from the modal once resolved with the vendor |
 | ETA | Editable | From associated Supply Order if one exists; editable for buyer notes pre-Supply-Order |
-| Vendor Details (collapsed by default) | Read-only | Vendor contact, lead time, last cost — reference data |
+| Blank Length | Read-only | `Part.blankLength` — cut length per piece. Read-only here; edit via Parts Master (definition field). Shown when relevant to the procurement type (Stock Cut / Pre-Cut) |
+| Demand / Planned Qty | Read-only | Both shown. Planned Quantity (from the row's Production Batch when batched, or the WO's plannedQuantity when standalone, falling back to demand when no planned is set) is the order-quantity driver; Demand is shown for reference |
+| Vendor Details (collapsed by default) | Read-only | Vendor contact, lead time, last cost — reference data. Last Cost renders in amber when older than 18 months (`partCostUpdatedAt` more than 18 months before now), flagging stale cost data. Threshold is fixed for Rev 1, not configurable. |
 | Purchase History (collapsed by default) | Read-only | Previous Supply Orders for this Part/Material |
 | Process Notes | Editable, append-only | Free text; timestamped and attributed; newest at top. Scoped to the Purchasing step |
 

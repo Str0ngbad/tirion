@@ -5,12 +5,13 @@ export default defineConfig({
   test: {
     include: ["tests/**/*.test.ts"],
 
-    // Run tests sequentially: one worker, no isolation reset between files.
-    // This matters when tests share a database — parallel tests would race
-    // for the same rows.
+    // Run tests sequentially, one worker. isolate: true re-evaluates modules
+    // per file, preventing vi.mock() factory instances from bleeding between
+    // test files. DB state (external) is unaffected — files still run
+    // sequentially and see the same DB rows.
     pool: "forks",
     maxWorkers: 1,
-    isolate: false,
+    isolate: true,
 
     reporters: "verbose",
     testTimeout: 10000,

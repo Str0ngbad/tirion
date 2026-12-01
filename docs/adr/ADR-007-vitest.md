@@ -45,6 +45,31 @@ variable so test runs don't touch development or production data.
 - Some Jest-specific APIs (e.g., certain mock timer behaviors, module mock
   hoisting patterns) don't translate directly and require adjustment.
 
+## Configuration notes
+
+### `isolate: true` and `maxWorkers: 1` are not redundant
+
+`vitest.config.ts` sets both options; they control independent concerns:
+
+- **`maxWorkers: 1`** — controls parallelism. With one worker, test files run
+  sequentially. This prevents race conditions on shared external state (the
+  integration test database). Without it, concurrent test files could
+  interleave reads and writes against the same DB rows.
+
+- **`isolate: true`** — controls whether the module registry is re-evaluated
+  between test files. With `isolate: true`, each test file gets a fresh module
+  instance. This prevents `vi.mock()` factory instances defined in one file
+  from bleeding into another: the mock factories in `file-a.test.ts` create
+  one set of `vi.fn()` instances; `file-b.test.ts` creates its own. Without
+  this, a module cached from the first file's mock factory will serve all
+  subsequent files — causing tests in later files to observe the wrong mock
+  instances.
+
+`isolate: true` introduces a small startup overhead (module re-evaluation per
+file). On this codebase the overhead is ~1–2 seconds total; the correctness
+guarantee is worth it. The alternative — `isolate: false` with careful shared
+mock management — is fragile as test file count grows.
+
 ## Alternatives considered
 
 - **Jest:** The incumbent standard, with the largest community, most

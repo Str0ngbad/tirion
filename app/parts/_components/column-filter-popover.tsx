@@ -1,7 +1,7 @@
 "use client";
 
 import type { FilterObject } from "@/lib/views/types";
-import type { ColumnDataType } from "@/app/parts/_lib/columns";
+import type { ColumnDataType } from "@/lib/lens/types";
 import ColumnFilterText from "./column-filter-text";
 import ColumnFilterNumeric from "./column-filter-numeric";
 import ColumnFilterDate from "./column-filter-date";

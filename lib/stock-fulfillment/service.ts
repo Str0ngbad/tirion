@@ -599,45 +599,21 @@ export async function releaseProject(
 
   const result = await prisma.$transaction(
     async (tx) => {
-      // Fetch all Unreleased WOs for this project with their Part stockCount.
+      // All Unreleased WOs for this project — candidates and non-candidates alike.
+      // Release stamps stockFulfillmentReviewedAt only; the Open transition belongs
+      // exclusively to Batching Confirm. See spec/state_model.md Object 2.
       const unreleasedWOs = await tx.workOrder.findMany({
         where: { projectId, status: "Unreleased" },
-        include: {
-          part: { select: { stockCount: true, partType: true } },
-        },
+        select: { workOrderId: true, stockFulfillmentReviewedAt: true },
       });
 
-      // Need hierarchy to check descendant-complete status.
-      const allProjectWOs = await tx.workOrder.findMany({
-        where: { projectId },
-        select: { workOrderId: true, projectId: true, parentWoId: true, status: true },
-      });
-
-      const completeIds = new Set(
-        allProjectWOs.filter((w) => w.status === "Complete").map((w) => w.workOrderId)
-      );
-
-      // Determine which are still candidates (not eligible to release).
-      const candidateIds = new Set<number>();
-      for (const wo of unreleasedWOs) {
-        if (wo.stockFulfillmentReviewedAt !== null) continue;
-        const stockCount = wo.part.stockCount ?? new Prisma.Decimal(0);
-        if (stockCount.lt(wo.quantity)) continue;
-        if (wo.part.partType === PartType.Assembly) {
-          const descendants = getDescendantWoIds(allProjectWOs, wo.workOrderId);
-          if (descendants.some((id) => completeIds.has(id))) continue;
-        }
-        candidateIds.add(wo.workOrderId);
-      }
-
-      // Release all non-candidates.
-      const toRelease = unreleasedWOs.filter((w) => !candidateIds.has(w.workOrderId));
       const now = new Date();
-      const releasedWoIds = toRelease.map((w) => w.workOrderId);
+      const releasedWoIds = unreleasedWOs.map((w) => w.workOrderId);
 
       if (releasedWoIds.length > 0) {
-        // Stamp reviewedAt on WOs that don't have it yet (implicit pass-throughs).
-        const needsStamp = toRelease
+        // Stamp reviewedAt on WOs that don't have it yet (non-candidates and
+        // any remaining candidates the planner chose not to act on individually).
+        const needsStamp = unreleasedWOs
           .filter((w) => w.stockFulfillmentReviewedAt === null)
           .map((w) => w.workOrderId);
 
@@ -647,12 +623,7 @@ export async function releaseProject(
             data: { stockFulfillmentReviewedAt: now },
           });
         }
-
-        // Transition all to Open.
-        await tx.workOrder.updateMany({
-          where: { workOrderId: { in: releasedWoIds } },
-          data: { status: "Open" },
-        });
+        // WOStatus intentionally NOT changed — remains Unreleased until Batching Confirm.
       }
 
       // Single aggregate audit entry.
@@ -711,40 +682,19 @@ export async function releaseAll(
 
   const result = await prisma.$transaction(
     async (tx) => {
+      // All Unreleased WOs across scope projects — candidates and non-candidates alike.
+      // Release stamps stockFulfillmentReviewedAt only; the Open transition belongs
+      // exclusively to Batching Confirm. See spec/state_model.md Object 2.
       const unreleasedWOs = await tx.workOrder.findMany({
         where: { projectId: { in: scopeProjectIds }, status: "Unreleased" },
-        include: {
-          part: { select: { stockCount: true, partType: true } },
-        },
+        select: { workOrderId: true, stockFulfillmentReviewedAt: true },
       });
 
-      const allProjectWOs = await tx.workOrder.findMany({
-        where: { projectId: { in: scopeProjectIds } },
-        select: { workOrderId: true, projectId: true, parentWoId: true, status: true },
-      });
-
-      const completeIds = new Set(
-        allProjectWOs.filter((w) => w.status === "Complete").map((w) => w.workOrderId)
-      );
-
-      const candidateIds = new Set<number>();
-      for (const wo of unreleasedWOs) {
-        if (wo.stockFulfillmentReviewedAt !== null) continue;
-        const stockCount = wo.part.stockCount ?? new Prisma.Decimal(0);
-        if (stockCount.lt(wo.quantity)) continue;
-        if (wo.part.partType === PartType.Assembly) {
-          const descendants = getDescendantWoIds(allProjectWOs, wo.workOrderId);
-          if (descendants.some((id) => completeIds.has(id))) continue;
-        }
-        candidateIds.add(wo.workOrderId);
-      }
-
-      const toRelease = unreleasedWOs.filter((w) => !candidateIds.has(w.workOrderId));
       const now = new Date();
-      const releasedWoIds = toRelease.map((w) => w.workOrderId);
+      const releasedWoIds = unreleasedWOs.map((w) => w.workOrderId);
 
       if (releasedWoIds.length > 0) {
-        const needsStamp = toRelease
+        const needsStamp = unreleasedWOs
           .filter((w) => w.stockFulfillmentReviewedAt === null)
           .map((w) => w.workOrderId);
 
@@ -754,11 +704,7 @@ export async function releaseAll(
             data: { stockFulfillmentReviewedAt: now },
           });
         }
-
-        await tx.workOrder.updateMany({
-          where: { workOrderId: { in: releasedWoIds } },
-          data: { status: "Open" },
-        });
+        // WOStatus intentionally NOT changed — remains Unreleased until Batching Confirm.
       }
 
       await tx.auditLog.create({

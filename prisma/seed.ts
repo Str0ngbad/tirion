@@ -61,10 +61,10 @@ async function seedSubStatuses() {
     { processTypeId: purchase.processTypeId, subStatusName: "RFQ Pending", description: "Quote requested from vendor; awaiting response", displayOrder: 20 },
     { processTypeId: purchase.processTypeId, subStatusName: "Quote Received", description: "Vendor responded; buyer evaluating", displayOrder: 30 },
     { processTypeId: purchase.processTypeId, subStatusName: "Ordered", description: "Supply Order submitted to vendor", displayOrder: 40 },
-    // Receive (3)
-    { processTypeId: receive.processTypeId, subStatusName: "Partial", description: "Partial shipment received; awaiting remainder", displayOrder: 10 },
-    { processTypeId: receive.processTypeId, subStatusName: "Requested Update", description: "Vendor contacted for shipment status update", displayOrder: 20 },
-    { processTypeId: receive.processTypeId, subStatusName: "Delayed", description: "Vendor confirmed shipment delay", displayOrder: 30 },
+    // Receive (3) — partial-receipt reasons; delay/late-order awareness is NOT a sub-status (see DEFERRED.md)
+    { processTypeId: receive.processTypeId, subStatusName: "Split Shipment", description: "Order shipped complete, arriving in multiple packages / from multiple locations; remainder in transit", displayOrder: 10 },
+    { processTypeId: receive.processTypeId, subStatusName: "Backordered", description: "Vendor shipped available stock; remainder backordered or still being processed", displayOrder: 20 },
+    { processTypeId: receive.processTypeId, subStatusName: "Contact Vendor", description: "Packing slip doesn't explain the shortfall; awaiting vendor follow-up", displayOrder: 30 },
     // Machine (5)
     { processTypeId: machine.processTypeId, subStatusName: "Setup", description: "Machine setup in progress", displayOrder: 10 },
     { processTypeId: machine.processTypeId, subStatusName: "Running", description: "Machining operation actively running", displayOrder: 20 },
@@ -77,6 +77,12 @@ async function seedSubStatuses() {
     { processTypeId: assemble.processTypeId, subStatusName: "In Assembly", description: "Active assembly in progress", displayOrder: 30 },
     { processTypeId: assemble.processTypeId, subStatusName: "QA Review", description: "Held for assembler review or quality check", displayOrder: 40 },
   ];
+
+  // Remove superseded Receive sub-statuses (Partial / Requested Update / Delayed).
+  // Confirmed 0 WorkOrderStep references before deletion; safe to drop.
+  await prisma.processTypeSubStatus.deleteMany({
+    where: { subStatusName: { in: ["Partial", "Requested Update", "Delayed"] } },
+  });
 
   for (const ss of subStatuses) {
     await prisma.processTypeSubStatus.upsert({
@@ -93,12 +99,13 @@ async function seedSubStatuses() {
 
 async function seedAuditActions() {
   const auditActions = [
-    // Step (3)
+    // Step (4)
     { actionName: "StepStateChanged", category: "Step", description: "Generic step state transition (with before/after in payload)" },
     { actionName: "StepSkipped", category: "Step", description: "Step transitioned to Skipped" },
     { actionName: "InferredStepSkip", category: "Step", description: "Step marked Skipped by inference (out-of-sequence completion)" },
+    { actionName: "StepStaged", category: "Step", description: "Physical handoff acknowledged for a completed handling step (Receive, Machine, Assemble)" },
 
-    // WO (17)
+    // WO (20)
     { actionName: "WOStateChanged", category: "WO", description: "WOStatus transition (Unreleased → Open, Open → Complete, etc.)" },
     { actionName: "WOCompleted", category: "WO", description: "WO status transition to Complete via standard execution" },
     { actionName: "WOStockFulfillmentReleased", category: "WO", description: "Stock Fulfillment Release event — sets stockFulfillmentReviewedAt. WOStatus unchanged for Pass-Through WOs" },
@@ -112,7 +119,7 @@ async function seedAuditActions() {
     { actionName: "WOQuantityAdjusted", category: "WO", description: "WO quantity field updated (used for split commits and other quantity edits)" },
     { actionName: "WOCancelled", category: "WO", description: "Cancel primitive applied to leaf WO" },
     { actionName: "WOReceiptSatisfied", category: "WO", description: "WO's Supply Order allocation marked satisfied via Receiving Lens grid (manual allocation during partial receipt)" },
-    { actionName: "WOEtaUpdated", category: "WO", description: "Per-WO ETA edited (independent of Supply Order Line ETA propagation)" },
+    { actionName: "WOEtaUpdated", category: "WO", description: "DEPRECATED (Cycle 3) — per-WO ETA edit superseded by ETA inheritance model; row retained for historical AuditLog references only" },
     { actionName: "RoutingResetByFlagResolution", category: "WO", description: "All WO steps regenerated from current routing template via Accept Change resolution" },
     { actionName: "WOAttributeUpdatedByFlagResolution", category: "WO", description: "WO field updated to current Library value via Accept Change resolution" },
     { actionName: "BOMComponentAddedViaFlagResolution", category: "WO", description: "New child WO subtree generated under parent Assembly via Component Added Accept Change resolution" },
@@ -152,12 +159,20 @@ async function seedAuditActions() {
     { actionName: "StockAllocation", category: "Stock", description: "From-stock attribution on a Project View edit (combined WO state + stock decrement)" },
     { actionName: "InventoryAdjusted", category: "Stock", description: "Direct inventory adjustment (Distribution Lens, Parts Master)" },
 
-    // SupplyOrder (5)
+    // SupplyOrder (5) + Purchasing (6)
+    { actionName: "PurchaseOnHand", category: "WO", description: "Material marked On Hand from Purchasing — completes Purchase step and adjacent Receive step without a Supply Order; no cost or stock change" },
+    { actionName: "SupplyOrderCreated", category: "SupplyOrder", description: "Supply Order created by buyer — links WOs via SupplyOrderLineAllocations; completes Purchase steps" },
+    { actionName: "SubStatusChanged", category: "WO", description: "Purchase or Receive step sub-status updated by operator (distinct from StepStateChanged — sub-status never drives state)" },
+    { actionName: "PartCostUpdated", category: "Part", description: "Part.partCost updated from a Supply Order unit cost (cost opt-in on SO creation)" },
+    { actionName: "VendorOverrideSet", category: "WO", description: "Buyer set a WO-level vendor override (takes precedence over Part default vendor in Purchasing Lens)" },
+    { actionName: "VendorOverrideCleared", category: "WO", description: "Buyer cleared the WO-level vendor override (Part default vendor now applies)" },
     { actionName: "SupplyOrderLineFulfilled", category: "SupplyOrder", description: "Supply Order Line marked Fulfilled — satisfies all unsatisfied WOs allocated to it" },
     { actionName: "SupplyOrderLinePartialReceipt", category: "SupplyOrder", description: "Partial qty received recorded on a Supply Order Line (does not satisfy WOs)" },
+    { actionName: "ReceiveSubStatusUpdated", category: "WO", description: "Receive step partial-reason (sub-status) or note updated from the Receiving grid" },
     { actionName: "SupplyOrderLineExceptionSet", category: "SupplyOrder", description: "Exception flagged on a Supply Order Line by receiver" },
     { actionName: "SupplyOrderLineExceptionCleared", category: "SupplyOrder", description: "Exception cleared on a Supply Order Line (typically by Purchasing after vendor resolution)" },
-    { actionName: "SupplyOrderLineETAUpdated", category: "SupplyOrder", description: "Supply Order Line ETA edited — propagates to all member WO ETAs in same transaction" },
+    { actionName: "SupplyOrderLineETAUpdated", category: "SupplyOrder", description: "Supply Order Line ETA set as per-row override (null = clear override, row inherits group ETA)" },
+    { actionName: "SupplyOrderETAUpdated", category: "SupplyOrder", description: "Supply Order group ETA (expectedEta) updated; non-diverged rows inherit at read" },
 
     // Definition (12)
     { actionName: "PartCreated", category: "Definition", description: "New Part record created" },
@@ -174,11 +189,13 @@ async function seedAuditActions() {
     { actionName: "RoutingTemplateRetired", category: "Definition", description: "Template isActive set to false" },
     { actionName: "RoutingTemplateReactivated", category: "Definition", description: "Template isActive restored to true" },
 
-    // Flag (4)
+    // Flag (6)
     { actionName: "DefinitionChangeFlagCreated", category: "Flag", description: "New definition change flag created (one entry per affected entity)" },
     { actionName: "DefinitionChangeFlagResolved", category: "Flag", description: "Flag resolved (Dismiss or AcceptChange)" },
     { actionName: "DefinitionChangeFlagInheritedViaWOSplit", category: "Flag", description: "Original flag auto-resolved when flagged WO was split; new flags created on resulting WOs" },
     { actionName: "DefinitionChangeFlagAutoResolvedViaBatchDissolution", category: "Flag", description: "Batch flag auto-resolved when batch was dissolved while flag was open" },
+    { actionName: "AssemblerReviewFlagCreated", category: "Flag", description: "Assembler flagged an assembly WO for engineering/management review" },
+    { actionName: "AssemblerReviewFlagResolved", category: "Flag", description: "Manager/Admin resolved an open Assembler Review Flag with a resolution note" },
 
     // Views (3)
     { actionName: "ViewCreated", category: "Views", description: "New View record created" },
@@ -209,6 +226,41 @@ async function seedAuditActions() {
     { actionName: "ProcessTypeSubStatusReactivated", category: "Configuration", description: "ProcessTypeSubStatus isActive restored to true" },
     { actionName: "ProcessTypeSubStatusesReordered", category: "Configuration", description: "ProcessTypeSubStatus displayOrder values updated via drag-to-reorder" },
     { actionName: "ProcurementCategoriesReordered", category: "Configuration", description: "ProcurementCategory displayOrder values updated via drag-to-reorder" },
+
+    // Machining (4)
+    { actionName: "MachineStarted", category: "WO", description: "Machine step transitioned Ready → Started (machining begun)" },
+    { actionName: "MachineCompleted", category: "WO", description: "Machine step transitioned Started → Complete with completedQty and scrapQty recorded" },
+    { actionName: "MachineSubStatusUpdated", category: "WO", description: "Machine step sub-status or note updated from the Machining Lens" },
+    { actionName: "OperatorAssigned", category: "WO", description: "Operator assigned or cleared on a Machine step (WorkOrderStep.assignedUserId)" },
+
+    // Blacken (2)
+    { actionName: "BlackenSent", category: "WO", description: "Blacken step transitioned Ready → Started: parts sent to outside blackener (sentQty recorded)" },
+    { actionName: "BlackenReceived", category: "WO", description: "Blacken step transitioned Started → Complete: parts received back from blackener (completedQty recorded)" },
+
+    // Paint (1)
+    { actionName: "PaintCompleted", category: "WO", description: "Paint step transitioned Ready → Complete: single-stage paint operation marked done" },
+
+    // 3D Print (2)
+    { actionName: "Print3DStarted", category: "WO", description: "3D Print step transitioned Ready → Started: print job started" },
+    { actionName: "Print3DCompleted", category: "WO", description: "3D Print step transitioned Started → Complete: print job completed (completedQty + scrapQty recorded)" },
+
+    // Distribution (2)
+    { actionName: "DistributionCompleted", category: "WO", description: "Distribution step completed: produced qty allocated to demand, remainder routed to Part.stockCount" },
+    { actionName: "StepCompletedQtyBackfilled", category: "WO", description: "WorkOrderStep.completedQty backfilled by recovery script (48ab274/74fc475): pre-04697e1 null completedQty corrected from SupplyOrderLine allocation" },
+
+    // Assembly (3)
+    { actionName: "AssemblyStarted", category: "WO", description: "Assemble step transitioned Ready → Started: assembly work begun" },
+    { actionName: "AssemblyCompleted", category: "WO", description: "Assemble step transitioned Started → Complete: assembly finished (completedQty + scrapQty recorded)" },
+    { actionName: "AssemblySubStatusUpdated", category: "WO", description: "Assemble step sub-status or note updated from the Assembly Lens" },
+
+    // Weld (2) — Weld has no seeded sub-statuses in Rev 1
+    { actionName: "WeldStarted", category: "WO", description: "Weld step transitioned Ready → Started: welding work begun" },
+    { actionName: "WeldCompleted", category: "WO", description: "Weld step transitioned Started → Complete: welding finished (completedQty + scrapQty recorded)" },
+
+    // Notes (3)
+    { actionName: "WorkOrderNoteAdded", category: "WO", description: "Note added to a Work Order" },
+    { actionName: "WorkOrderNoteEdited", category: "WO", description: "Work Order note text edited in place" },
+    { actionName: "WorkOrderStepNoteAdded", category: "WO", description: "Append-only note added to a Work Order Step (process note)" },
   ];
 
   for (const aa of auditActions) {
@@ -219,7 +271,7 @@ async function seedAuditActions() {
     });
   }
 
-  console.log(`  AuditActions: ${auditActions.length} records`);
+  console.log(`  AuditActions: ${auditActions.length} records`); // expected 110
 }
 
 // ─── Views ────────────────────────────────────────────────────────────────────
@@ -348,7 +400,7 @@ async function verify() {
   console.log("\nVerification:");
   console.log(`  ProcessTypes:           ${processTypeCount} (expected = 9)`);
   console.log(`  ProcessTypeSubStatuses: ${subStatusCount} (expected = 16)`);
-  console.log(`  AuditActions:           ${auditActionCount} (expected = 93)`);
+  console.log(`  AuditActions:           ${auditActionCount} (expected = 110)`);
   console.log(`  ProcurementCategories:  ${procurementCategoryCount} (expected = 4)`);
   console.log(`  Views:                  ${viewCount} (expected = 5)`);
   console.log(`  Admin user present:     ${userCount === 1 ? "yes" : "NO — check seed"}`);

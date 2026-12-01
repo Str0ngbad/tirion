@@ -1,4 +1,5 @@
 import type { RoutingStep } from "@/lib/batching/types";
+import { PROCESS_TYPE_META, type ProcessTypeKey } from "@/lib/process-types";
 
 type Props = {
   steps: RoutingStep[];
@@ -13,17 +14,29 @@ export function RoutingPills({ steps, activeStepIndex }: Props) {
     <div className="flex flex-nowrap gap-1">
       {steps.map((step, idx) => {
         const isActive = activeStepIndex !== null && idx === activeStepIndex;
+        const meta = PROCESS_TYPE_META[step.processTypeName as ProcessTypeKey];
+        const cssVar = meta ? `var(${meta.cssVar})` : undefined;
         return (
           <span
             key={step.stepIndex}
             className={[
-              "inline-block rounded border px-1.5 py-0.5 text-[10px] font-medium",
+              "relative inline-flex shrink-0 items-center overflow-hidden rounded-sm border text-xs font-medium",
               isActive
-                ? "border-foreground/40 bg-white text-black"
-                : "border-border bg-muted text-muted-foreground",
+                ? "border-foreground/40 bg-card text-foreground"
+                : "border-border/50 bg-card text-foreground",
             ].join(" ")}
           >
-            {step.processTypeName}
+            {/* Layer 1: full-height colored background (process type color) */}
+            <span
+              className="absolute inset-0"
+              style={{ backgroundColor: cssVar ?? "#6b7280" }}
+            />
+            {/* Layer 2: card overlay from left-[5px], leaving a ~5px colored stripe */}
+            <span className="absolute inset-0 left-[5px] rounded-l-sm bg-card" />
+            {/* Layer 3: text content above the absolute layers */}
+            <span className="relative pl-2.5 pr-1.5 py-0.5">
+              {step.processTypeName}
+            </span>
           </span>
         );
       })}

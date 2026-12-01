@@ -23,6 +23,8 @@ export type CandidateWO = {
   routingSteps: RoutingStep[];
   bomPath: AncestorNode[];
   topLevelRef: string;
+  projectNumber: string;
+  projectColor: string | null;
   productionState: ProductionState;
   completedQty: Prisma.Decimal | null;
   lockState: "Locked" | "Unlocked";

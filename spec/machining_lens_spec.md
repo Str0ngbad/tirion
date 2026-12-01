@@ -22,19 +22,40 @@ unattended runtime, and operator bandwidth.
 
 ## Visibility Rules
 
-A Production Row appears in the Machining Lens when ALL of the following
-are true:
+The Machining Lens operates as a **pipeline view**: rows appear as soon as the
+Machine step is in Waiting, Ready, or Started state, so production managers can
+see what is coming before it is executable. This differs from lenses that show only
+the active step (Purchasing, Receiving).
+
+A Production Row appears in the Machining Lens when ALL of the following are true:
 - WOStatus = `Open`
-- Active routing step has `processType = Machine`
-- Active step state is not Complete and not Skipped
+- The WO has a Machine step whose state is `Waiting`, `Ready`, or `Started`
 - Parent Project is Active (not Archived)
 - WO is not Cancelled
+
+**State meanings in this lens:**
+- **Waiting** — upstream steps are not yet complete; material may still be in
+  purchasing or receiving. The row is a planning row: all fields are read-only
+  (no Start action). Waiting rows are hidden by the "Include Waiting" toolbar toggle
+  when operators want to see only executable work.
+- **Ready** — all prior steps are complete; the Machine step can begin. Start action
+  is available.
+- **Started** — machining is in progress. Complete and Block actions are available.
+
+**Toolbar toggle — Include Waiting (default ON):** When ON, Waiting rows are
+visible alongside Ready and Started. When OFF, Waiting rows are hidden client-side.
+The toggle default is ON because production managers use this lens for queue planning.
+Machinists who want only actionable work toggle it OFF.
 
 A Production Row leaves this lens when:
 - The Machine step is marked Complete (advances to next step), OR
 - The Machine step is Skipped (e.g., cascade-skip from upstream Fulfill from
   Stock — handled in Stock Fulfillment, not here), OR
 - The WO is Cancelled (terminal state — excluded from operational visibility)
+
+**Blocked state (Phase 9):** A Blocked Machine step is excluded in Rev 1 because the
+blocker subsystem is not yet built. Once Phase 9 lands, Blocked rows will be added
+here (see BLOCKER_SEAMS.md Machining section).
 
 Cancelled WOs are excluded from this lens entirely.
 
@@ -50,25 +71,26 @@ WO is the unit when standalone.
 
 ## Grid Columns
 
-| Column | Notes |
-|--------|-------|
-| Part Number | |
-| Part Name | |
-| Project ID | |
-| Quantity | WO quantity |
-| Raw Material Specification | From Part's MaterialSpec |
-| Material Allocated | Whether material is reserved for this WO |
-| Material ETA | If material not yet received |
-| Purchasing / Receiving Status | Upstream state context |
-| Machine Required | From Part or operator entry |
-| Machine Assignment | Which machine is assigned |
-| Setup Time Estimate | Engineering estimate; operator may revise |
-| Machining Time Estimate | Engineering estimate; operator may revise |
-| Priority | Global WO priority |
-| Due Date | |
-| Process State | Waiting / Ready / Started / Complete / Blocked |
-| Process Sub-Status | Free text operator context |
-| Flag Indicator | Row Indicators per `terminology_lock.md` Cluster 9: Red Flag (Blocker), Yellow Flag (Definition Change Flag). White Flag (Supply Order Exception) does NOT apply in this lens. Display order: Red → Yellow |
+| Column | Default Visible | Notes |
+|--------|-----------------|-------|
+| Part Number | Yes | |
+| Part Name | Yes | |
+| Project ID | Yes | |
+| Quantity | Yes | WO demand quantity |
+| Raw Material Spec | Yes | Combined: `stockSize materialSpecName` from Part's stockSize + MaterialSpec |
+| Length | Yes | Part's blankLength (per-piece blank length) |
+| Proc Type | Yes | Part's ProcurementCategory name |
+| Next Process | Yes | Process step after Machine in the routing (ProcessTypeChip, xs size) |
+| Material Allocated | No | Whether material is reserved for this WO |
+| Material ETA | No | If material not yet received |
+| Purchasing / Receiving Status | No | Upstream state context |
+| Priority | Yes | Global WO priority |
+| Due Date | Yes | |
+| Process State | Yes | Waiting / Ready / Started / Blocked; actions gated by state (see Operator Actions) |
+| Process Sub-Status | No | Operator context within a state |
+| Flag Indicator | Yes | Row Indicators per `terminology_lock.md` Cluster 9: Red Flag (Blocker), Yellow Flag (Definition Change Flag). White Flag (Supply Order Exception) does NOT apply in this lens. Display order: Red → Yellow |
+
+**Deferred to Rev 2:** Machine Required, Machine Assignment, Setup Time Estimate (engineering + operator revision), Machining Time Estimate (engineering + operator revision). These machine-scheduling fields require a scheduling subsystem not in Rev 1 scope.
 
 The left-edge crescent color identifies this as a Machining row (consistent
 process type color throughout the system).
@@ -90,6 +112,7 @@ process type color throughout the system).
 ## Operator Actions
 
 **State transitions (in grid or side panel):**
+- Waiting → no transition available (read-only planning row; Start is gated to Ready)
 - Ready → Started (begin setup/machining)
 - Started → Complete (opens completion dialog)
 - Started → Blocked (opens blocker creation)
@@ -126,42 +149,14 @@ and Dependency Context per the shared structure):
 
 | Field | Editability | Notes |
 |-------|-------------|-------|
-| Machine Required | Read-only | From routing template snapshot. Optional — may be blank. See Design Note below |
-| Machine Assignment | Editable per step state and permission | Specific machine within the Machine Required type. Optional — may be blank |
-| Setup Time Estimate (Engineering) | Read-only | From routing template snapshot |
-| Setup Time Estimate (Operator Revision) | Editable | Stored alongside engineering estimate; never overwrites it. Both are persisted |
-| Machining Time Estimate (Engineering) | Read-only | From routing template snapshot |
-| Machining Time Estimate (Operator Revision) | Editable | Same pattern as Setup Time |
-| Operator Assignment | Editable | Optional — who's running this WO |
+| Operator Assignment | Editable | Optional — who's running this WO (WorkOrderStep.assignedUserId) |
 | Process Sub-Status | Editable | Per ProcessTypeSubStatus seed |
-| Engineering Notes | Read-only | From routing template snapshot |
 | Previous Production History (collapsed by default) | Read-only | How many of this Part have been made before, when, by whom |
 | Process Notes | Editable, append-only | Free text; timestamped and attributed; newest at top. Scoped to the Machining step |
 
-**Revision Information:** dropped from Rev 1. Adds value only alongside
-features that aren't in Rev 1 scope (formal engineering change control).
+**Deferred to Rev 2:** Machine Required (read-only from template snapshot), Machine Assignment (editable, specific machine within type), Setup Time Estimate (engineering read-only + operator revision), Machining Time Estimate (engineering read-only + operator revision), Engineering Notes (read-only from template snapshot). These fields require a scheduling subsystem not in Rev 1 scope.
 
-### Design Note: Optional Machine Fields
-
-Machine Required and Machine Assignment are optional fields. They may be
-blank without preventing any operational action.
-
-These fields exist now to enable progressive data collection that supports
-future scheduling models. The system architecture is designed to eventually
-handle a spectrum of scheduling approaches:
-
-- **Job-shop traditional** (current dominant mode): work flows through
-  available machines as operators choose; assignment is informal
-- **Machine-time-block scheduling**: specific machines are reserved for
-  specific WOs in specific time windows; assignment is formal and
-  schedule-driven
-- **Blended modes**: some machines treated as time-block resources, others
-  as job-shop pool; some WOs scheduled tightly, others flexibly
-
-Capturing Machine Assignment data when it's available (even when not
-strictly required) provides the historical signal that future scheduling
-features can build on. This is intentional foundation work — not all small
-shops need it now, but the data path exists when they're ready.
+**Revision Information:** dropped from Rev 1. Adds value only alongside features that aren't in Rev 1 scope (formal engineering change control).
 
 ---
 
@@ -179,20 +174,20 @@ blocker creation and resolution workflows.
 
 ---
 
-## Configurable Lens Component
+## Lens Pattern
 
-The Machining Lens is the first process lens built and establishes the pattern for
-all other process execution lenses. The base lens component is configurable by
-ProcessType — other lenses (Purchasing, Receiving, Assembly, Distribution) render
-through the same component with process-specific column additions.
+The Machining Lens is built after the Purchasing (Phase 6) and Receiving (Phase 7)
+lenses and conforms to the execution-lens pattern they established. It does not
+introduce a new pattern.
 
-Machining-specific additions beyond the base lens:
-- Machine Required column
-- Machine Assignment column
-- Setup Time Estimate column
-- Machining Time Estimate column
-- Previous quantities produced in side panel
-- Operator assignment in side panel
+Machining-specific content beyond the shared lens structure (Rev 1 scope):
+- Operator Assignment (grid column + side panel)
+- Process Sub-Status (grid column + side panel)
+- Previous Production History (side panel, read-only, collapsed by default)
+
+Deferred to Rev 2: machine-scheduling fields (Machine Required/Assignment,
+Setup/Machining Time Estimates, Engineering Notes) — see Grid Columns and
+Side Panel sections above.
 
 ---
 

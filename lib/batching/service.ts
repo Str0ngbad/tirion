@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
+import { transitionWorkOrdersToOpen } from "@/lib/work-orders/step-completion";
 import {
   BatchNotFoundError,
   BatchWOPartMismatchError,
@@ -75,7 +76,7 @@ export async function getBatchingViewData(): Promise<BatchingViewData> {
     },
     include: {
       part: { select: { partNumber: true, partName: true } },
-      project: { select: { projectNumber: true } },
+      project: { select: { projectNumber: true, color: true } },
       routingTemplate: {
         include: {
           steps: {
@@ -169,6 +170,8 @@ export async function getBatchingViewData(): Promise<BatchingViewData> {
       routingSteps,
       bomPath,
       topLevelRef: buildTopLevelRef(wo.project.projectNumber, resolveTopLevelIndex(wo.workOrderId)),
+      projectNumber: wo.project.projectNumber,
+      projectColor: wo.project.color ?? null,
       productionState,
       completedQty: completedQtyStep?.completedQty ?? null,
       lockState: "Unlocked",
@@ -345,11 +348,25 @@ export async function confirmDraft(
         );
 
         if (targetType === "standalone") {
+          const effective = plannedQty ? new Prisma.Decimal(plannedQty) : null;
           for (const wo of wos) {
-            await tx.workOrder.update({
-              where: { workOrderId: wo.workOrderId },
-              data: { status: "Open" },
-            });
+            if (effective !== null && effective.lt(wo.quantity)) {
+              throw new BatchEligibilityError(
+                `plannedQty ${effective} is less than WO demand ${wo.quantity}`,
+                {
+                  workOrderId: wo.workOrderId,
+                  plannedQty: effective.toFixed(),
+                  woDemand: wo.quantity.toFixed(),
+                }
+              );
+            }
+            await transitionWorkOrdersToOpen(tx, [wo.workOrderId]);
+            if (effective !== null) {
+              await tx.workOrder.update({
+                where: { workOrderId: wo.workOrderId },
+                data: { plannedQuantity: effective },
+              });
+            }
             await tx.auditLog.create({
               data: {
                 entityType: "WorkOrder",
@@ -358,7 +375,10 @@ export async function confirmDraft(
                 changedByUserId: userId,
                 timestamp: now,
                 previousValue: { status: "Unreleased" },
-                newValue: { status: "Open" },
+                newValue: {
+                  status: "Open",
+                  ...(effective !== null ? { plannedQuantity: effective.toFixed() } : {}),
+                },
               },
             });
           }
@@ -384,9 +404,10 @@ export async function confirmDraft(
               status: "Planned",
             },
           });
+          await transitionWorkOrdersToOpen(tx, workOrderIds);
           await tx.workOrder.updateMany({
             where: { workOrderId: { in: workOrderIds } },
-            data: { status: "Open", batchId: batch.batchId },
+            data: { batchId: batch.batchId },
           });
           await tx.auditLog.create({
             data: {
@@ -451,9 +472,10 @@ export async function confirmDraft(
             where: { batchId: targetBatchId },
             data: { totalQuantity: newTotal },
           });
+          await transitionWorkOrdersToOpen(tx, workOrderIds);
           await tx.workOrder.updateMany({
             where: { workOrderId: { in: workOrderIds } },
-            data: { status: "Open", batchId: targetBatchId },
+            data: { batchId: targetBatchId },
           });
           await tx.auditLog.create({
             data: {
@@ -535,9 +557,10 @@ export async function confirmDraft(
             where: { workOrderId: targetWorkOrderId },
             data: { batchId: batch.batchId },
           });
+          await transitionWorkOrdersToOpen(tx, workOrderIds);
           await tx.workOrder.updateMany({
             where: { workOrderId: { in: workOrderIds } },
-            data: { status: "Open", batchId: batch.batchId },
+            data: { batchId: batch.batchId },
           });
           await tx.auditLog.create({
             data: {

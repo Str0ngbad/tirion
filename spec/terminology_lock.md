@@ -55,6 +55,15 @@ template. A batch dissolves if membership drops to one WO.
 Batch due date is derived as the earliest due date among member WOs. Both
 re-derive whenever membership changes.
 
+**Hard rule:** A Production Batch is a first-class entity and the
+operated-on unit when its WOs are batched. Operations on a batch — state,
+audit, cascade, permission — are batch-scoped per State Model Universal
+Rule 6, never dissolved into per-member operations. The canonical
+code/identifier form of the entity name is `ProductionBatch`. Audit
+`entityType` values, code references, and schema identifiers use
+`ProductionBatch` — never `Batch` as a shorthand. (This governs the
+code/string form; prose may naturally say "batch" or "Production Batch.")
+
 ---
 
 ### Part
@@ -219,6 +228,40 @@ No steps may follow it.
 
 ---
 
+### Staged
+The post-completion custody handoff: material for a Complete step physically
+moved to the next process's staging area. Recorded as an orthogonal nullable
+timestamp (`WorkOrderStep.stagedAt`) — **not** a routing state and not a
+seventh StepState. Staged does not gate Ready-derivation: the next step
+derives Ready when the prior step is Complete (or Skipped), regardless of
+whether `stagedAt` is set.
+
+Applies only to steps that take physical custody of material AND have a
+downstream routing step. Receiving is the first step to carry this flag;
+Machining, Welding, and Assembly inherit the same pattern when their lens
+specs are updated. Governs the row's exit from the process's own worklist
+(a Complete step with no `stagedAt` remains on the worklist; stamping
+`stagedAt` removes it) and gives management and downstream processes
+visibility into handoff lag between steps.
+
+**What it is NOT:** Staged is not the Distribution process — Distribution is
+the terminal step that resolves finished parts to project bays and stock; it
+has no handoff to a next process and carries no `stagedAt` flag. Staged does
+not apply to the Purchase step (no physical custody). Staged is not a
+StepState — the six states (Waiting, Ready, Started, Complete, Skipped,
+Blocked) are unchanged.
+
+**Hard rule:** `stagedAt` is orthogonal to step state. A step may be Complete
+with `stagedAt IS NULL` (handoff not yet acknowledged). Ready-derivation fires
+at Complete regardless of `stagedAt`.
+
+**Build note:** The field is named `stagedAt` on `WorkOrderStep` (see `prisma/schema.prisma`). `stagedAt` is the term of record.
+
+**Cross-ref:** `spec/state_model.md` — Object 1 Staging (Post-Completion
+Handoff) subsection.
+
+---
+
 ## Cluster 3 — Demand and Quantity Concepts
 
 ### Demand Quantity
@@ -249,17 +292,38 @@ revision.
 ---
 
 ### Completed Quantity
-Good parts produced, recorded at each relevant step completion. Must meet or
-exceed Demand Quantity to proceed without intervention. No upper bound —
-CompletedQty may exceed Planned Quantity at operator discretion. Applies at
-any step where physical output is produced — not restricted to a specific
-Process Type.
+The quantity a step passes forward, recorded on completion at every routing
+step. Must meet or exceed Demand Quantity to proceed without intervention. No
+upper bound — CompletedQty may exceed Planned Quantity at operator discretion.
 
-**Purchase and Receive steps:** CompletedQty is nullable at Purchase and Receive
-steps in Rev 1. These steps often involve raw material received as continuous
-stock (bar, sheet, tube) that is cut into discrete units later. Recording
-CompletedQty is available but not required at these steps. Required at all
-downstream process steps.
+CompletedQty is required on completion at all steps including Purchase and
+Receive; null persists only on Skip (e.g., On Hand, Fulfill-from-Stock). At
+Purchase, CompletedQty records procurement coverage (the WO quantity ordered
+for, sourced from the SO line). At Receive, it records accepted arrived
+quantity. At production steps (Machining, Welding, Assembly, etc.) it records
+good units made.
+
+**Cross-ref:** `spec/state_model.md` — Object 1 Completion Rules (uniform
+CompletedQty rule and HR9 removal).
+
+---
+
+### Received-to-Date (receivedQty)
+A running total of physically-arrived quantity on a `SupplyOrderLine`, accrued
+across one or more partial receipts. Temporary in-progress arrival tracking —
+updated each time the receiver records an arrival event, and distinct from the
+final settled figure. Does not drive state transitions. Surfaces in the
+Receiving Lens to give the receiver running context during multi-arrival
+scenarios.
+
+**What it is NOT:** Received-to-Date is not CompletedQty. `receivedQty` is the
+running accumulator during (potentially partial) receipt; `CompletedQty` is the
+final quantity written once at Receive step completion. Under the Rev 1 1:1
+SO-line-to-WO/Batch constraint, a line's `receivedQty` corresponds to exactly
+this WO or Batch — no allocation logic is needed to apportion it.
+
+**Cross-ref:** `spec/state_model.md` — Object 6 Receiving-Specific Rules
+(received-to-date definition and partial-receipt state machine).
 
 ---
 
@@ -392,19 +456,46 @@ Workspace via the Blocker workflow.
 
 ### Skipped
 A WO Step state indicating the step was bypassed without being executed.
-Used in the Stock Fulfillment workflow:
-- When a WO is Fulfilled from Stock, all its routing steps transition to
-  Skipped in the same atomic transaction
-- When an Assembly is Fulfilled from Stock, the cascade-skip behavior applies
-  Skipped state to all descendant WO routing steps as well
+Used in two circumstances:
+
+- **Stock Fulfillment:** When a WO is Fulfilled from Stock, all its routing
+  steps transition to Skipped in the same atomic transaction. When an Assembly
+  is Fulfilled from Stock, the cascade-skip behavior applies Skipped state to
+  all descendant WO routing steps as well. The WO transitions to Complete.
+- **On Hand:** When On Hand is marked in Purchasing, the Purchase step and its
+  adjacent Receive step are Skipped — procurement never ran (no SO) and receipt
+  never ran (no shipment). Only those two steps skip; the WO remains Open and
+  the next step derives Ready, allowing the WO to proceed through production.
+  See the On Hand entry.
 
 Skipped is functionally equivalent to Complete for downstream calculations
 (an upstream Skipped step satisfies the Ready prerequisite for downstream
-steps), but distinguishes the audit trail — a Skipped step did not produce
-parts via the standard process; the parts came from existing stock.
+steps), but distinguishes the audit trail — a Skipped step was bypassed, not
+executed. CompletedQty is null on Skipped steps in all cases.
 
 **Hard rule:** WO Step Ready derivation includes Skipped as a satisfying
 upstream state (alongside Complete).
+
+---
+
+### On Hand
+A Purchasing action marking that a WO's material is already physically present
+with no Supply Order. Skips — does not complete — both the Purchase step and
+the adjacent Receive step. Procurement never ran (no SO was created) and
+receipt never ran (no shipment arrived), so neither step is recorded as
+performed. The step after Receive derives Ready automatically (Skipped
+satisfies the downstream prerequisite in the same way Complete does); the WO
+remains Open and proceeds through its remaining production steps.
+
+**What it is NOT:** On Hand is not a step completion — Purchase and Receive are
+Skipped, not Completed, and carry no CompletedQty. On Hand is not a full Stock
+Fulfillment — Stock Fulfillment skips ALL routing steps and transitions the WO
+to Complete; On Hand skips only Purchase and Receive, and the WO continues
+through production (Machining, Assembly, etc.).
+
+**Cross-ref:** `spec/state_model.md` — Object 1 Completion Rules (On Hand
+paragraph) and On Hand behavior; `spec/stock_fulfillment_view_spec.md` (skip
+precedent via Fulfill-from-Stock).
 
 ---
 
@@ -577,16 +668,25 @@ material requirements in one place and support consolidated purchasing decisions
 ### Receiving
 The completion event for the Receive WorkOrderStep. Not a separate workflow
 object in Rev 1 — it follows the standard WorkOrderStep state model. When the
-receiver marks the Receive step Complete, they may confirm or update the
-CompletedQty entered by purchasing, enter it if left null, or leave it null.
-CompletedQty is never required at the Receive step in Rev 1.
+receiver marks the Receive step Complete, they record the accepted arrived
+quantity as CompletedQty. CompletedQty is required on Receive step completion
+(uniform rule — see Completed Quantity entry and HR42). Null persists only
+when the Receive step is Skipped (On Hand path).
 
-**Receiving Sub-Status:**
-| Sub-Status | Meaning |
-|------------|---------|
-| Expected | ETA known. Shipment on its way |
-| Delayed | ETA passed or updated. Note field captures context |
-| Partial | Some quantity received. Remainder pending (note only in Rev 1) |
+**Receiving Sub-Status (Partial Receipt Reason):**
+
+Receipt progress is carried by line status: Awaiting → Partial (amber) → Fulfilled.
+When a receipt is Partial, the receiver records a **reason** — one of:
+
+| Reason | Meaning |
+|--------|---------|
+| Split Shipment | Order shipped complete, arriving in multiple packages / from multiple locations; remainder in transit |
+| Backordered | Vendor shipped available stock; remainder backordered or still being processed |
+| Contact Vendor | Packing slip doesn't explain the shortfall; awaiting vendor follow-up to determine which of the above applies |
+
+An optional free-text note (≤200 chars) may accompany the reason to capture receiver context. Reason + note are captured when the Partial is marked and remain editable from the grid as the situation evolves.
+
+**Removed:** the prior Delayed / Partial / Requested Update set. Late-order awareness is **not** a receiving sub-status — an overdue ETA is self-evident from the date and resolves into a new ETA or a Blocker (see ETA Model / Blocker escalation). A date-relative "Delayed" flag goes stale once rescheduled.
 
 **Rev 2 note:** Full Receipt workflow with partial receipt management, refused
 quantity tracking, putaway confirmation, and vendor performance activates in
@@ -928,3 +1028,6 @@ during implementation and review.
 | 37 | Stock Fulfillment Release is per-WO (Model 1), not per-Project. |
 | 38 | Batching Confirm transitions WOStatus from Unreleased to Open — the second gate. |
 | 39 | Skipped step state satisfies Ready prerequisite for downstream steps (alongside Complete). |
+| 40 | Operations on a Production Batch are batch-scoped (state, audit, cascade, permission) per State Model Universal Rule 6. Canonical code/audit identifier is `ProductionBatch`, never `Batch`. |
+| 41 | `stagedAt` is orthogonal to step state. A step may be Complete with `stagedAt IS NULL`. Ready-derivation fires at Complete (or Skipped) regardless of `stagedAt`. |
+| 42 | CompletedQty is required on completion at every routing step, including Purchase and Receive. Null persists only on Skipped steps (On Hand, Fulfill-from-Stock). |

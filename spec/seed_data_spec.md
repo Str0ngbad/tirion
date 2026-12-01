@@ -113,11 +113,17 @@ edit, deactivate, reorder).
 
 ### Receive Sub-Statuses
 
+Receive sub-statuses represent the **reason** for a partial receipt — why the
+full ordered quantity was not received in this delivery. An optional free-text
+note (`subStatusNote`) can accompany any reason. Late-order awareness (ETA
+tracking, delay flags) is explicitly excluded from sub-status and is deferred
+to a later phase (see `DEFERRED.md`).
+
 | subStatusName | description | displayOrder |
 |---------------|-------------|--------------|
-| Partial | Partial shipment received; awaiting remainder | 10 |
-| Requested Update | Vendor contacted for shipment status update | 20 |
-| Delayed | Vendor confirmed shipment delay | 30 |
+| Split Shipment | Order shipped complete, arriving in multiple packages / from multiple locations; remainder in transit | 10 |
+| Backordered | Vendor shipped available stock; remainder backordered or still being processed | 20 |
+| Contact Vendor | Packing slip doesn't explain the shortfall; awaiting vendor follow-up | 30 |
 
 ### Machine Sub-Statuses
 

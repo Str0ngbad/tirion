@@ -634,24 +634,24 @@ that routing templates could reference but no surface could operationalize.
 Quality inspection workflows and finishing operations may be added in Rev 2
 alongside lens definitions.
 
-### ProcessTypes With and Without Execution Lenses
+### ProcessTypes With Execution Lenses
 
-Five of the nine Rev 1 ProcessTypes have dedicated execution lenses:
-Purchasing, Receiving, Machining, Assembly, Distribution. The remaining
-four (Weld, Blacken, Paint, 3D Print) appear in routing templates and
-WO routing displays but are managed via Operations Lens / Project View
-rather than dedicated lenses:
+All nine Rev 1 ProcessTypes have dedicated execution lenses:
+Purchasing, Receiving, Machining, Blacken, Paint, 3D Print, Weld,
+Assembly, Distribution. See `spec/process_lens_addendum.md` for the
+shapes of the four lenses added beyond the original five.
 
-- **Weld, Paint:** Performed by computer-illiterate operators; management
-  mediates state updates verbally
-- **Blacken:** Outside-vendor process; management updates state based on
-  shipping/receiving knowledge
-- **3D Print:** Rev 2 dedicated lens planned; managed by management in
-  Rev 1
+> **Superseded rationale (noted, not standing):** The original design
+> limited dedicated lenses to five (Purchasing, Receiving, Machining,
+> Assembly, Distribution), managing the other four via Operations Lens /
+> Project View. The stated reasons were: Weld and Paint operators are
+> computer-illiterate and management mediates verbally; Blacken is an
+> outside-vendor process managed by management; 3D Print was deferred to
+> Rev 2. This rationale was org-specific and does not belong in a
+> portfolio build — all nine processes get first-class lenses in Rev 1.
 
-All nine ProcessTypes are anchor-eligible in Operations Lens and Project
-View per `anchor_filter_spec.md`. Anchor + filter serves as the substitute
-working surface for the four non-lens processes in Rev 1.
+All nine ProcessTypes remain anchor-eligible in Operations Lens and
+Project View per `anchor_filter_spec.md`.
 
 ### Grid (View-Only in Rev 1)
 

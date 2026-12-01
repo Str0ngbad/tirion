@@ -2,6 +2,8 @@ import { ApiError } from "./client-error";
 
 // TODO: Replace with real user selection per ADR-008 (manual user selector UI deferred)
 export const CURRENT_USER_ID = 1;
+// TODO: Replace with real role from user session (ADR-008)
+export const CURRENT_USER_ROLE = "Manager";
 
 export async function apiFetch<T>(
   url: string,
@@ -12,6 +14,7 @@ export async function apiFetch<T>(
     headers: {
       "Content-Type": "application/json",
       "X-User-Id": String(CURRENT_USER_ID),
+      "X-User-Role": CURRENT_USER_ROLE,
       ...options.headers,
     },
   });

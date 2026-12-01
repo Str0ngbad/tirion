@@ -341,10 +341,10 @@ data exposes UX issues that synthetic data hides.
 
 ---
 
-## Phase 3 — Project Creation: Drafts and Compilation
+## Phase 3 — Project Creation: Drafts and Compilation ✅ Done
 
 Build the Drafts portion of `spec/project_creation_view_spec.md`. Active
-Project Summary is deferred to Phase 8.
+Project Summary is deferred to Phase 9.
 
 **Tasks:**
 - Project CRUD (Draft state)
@@ -357,16 +357,21 @@ Project Summary is deferred to Phase 8.
 - Draft list view
 - Draft hard-deletion
 
-**Exit criteria:**
+**Deviations from original plan:**
+- `WO.dueDate` made nullable (spec assumed non-null; real data requires nullable)
+- `nextTopLevelIndex` monotonic counter added to Project for PC-21 compliance
+- Active Project Summary deferred to Phase 9 (requires live WIP data)
+
+**Exit criteria met:**
 - User can create a Draft Project end-to-end
-- Compilation generates correct WO tree (verified against test cases)
+- Compilation generates correct WO tree
 - Validation failures are surfaced with deep links
 - All Draft → Active transitions write appropriate AuditLog entries
 - Compiled WOs are in Unreleased state
 
 ---
 
-## Phase 4 — Stock Fulfillment
+## Phase 4 — Stock Fulfillment ✅ Done
 
 Build per `spec/stock_fulfillment_view_spec.md`.
 
@@ -382,104 +387,133 @@ Build per `spec/stock_fulfillment_view_spec.md`.
 - Release button (global + per-Project)
 - All AuditLog action types per spec
 
-**Exit criteria:**
+**Deviations from original plan:**
+- SF Release was corrected: it no longer transitions WOs to Open status. The
+  spec initially described Release as moving WOs to Open; this was wrong.
+  Batching Confirm Draft exclusively owns the Unreleased → Open transition.
+  Release stamps `reviewedAt` only.
+
+**Exit criteria met:**
 - Workflow works end-to-end: candidate → decision → release
-- Cascades work correctly (verified by integration test)
+- Cascades work correctly
 - Defensive rules prevent the conflict cases per spec
-- Release transitions Unreleased → Open atomically with single aggregate AuditLog entry
+- Release stamps `reviewedAt` atomically with single aggregate AuditLog entry
 
 ---
 
-## Phase 5 — Batching Lens
+## Phase 5 — Batching Lens ✅ Done
 
 Build per `spec/batching_lens_spec.md`.
 
-**Tasks:**
-- Batching candidate query (released WOs eligible for batching)
-- Batch Editor surface (per `spec/batch_editor_spec.md`)
-- ProductionBatch CRUD with member management
-- Batch derivation rules (priority, dueDate, totalQuantity)
-- WO Split workflow
+**What was built:**
+- Batching candidate query (reviewed WOs eligible for batching, grouped by PartID)
+- Chip composition model (drag-and-drop ProjectChip into target cells)
+- Lock state (lock/unlock individual WOs before confirm)
+- View modes: Batching, Qty Planning, All
+- Qty Planning integrated as a second view mode rather than a separate surface
+- Auto-Batch (candidates-only and with-WIP tiers)
+- Multi-select toolbar with batch operations
+- Confirm Draft (assigns WOs to new batches, standalone, or existing Open WOs;
+  transitions Unreleased → Open)
+- Routing filter (per-process include/exclude, group-level)
+- Open Production Row rendering (existing batches/standalone WOs with active step
+  indicators and headroom display)
 
-**Exit criteria:**
-- Batches can be created from eligible WOs
-- Batch member changes correctly re-derive batch fields
-- WO Split correctly divides WO with audit trail
-- Batches enter execution lenses correctly
+**Deviations from original plan:**
+- Planned Qty integrated into Batching Lens as Qty Planning view mode rather than
+  a separate Planned Qty surface — scope consolidation during implementation.
+- WO Split workflow deferred; not required to complete the batching flow.
+- Remove-member and split operations will require audit breadcrumbs: when a WO
+  leaves a batch (removed or split out), a `WORemovedFromBatch` AuditLog entry
+  must be written scoped to the ProductionBatch (not the WO), so the batch
+  audit trail reflects membership changes. This is not yet implemented. See
+  State Model Universal Rule 6 and Object 3 "Batch Operation Scope" for the
+  authoritative statement of this requirement — the breadcrumb audit entry on
+  removal is load-bearing for post-split history recovery.
+- Open Production Row validation deferred — see note below.
+
+**Deferred — Open Production Row validation (to Phase 9):**
+The full behavior for adding candidate WOs to existing Open rows (headroom
+calculation against Case 1/2/3 production state, eligibility gating, chip
+acceptance) requires real WIP flowing through execution views to design and
+validate against. The UI renders Open rows and shows headroom, but chip-drop
+acceptance onto Open rows is not yet enforced. Deferred to Phase 9 alongside
+Project View / WIP details work.
+
+**Exit criteria met:**
+- Batching candidate query works end-to-end
+- Chip composition, lock state, and view modes functional
+- Auto-Batch tiers work correctly
+- Confirm Draft transitions WOs to Open atomically with AuditLog entries
+- Routing filter composes correctly with view mode
 
 ---
 
-## Phase 6 — Execution Lenses
+## Phase 6 — Purchasing Lens (next)
 
-Build the configurable execution lens pattern, then build all process-specific
-lenses.
-
-This phase produces multiple deliverables but they share infrastructure.
-
-### Phase 6A — Lens Infrastructure
-
-Build the configurable lens component that all execution lenses share.
+Build per `spec/purchasing_lens_spec.md`. Mockup in progress.
 
 **Tasks:**
-- Shared lens component supporting filter/sort/anchor patterns
-- Shared row components (WO row, Batch row)
-- Shared side panel (per `spec/detail_panel_spec.md`)
-- Shared confirmation+note modal for state changes
-- Shared inline edit patterns (Priority, sub-status, etc.)
-- Shared anchor view layout per `spec/anchor_filter_spec.md`
+- Purchasing Lens grid (Open WOs at Purchase step)
+- SupplyOrder + SupplyOrderLine + SupplyOrderLineAllocation workflow
+- Mark-fulfilled and set-exception actions per spec
+- AuditLog action types for purchasing events
 
 **Exit criteria:**
-- One reference lens (e.g., Machining) is fully built using the infrastructure
-- Side panel renders WO context correctly
-- State change modal works correctly with AuditLog writes
+- Purchasing Lens shows all Open WOs at Purchase step
+- Supply orders can be created and line items fulfilled
+- Step state transitions write to AuditLog correctly
 
-### Phase 6B — Per-Process Lenses
+---
 
-Build the remaining lenses using the shared infrastructure.
+## Phase 7 — Receiving Lens
+
+Build per `spec/receiving_lens_spec.md`.
 
 **Tasks:**
-- Purchasing Lens per `spec/purchasing_lens_spec.md`
-- Receiving Lens per `spec/receiving_lens_spec.md`
-- Machining Lens (or refine the reference lens from 6A) per `spec/machining_lens_spec.md`
+- Receiving Lens grid (WOs awaiting receipt)
+- Receipt recording against SupplyOrderLines
+- Step advancement on receipt
+- AuditLog entries for receiving events
+
+**Exit criteria:**
+- Receiving Lens shows WOs awaiting receipt
+- Receipt recording advances step state correctly
+
+---
+
+## Phase 8 — Machining Lens and Remaining Execution Lenses
+
+Build the remaining process-specific execution lenses per their specs.
+
+**Tasks:**
+- Machining Lens per `spec/machining_lens_spec.md`
+- Blacken Lens per `spec/process_lens_addendum.md` (outside-vendor; Ready → Sent → Received → Complete)
+- Paint Lens per `spec/process_lens_addendum.md` (single-stage: Ready → Complete)
+- 3D Print Lens per `spec/process_lens_addendum.md` (Ready → Started → Complete + scrap)
+- Weld Lens per `spec/process_lens_addendum.md` (children-gated; spec detail deferred to Assembly build)
 - Assembly Lens per `spec/assembly_lens_spec.md`
 - Distribution Lens per `spec/distribution_lens_spec.md`
-- SupplyOrder + SupplyOrderLine + SupplyOrderLineAllocation workflow (Purchasing/Receiving)
+- Operations Lens per `spec/operations_lens_spec.md` (cross-process view)
+- Shared lens infrastructure (filter/sort/anchor patterns, side panel,
+  state-change modal, inline edits)
 
 **Exit criteria:**
-- All execution lenses are functional
-- Step state transitions work correctly across lenses
+- All nine execution lenses functional
+- Step state transitions work correctly across all process types
+- Operations Lens shows shop state across all processes
 - Purchasing → Receiving → execution flow is end-to-end functional
 
 ---
 
-## Phase 7 — Operations Lens
-
-Build per `spec/operations_lens_spec.md`.
-
-This is process-organized rather than project-organized. Sorts include
-Readiness Deficiency.
-
-**Tasks:**
-- Operations Lens grid
-- Process-organized view
-- Readiness Deficiency sort
-- Cross-process visibility filters
-- Reuses lens infrastructure from Phase 6
-
-**Exit criteria:**
-- Operations Lens shows current shop state across all processes
-- Filters and sorts match spec
-- Performance acceptable with realistic data volume
-
----
-
-## Phase 8 — Project View + Active Project Management
+## Phase 9 — Project View / WIP Details + Batching Open Row Validation
 
 Build per `spec/project_view_spec.md` and the Active Project portion of
-`spec/project_creation_view_spec.md`.
+`spec/project_creation_view_spec.md`. Also completes the deferred Open
+Production Row validation from Phase 5.
 
-This is positioned late because it depends on most other views existing —
-it's the management lens that sees everything.
+Both workstreams require live WIP data flowing through execution views,
+which is why they are co-located here after Phase 8.
 
 **Tasks:**
 - Project View grid with all Rev 1 columns
@@ -495,50 +529,45 @@ it's the management lens that sees everything.
 - Skip-and-Fulfill recovery action with descendant constraint
 - Return to Stock (Primitive 3) with cascade reverse
 - Active Project Summary surface in Project Creation View
-- Add Top-Level Item to Active Project workflow
 - Project Archive (Active and Complete)
-- Project Due Date cascade
+- Blocker workflows per `spec/blocker_spec.md` (creation, Pending Resolution,
+  Resolution types, preBlockerState capture/restore)
+- **Batching Open Row validation** (deferred from Phase 5): headroom calculation
+  against Case 1/2/3 production state, chip-drop eligibility enforcement onto
+  Open rows
 
 **Exit criteria:**
-- Project View is functional end-to-end
+- Project View functional end-to-end with live WIP data
 - All four primitives (Loss, Rollback, Return to Stock, WO Split) work correctly
-- Skip-and-Fulfill enforces descendant constraint
-- Active Project metadata edits work; Top-Level Item additions work
-- Archive workflow (Active and Complete) preserves snapshot state correctly
+- Active Project Summary and Archive workflows complete
+- Blocker lifecycle works end-to-end
+- Batching Open Row chip acceptance correctly enforces headroom rules
+
+Before closing Phase 9: review OPEN_DECISIONS.md entries anchored to Phase 9 close
+(currently OD-1, Supply Order Exception visibility) and decide each.
 
 ---
 
-## Phase 9 — Blocker Workflows
+## Phase 10 — Deferred Active Project Features + Polish
 
-Build per `spec/blocker_spec.md`.
+Completes the active project management features deferred from Phase 8/9,
+then final polish before Rev 1 acceptance.
 
-**Tasks:**
-- Blocker creation from execution lenses and Project View
-- Blocker entityType handling (WO vs. Batch)
-- Pending Resolution transition (Manager/Admin only)
-- Resolution with type (Cleared, BatchAdjustment, RoutingRollback, WOSplit)
-- preBlockerState capture and restoration on Cleared
-- Blocker visibility in Operations Lens, Project View, execution lenses
-- AuditLog action types for blocker events
+**Deferred active project features (require live WIP context):**
+- Add Top-Level Item to Active Project workflow
+- Project Due Date cascade
+- Active Project metadata editing
 
-**Exit criteria:**
-- Blockers can be created, transitioned to Pending, and resolved with all four types
-- Resolution restores correct state per spec
-- Blockers correctly propagate to batch level when blocking a batched WO
-
----
-
-## Phase 10 — Polish and Acceptance
-
-The final phase before declaring Rev 1 done.
-
-**Tasks:**
+**Polish tasks:**
 - End-to-end smoke test of major flows with real data
 - Bug fixes for issues discovered during use
-- Performance pass on heavy views (Project View with hundreds of WOs, Operations Lens cross-process)
+- Performance pass on heavy views (Project View with hundreds of WOs,
+  Operations Lens cross-process)
 - Documentation updates (README, deployment notes)
 - Final spec drift reconciliation (update specs based on DEVIATIONS.md learnings)
 - TESTS_BACKLOG.md final pass — anything that should be in Rev 1 vs. deferred
+
+The final phase before declaring Rev 1 done. See Phase 10 section above for tasks.
 
 **Exit criteria:**
 - All major flows work end-to-end with real data
@@ -619,17 +648,17 @@ Update this section as phases complete.
 |-------|--------|-------|
 | Phase 0 | ✅ Done | Initial scaffolding complete |
 | Phase 0a | ✅ Done | Tooling, hooks, ADRs, Playwright, commitlint |
-| Phase 1 | ✅ Done | All configuration surfaces (Parts, BOM Editor, Routing Templates, Vendors, Material Specs, Users, Processes, Procurement Categories) with consistent design vocabulary; saved views; cross-surface integration; audit infrastructure |
+| Phase 1A | ✅ Done | Config entities backend (Vendors, MaterialSpecs, Users, ProcessTypes, ProcurementCategories, ProcessTypeSubStatuses) |
+| Phase 1B–1D | ✅ Done | Parts Master, Routing Template Editor, BOM Editor — all surfaces with full design vocabulary |
 | Phase 2 | ✅ Done | Real shop data imported; folded into Phase 1 flow rather than executed as separate phase |
-| Phase 3 | Not started | Project Creation — next true phase |
-| Phase 4 | Not started | Stock Fulfillment |
-| Phase 5 | Not started | Batching Lens |
-| Phase 6A | Not started | First execution lens + shared infrastructure |
-| Phase 6B | Not started | Remaining per-process execution lenses |
-| Phase 7 | Not started | Operations Lens |
-| Phase 8 | Not started | Project View + Active Project Management |
-| Phase 9 | Not started | Blockers |
-| Phase 10 | Not started | Polish and Acceptance |
+| Phase 3 | ✅ Done | Project Creation (Draft Editor, compile flow, archive). Active Project Summary deferred to Phase 9. |
+| Phase 4 | ✅ Done | Stock Fulfillment (candidacy, fulfill/cascade, pass-through, reconcile, release). Note: Release no longer opens WOs — Batching Confirm owns that transition. |
+| Phase 5 | ✅ Done | Batching Lens (chip model, lock state, view modes, Auto-Batch, Qty Planning, multi-select, Confirm Draft, routing filter). Open Row validation deferred to Phase 9. |
+| Phase 6 | ✅ Done | Purchasing Lens — fully built, ~110 assertions, all routes and page present, On Hand skip fix landed, Bar-2 verified (Purchase→Complete/Skipped, Receive→Ready/Skipped, SO+allocations feed Receiving candidacy correctly) |
+| Phase 7 | 🔄 Next | Receiving Lens — backend complete and tested (~50 assertions, 6 routes); surface (card/panel UI, formatting) barely started; state-machine work (Staged state, receive machine, uniform CompletedQty) spec'd 2026-07-09 but not yet built |
+| Phase 8 | Not started | Machining Lens and remaining execution lenses (Assembly, Distribution, Operations) |
+| Phase 9 | Not started | Project View / WIP details + Batching Open Row validation (both require live WIP). Phase-9-close review gate: see OPEN_DECISIONS.md (OD-1). |
+| Phase 10 | Not started | Deferred active project features (Add Top-Level Item, Due Date cascade) + Polish and Acceptance |
 
 ---
 

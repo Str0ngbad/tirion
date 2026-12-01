@@ -1,0 +1,114 @@
+# BUILD_ALIGNMENT.md
+
+Owed work from decisions made in spec/state-model reconciliation. Distinct from:
+- FINDINGS_LOG.md — test-surfaced discoveries
+- DEVIATIONS.md — spec-divergence records
+- OPEN_DECISIONS.md — decisions deferred, not yet made
+
+Each item names the decision that created it (provenance) so resolution = make the
+artifact match the decision.
+
+---
+
+## Assembly invariant #6 reverse trigger — unwired (owed)
+
+- **Owed:** `recomputeAssemblyFirstStepReadiness` implements the reverse direction (Ready→Waiting when a child's completion is reversed) but nothing calls it in Rev 1 — no rollback or Return-to-Stock path exists yet. When those land: (1) wire `recomputeAssemblyFirstStepReadiness` into the rollback/Return-to-Stock path, and (2) decide the Started/Blocked assembly case: a first step in progress or blocked when a child reversal fires means recompute must handle states beyond Ready/Waiting (currently it only reverts Ready→Waiting, and only when the step is already in one of those two states).
+- **Locked invariant:** state_model.md invariant #6 (child reversal cascades up to parent Assembly first step).
+- **Provenance:** fa02d8a + 0b54dd1 (assembly-aware readiness cascade). Note in `step-completion.ts` REVERSE TRIGGER NOTE comment.
+- **Status:** Owed — trigger unwired; Rev 1 is safe because no rollback exists. Wire and decide the Started/Blocked case when rollback lands.
+
+---
+
+## Distribution lens — card-only view (intentional divergence from shared Card/Grid pattern)
+
+- **Decision:** Distribution renders card view only; the Card/Grid view-mode switcher present on Machining and other lenses has been removed.
+- **Provenance:** `distribution_lens_spec.md` defines "Grid Columns" as a data-column list (what fields to show), not a mandate for a table/grid view mode. The spec is view-agnostic. Card-only was chosen because the Distribution workflow is single-action-per-row (Distribute button) with an always-open side panel; a data-dense grid adds no value and the toggle adds visual noise.
+- **Status:** Intentional; note here rather than DEVIATIONS.md because spec is silent, not contradicted.
+
+---
+
+## Build behind spec (code owed)
+
+### Full recursive parent-ancestry chain in detail panel *(owed — Rev-1 interim)*
+
+- **Owed:** Recursive WO ancestry fetch via a CTE in `lib/detail/wo-detail-service.ts`, updated `DistributionProcessData` type, and an updated breadcrumb component in `components/detail-panel/sections/panel-process-section.tsx`.
+- **Decision:** One-level breadcrumb (immediate parent only) shipped for Rev 1 because `WorkOrder` exposes only a single `parentWO` relation; a full recursive chain requires a CTE or multiple round-trips — neither of which the detail service is structured to perform. This is a scope cut, not a permanent design choice.
+- **Impact:** WOs at depth ≥ 3 show a truncated ancestry trail. Most Rev-1 WOs are depth 1 or 2, so the visible impact is minor.
+- **Provenance:** DEVIATIONS.md "2026-11-29 — Distribution ancestry depth: one-level breadcrumb only." Status updated to Resolved-Interim; this entry is the owed-work tracker.
+
+---
+
+### CompletedQty wiring at Purchase and Receive completion *(resolved)*
+
+- **Status:** RESOLVED
+  - Purchase: `createSupplyOrder` writes `completedQty` — commit `76514d1`
+  - Receive: `markReceived` Full/Overage branch writes `completedQty` via `completeStepAndAdvance` — commit `04697e1`
+- **Decision:** CompletedQty is uniform across all steps, HR9 removed — state_model.md commits
+  `750387d`, `e27090f`, `f277d7d`; terminology commit `bd0db4d`.
+
+---
+
+### distributedAt → stagedAt rename *(resolved)*
+
+- **Status:** Done — migration `20260710000001_rename_distributed_to_staged`. All source, tests, and spec docs reconciled.
+
+---
+
+## Doc behind decision (doc owed)
+
+### Sub-status terminology correction
+
+- **Owed:** `terminology_lock.md` Cluster 4 Sub-Status entry (~lines 312–318) says Rev 1 is free
+  text with validated dropdown deferred to Rev 2. The validated `ProcessTypeSubStatus`
+  dropdown IS Rev 1 (state model + seed). Correct the entry to match built reality.
+- **Nature:** Doc misdescribes a built feature. Locked-doc edit when done — deviation-tracked
+  at that time (not now).
+
+---
+
+### CompletedQty-reference sweep across lens specs
+
+- **Owed (partial):** `receiving_lens_spec.md` portion **discharged** — the receiving spec fold
+  (2026-07-10, commit dab2878) replaced the entire stale spec with a design grounded in the
+  uniform CompletedQty rule. No residual stale language in receiving. The Cluster 6
+  Receiving Sub-Status table was also corrected in the same cycle (commit 827545b).
+- **Still owed:** Grep `purchasing_lens_spec.md` for residual "CompletedQty nullable at
+  Purchase" language now retired by HR9 removal. Reconcile any found.
+- **Nature:** Locked-doc edit when done — deviation-tracked at that time.
+
+---
+
+### Receiving detail panel — read-only reconciliation *(resolved)*
+
+- **Status:** RESOLVED — 2026-11-28. `spec/receiving_lens_spec.md` "Detail Panel — Process-Specific Section" updated to the read-only 3-sub-group design; editable-control language ("workhorse; management's control point", editable Receipt state/ETA/Staged fields) replaced. Code (ReceivingContent rebuild) landed in the same cycle. OPEN_DECISIONS.md OD-4 added for panel editability in management views (Project View / Operations) — deferred to Phase 9 close.
+- **Provenance:** 2026-11-28 receiving panel fold — owner-approved read-only decision.
+
+---
+
+## Receiving surface spec fold — RESOLVED (2026-07-10)
+
+### receiving_lens_spec.md — full rewrite required
+
+- **Status:** RESOLVED — landed 2026-07-10. Commits dab2878 (spec rewrite), dcb530f
+  (state_model Exception reclassification), 827545b (terminology sub-status correction).
+  `spec/receiving_lens_spec.md` now reflects the staged-gate/1:1/HR7-short design.
+  See DEVIATIONS.md entries 2026-07-10 for full rationale.
+- **Provenance:** 2026-07-09 session — receiving-surface design pass.
+
+*(Session design notes retired — fold landed 2026-07-10. See spec/receiving_lens_spec.md and DEVIATIONS.md entries 2026-07-10.)*
+
+---
+
+## Assembler Review Flag — Operations Lens surfacing deferred *(owed)*
+
+- **Owed:** When an Assembly WO has an open `AssemblerReviewFlag`, the Operations Lens should surface an indicator on that row (consistent with the Assembly Lens "Review" red dot). This was scoped to Assembly Lens + Project View in Assembly Cycle 3 because the Operations Lens is not yet built.
+- **Decision:** Operations Lens surfacing deferred to whenever that lens ships. The flag model and service are complete; the surfacing is a one-line indicator addition once the lens exists.
+- **Provenance:** Assembly Cycle 3 scope decision — 2026-11-30.
+- **Status:** Owed — wire when Operations Lens lands.
+
+---
+
+## Assembly Lens — indicator color/shape scheme
+
+- Assembly indicators are Red=Blocker / Amber=Review / Yellow=DCF, extending spec §71's Red/Yellow enumeration. Amber is distinguished from Red by shape (Flag icon vs. AlertCircle) — shape distinction confirmed sufficient; no additional color was needed.
+- **Provenance:** feat/assembly-lens presentation cycle — 2026-11-30.

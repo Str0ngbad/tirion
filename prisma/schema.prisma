@@ -130,6 +130,7 @@ model Vendor {
   // Relations
   parts        Part[]
   supplyOrders SupplyOrder[]
+  overriddenWOs WorkOrder[] @relation("WOVendorOverride")
 }
 
 model ProcessType {
@@ -215,12 +216,20 @@ model WorkOrder {
   quantity                    Decimal
   priority                    Int?      // global integer; lower number = higher priority; nullable
   dueDate                     DateTime? // denormalized from Project.dueDate; cascades on Project edit; null when project has no due date
-  eta                         DateTime? // per-WO ETA, independently editable; receives propagated updates from Supply Order Line ETA edits
+  eta                         DateTime? // per-WO ETA field. NOT written by the receiving ETA flow (which uses line/group inheritance — effective ETA = line.eta ?? SupplyOrder.expectedEta). Reserved for a future downstream per-WO arrival contract. See receiving_lens_spec.md ETA Model.
   status                      WOStatus  @default(Unreleased)
   batchId                     Int?      // FK to ProductionBatch; null if unbatched
+  // Buyer-set vendor override. Lives on WorkOrder (not ProductionBatch) because it is
+  // meaningful at the member level: "this WO's part is bought from vendor X" survives a
+  // future batch split — departing members retain the vendor they were sourced from.
+  // Batch-level writes cascade to all non-cancelled members atomically (setVendorOverride
+  // in lib/purchasing/service.ts), so members can't diverge by construction.
+  vendorOverrideId            Int?
+  // Planner overage target for standalone WOs. null = use WO demand (quantity).
+  // Batched WOs use ProductionBatch.plannedQuantity instead.
+  plannedQuantity             Decimal?
   stockFulfillmentReviewedAt  DateTime? // stamped when WO has a Stock Fulfillment decision recorded
   bomPath                     String[]  // leaf-first ancestry chain: "{partNumber} {partName}" per ancestor. Index 0 = immediate parent, last = top-level ref. Empty for top-level WOs.
-  notes                       String?
   createdAt                   DateTime  @default(now())
 
   // Relations
@@ -230,8 +239,11 @@ model WorkOrder {
   childWOs        WorkOrder[]       @relation("WOHierarchy")
   routingTemplate RoutingTemplateDefinition @relation(fields: [routingTemplateDefinitionId], references: [routingTemplateDefinitionId])
   batch           ProductionBatch?  @relation(fields: [batchId], references: [batchId])
+  vendorOverride  Vendor?           @relation("WOVendorOverride", fields: [vendorOverrideId], references: [vendorId])
   steps           WorkOrderStep[]
   supplyOrderAllocations SupplyOrderLineAllocation[]
+  woNotes         WorkOrderNote[]
+  assemblerReviewFlags AssemblerReviewFlag[]
 }
 
 enum WOStatus {
@@ -255,12 +267,17 @@ model WorkOrderStep {
   completedQty           Decimal?
   scrapQty               Decimal?
   notes                  String?
+  sentQty                Decimal?   // qty sent to outside vendor (Blacken lens: Ready → Started)
+  stagedAt               DateTime?  // null = not yet staged; stamped by markStaged for handling steps
+  stagedByUserId         Int?       // user who acknowledged physical handoff
 
   // Relations
-  workOrder     WorkOrder             @relation(fields: [workOrderId], references: [workOrderId])
-  processType   ProcessType           @relation(fields: [processTypeId], references: [processTypeId])
-  subStatus     ProcessTypeSubStatus? @relation(fields: [subStatusId], references: [processTypeSubStatusId])
-  assignedUser  User?                 @relation(fields: [assignedUserId], references: [userId])
+  workOrder        WorkOrder             @relation(fields: [workOrderId], references: [workOrderId])
+  processType      ProcessType           @relation(fields: [processTypeId], references: [processTypeId])
+  subStatus        ProcessTypeSubStatus? @relation(fields: [subStatusId], references: [processTypeSubStatusId])
+  assignedUser     User?                 @relation("StepAssignedTo", fields: [assignedUserId], references: [userId])
+  stagedBy         User?                 @relation("StepStagedBy", fields: [stagedByUserId], references: [userId])
+  stepNotes        WorkOrderStepNote[]
 }
 
 enum StepState {
@@ -340,7 +357,7 @@ model DefinitionChangeFlag {
   changeType          DefinitionChangeType
   changedEntityType   String             // 'Part' | 'BOM' | 'RoutingTemplate'
   changedEntityId     Int                // ID of changed Part / BOM row / Template
-  affectedEntityType  String             // 'WorkOrder' | 'Batch'
+  affectedEntityType  String             // 'WorkOrder' | 'ProductionBatch'
   affectedEntityId    Int                // ID of affected WorkOrder or ProductionBatch
   parentFlagId        Int?               // FK to parent flag — set on member flags whose parent is a batch flag
   changeDescription   String             // Human-readable: "Default vendor changed from Acme to Globex"
@@ -374,6 +391,21 @@ enum FlagResolution {
   AcceptChange   // Apply the change to the affected entity via change-type-specific workflow
 }
 
+model AssemblerReviewFlag {
+  flagId             Int       @id @default(autoincrement())
+  workOrderId        Int
+  note               String    // required at creation; records the assembler's concern
+  createdAt          DateTime  @default(now())
+  createdByUserId    Int
+  resolvedAt         DateTime?
+  resolvedByUserId   Int?
+  resolutionNote     String?   // required when resolved
+
+  workOrder  WorkOrder @relation(fields: [workOrderId], references: [workOrderId])
+  createdBy  User      @relation("ARFCreator", fields: [createdByUserId], references: [userId])
+  resolvedBy User?     @relation("ARFResolver", fields: [resolvedByUserId], references: [userId])
+}
+
 model SupplyOrder {
   supplyOrderId Int           @id @default(autoincrement())
   vendorId      Int
@@ -405,7 +437,7 @@ model SupplyOrderLine {
   receivedQty          Decimal   @default(0)
   unitCost             Decimal?
   notes                String?
-  eta                  DateTime? // Supply Order Line ETA — propagates to member WOs on edit
+  eta                  DateTime? // Supply Order Line ETA override; null = row inherits SupplyOrder.expectedEta at read
 
   // Exception fields — populated when receiver flags an issue with this line
   hasException             Boolean   @default(false)
@@ -445,7 +477,8 @@ model User {
 
   // Relations
   assignedProcessTypes UserProcessTypeAssignment[]
-  assignedSteps        WorkOrderStep[]
+  assignedSteps        WorkOrderStep[]        @relation("StepAssignedTo")
+  stagedSteps          WorkOrderStep[]        @relation("StepStagedBy")
   blockersCreated      Blocker[]              @relation("BlockerCreator")
   blockersPending      Blocker[]              @relation("BlockerPending")
   blockersResolved     Blocker[]              @relation("BlockerResolver")
@@ -453,7 +486,12 @@ model User {
   projectsEdited       Project[]              @relation("ProjectLastEditor")
   flagsCreated         DefinitionChangeFlag[] @relation("FlagCreator")
   flagsResolved        DefinitionChangeFlag[] @relation("FlagResolver")
+  assemblerReviewFlagsCreated  AssemblerReviewFlag[] @relation("ARFCreator")
+  assemblerReviewFlagsResolved AssemblerReviewFlag[] @relation("ARFResolver")
   auditLogs            AuditLog[]
+  woNotesCreated       WorkOrderNote[]        @relation("WONoteCreatedBy")
+  woNotesUpdated       WorkOrderNote[]        @relation("WONoteUpdatedBy")
+  stepNotesCreated     WorkOrderStepNote[]    @relation("WorkOrderStepNoteCreatedBy")
 }
 
 enum UserRole {
@@ -512,4 +550,33 @@ model AuditLog {
   action                AuditAction            @relation(fields: [auditActionId], references: [auditActionId])
   changedBy             User                   @relation(fields: [changedByUserId], references: [userId])
   definitionChangeFlags DefinitionChangeFlag[]
+
+  @@index([entityType, entityId, timestamp(sort: Desc)])
+}
+
+model WorkOrderNote {
+  woNoteId        Int       @id @default(autoincrement())
+  workOrderId     Int
+  workOrder       WorkOrder @relation(fields: [workOrderId], references: [workOrderId])
+  note            String
+  createdByUserId Int
+  createdBy       User      @relation("WONoteCreatedBy", fields: [createdByUserId], references: [userId])
+  createdAt       DateTime  @default(now())
+  updatedByUserId Int?
+  updatedBy       User?     @relation("WONoteUpdatedBy", fields: [updatedByUserId], references: [userId])
+  updatedAt       DateTime  @updatedAt
+
+  @@index([workOrderId])
+}
+
+model WorkOrderStepNote {
+  stepNoteId      Int           @id @default(autoincrement())
+  workOrderStepId Int
+  workOrderStep   WorkOrderStep @relation(fields: [workOrderStepId], references: [workOrderStepId])
+  note            String
+  createdByUserId Int
+  createdBy       User          @relation("WorkOrderStepNoteCreatedBy", fields: [createdByUserId], references: [userId])
+  createdAt       DateTime      @default(now())
+
+  @@index([workOrderStepId])
 }

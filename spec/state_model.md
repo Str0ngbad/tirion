@@ -23,6 +23,16 @@ These rules apply to every state-bearing object in the system without exception.
    The system surfaces pre-blocker state as the default. The user may accept
    or override. The system does not automatically determine post-resolution state.
 5. Sub-status never drives state transitions. It is operator context only.
+6. Operation scope follows the operated-on entity. When an action is
+   performed on an entity, its audit entry, cascade behavior, and
+   permission check are all scoped to that entity — not to sub-entities
+   where the action's effects are physically stored. An action that stores
+   effects across member or child records (a field on member WOs, a
+   sub-status on member steps) writes those records as an implementation
+   mechanic; it produces a single audit entry scoped to the operated-on
+   entity and is permissioned at that entity's level. This applies to
+   every entity in the system — Work Orders, Production Batches, Parts,
+   Assemblies, Projects, and any entity added in future revisions.
 
 ---
 
@@ -81,9 +91,14 @@ without producing parts via the standard process.
 - CompletedQty must meet or exceed Demand Quantity to proceed without intervention
 - If CompletedQty falls below Demand, a blocker is created
 - Scrap never satisfies demand — only good CompletedQty counts
-- CompletedQty is nullable at Purchase and Receive steps
-- CompletedQty is required at all other process steps
+- CompletedQty is required on completion at every routing step. It is null only when a step is Skipped.
 - Work may transition directly from Ready to Complete without passing through Started
+
+**Cross-step semantics.** CompletedQty means "quantity this step passed forward" — not strictly "units physically produced at this step." At Purchase it is procurement coverage: the WO quantity ordered for, sourced from the SO line. At Receive it is accepted arrived quantity. At production steps (Machining, Welding, Assembly, etc.) it is good units made. This uniform measure is what allows HR7 to apply at every step in the routing.
+
+**Skip cases (CompletedQty stays null).** A step is Skipped — not Completed — in two circumstances: (1) Fulfill-from-Stock fires, cascade-skipping all routing steps on the WO atomically; (2) On Hand is marked in Purchasing, skipping the Purchase step and its adjacent Receive step (procurement was bypassed because material is already physically present). Skipped steps carry no CompletedQty; null on a Skipped step is correct behavior, not a gap.
+
+**On Hand.** The On Hand path in Purchasing skips — does not complete — both the Purchase step and the adjacent Receive step. Procurement was bypassed because material is already on hand; no ordering or receiving occurred, so neither step carries a CompletedQty. After both steps are Skipped, `deriveReadyAfterCompletion` fires and the next Waiting step in the routing derives Ready — the WO proceeds through production as normal. This differs from Fulfill-from-Stock, which skips all routing steps and marks the WO Complete; On Hand skips only Purchase and Receive, leaving the WO Open to continue through production steps.
 
 ### Rollback Rules
 
@@ -113,6 +128,42 @@ sub-status values:
 Sub-status values are stored in `ProcessTypeSubStatus` and admin-configurable
 without code changes (admins can add, edit, deactivate, reorder per
 `configuration_management_spec.md`).
+
+### Staging (Post-Completion Handoff)
+
+Staged is an orthogonal, nullable completion flag on a `WorkOrderStep` —
+stored as a timestamp (`stagedAt`). It is **not** a seventh StepState.
+The six states (Waiting, Ready, Started, Complete, Skipped, Blocked) and
+all transition rows above are unchanged.
+
+**When it applies.** Staged applies only to steps that (a) take physical
+custody of material and (b) have a downstream routing step. Distribution is
+excluded — it is the terminal physical step with no handoff to a next process.
+Purchase is excluded — it carries no physical custody. Receiving is the first
+process to carry this flag; Machining, Welding, and Assembly will inherit the
+same pattern when their lens specs are updated in later passes (not in scope
+here).
+
+**Complete-at-process-done is unchanged.** A step transitions to Complete
+when the operator marks it done. `stagedAt` is stamped separately when the
+receiver (or operator) acknowledges the physical handoff to the next process.
+Staged does **not** gate Ready-derivation: the next step derives Ready when
+the prior step is Complete (or Skipped), regardless of whether `stagedAt` is
+set. A downstream step may be Ready even while the prior step's physical
+material has not yet been handed off.
+
+**Worklist exit.** A completed step whose `stagedAt IS NULL` remains visible
+on its process worklist (for example, the Receiving Lens surfaces Complete
+rows with no `stagedAt` as "received, awaiting distribution"). Once `stagedAt`
+is stamped, the row exits the worklist. This provides management and downstream
+processes with visibility into handoff lag between process steps.
+
+**Field note.** The field is named `stagedAt` on `WorkOrderStep` (see schema.prisma). This document uses `stagedAt` throughout.
+
+**Rev 2 forward note.** The downstream staging-lag indicator — where a next-
+process lens shows a row as Ready but flagged "material still in the prior
+process's hands" — is a Rev 2 consideration, bundled with the indicator
+subsystem.
 
 ---
 
@@ -201,6 +252,30 @@ All member WOs share the same state at all times. They move as one unit.
 - Batch priority = MAX priority among member WOs — re-derived when membership changes
 - Batch due date = MIN due date among member WOs — re-derived when membership changes
 - User permissions for batch confirmation are Rev 2 — Rev 1 uses basic user selection
+
+### Batch Operation Scope
+
+Per Universal Rule 6, an operation on a Production Batch is batch-scoped
+across all cross-cutting concerns, not only state:
+
+- **Audit:** writes one entry scoped to the batch (`entityType =
+  ProductionBatch`, `entityId = batchId`). No per-member audit entries.
+- **Cascade:** writes to all non-cancelled members atomically in one
+  transaction. Never to a single representative member.
+- **Permission:** evaluated at the batch level.
+
+Member WO audit trails record only membership transitions — created,
+joined batch, left batch. A member WO's history *during* batch membership
+lives in the batch's audit trail. The membership-transition entries are
+the breadcrumb: to recover what happened to a WO while batched, read its
+left-batch entry (which records batchId and timestamp) and follow it to
+the batch's trail.
+
+**Hard requirement on batch removal / split:** any operation that removes
+a WO from a batch must write a WO-scoped audit entry recording the batchId
+and removal timestamp. Without this breadcrumb, post-split recovery of
+batch-era history for that WO is impossible. (Batch removal / split is
+later in Rev 1; this requirement binds it when built.)
 
 ---
 
@@ -299,11 +374,31 @@ No state model required in Rev 1.
 - Production Row is the primary object in both Purchasing and Receiving lenses
 - Supply Order association on a Production Row is reference only
 
+### Rev 1 Constraints
+
+**Line-to-WO mapping is 1:1 in Rev 1.** Each Supply Order line maps to exactly
+one WorkOrder or Production Batch. Identical parts across many WOs are absorbed
+by batching — the batch is the singular ordered unit. Raw material feeding many
+different part numbers requires raw-material handling workflows that are absent
+in Rev 1. The Supply Order line encodes what was ordered FOR a specific WO or
+Batch; it is not an allocation pool to be divided at receiving.
+
+**No allocation logic in Rev 1.** The Supply Order carries no receiving
+allocation logic. `receivedQty` (received-to-date) is tracked at the
+`SupplyOrderLine` level and surfaces in the Receiving Lens for receiver
+context; it does not drive any automatic WO state transitions. The Receive
+step on each WO is the unit of operational action — not the Supply Order.
+See Object 6 for received-to-date storage details.
+
 ### Rev 2 Foundation
 
-Supply Order table and SupplyOrderLineAllocation junction table exist in Rev 1
-schema. Full Supply Order workflow, partial receipt management, and vendor
-performance tracking activate in Rev 2 without structural rework.
+Supply Order table and `SupplyOrderLineAllocation` junction table exist in Rev
+1 schema. What activates in Rev 2 is **multi-allocation partial receipt** — one
+Supply Order line satisfying many WOs without batching — plus vendor performance
+tracking. One-state partial receipt (accruing `receivedQty` while the Receive
+step stays incomplete) is Rev 1 behavior; the multi-WO allocation split and
+Supply Order Exception overlay are deferred pending OD-1 (a within-Rev-1
+timing decision, anchored to Phase 9 close).
 
 ---
 
@@ -315,18 +410,54 @@ state model with the following specific rules.
 
 ### Receiving-Specific Rules
 
-- Receiver marks the Receive step Complete
-- At completion, receiver may: confirm qty entered by purchasing, update qty,
-  or leave qty null
-- CompletedQty is nullable at Receive steps — no enforcement in Rev 1
-- Standard timestamp and acting user recorded on completion
-- Delayed or exception scenarios use standard blocker creation
+- Receiver marks the Receive step Complete when the WO's material has fully
+  arrived and been allocated.
+- CompletedQty is written at completion: the accepted arrived quantity. Standard
+  timestamp and acting user recorded.
+
+**received-to-date.** `SupplyOrderLine.receivedQty` is a running accumulator
+of physically-arrived quantity, updated as material is recorded across partial
+receipts on the Supply Order Line. It is DISTINCT from `CompletedQty` (the
+final settled figure written once at Receive step completion). received-to-date
+surfaces in the Receiving Lens for receiver context and does not drive any
+automatic step-state transition. This field exists in the current schema
+(`SupplyOrderLine.receivedQty Decimal @default(0)`) and is updated by the
+`recordPartialReceipt` service function. **Build note:** the current
+`markReceived` in `lib/receiving/service.ts` calls `completeStepAndAdvance`
+without `completedQty`; wiring the accepted-arrived-qty at completion is a
+pending build change.
+
+**Receive step state machine** (state-model altitude — UX and threshold
+detail live in `receiving_lens_spec.md`):
+
+| Scenario | Received qty vs. order | Receive step outcome | Notes |
+|----------|----------------------|----------------------|-------|
+| Full | Received ≥ ordered | Step → Complete; CompletedQty = accepted arrived qty | HR7 passes (CompletedQty ≥ Demand). Standard completion |
+| Partial | Received < ordered; more expected | Step stays incomplete (Awaiting); sub-status Partial | **Invariant:** CompletedQty is written ONLY at step completion — never during the Partial hold. It stays null while the step is incomplete, keeping HR7 dormant. `SupplyOrderLine.receivedQty` accrues. The WO holds ONE state — never split across received/unreceived portions |
+| Short | Received < ordered; nothing further coming | Step → Complete; CompletedQty = accepted arrived qty (< Demand) | HR7 fires automatically: CompletedQty < Demand → standard under-demand blocker created. Row holds in Blocked pending resolution per Object 4. Resolution types: Cleared, WO Split, Routing Rollback. Demand Adjustment is Rev 2 |
+| Overage | Received > ordered | Step → Complete; CompletedQty = accepted arrived qty (≥ Demand) | HR7 passes. No blocker, no flag. Excess routes to stock at Distribution per existing over-production handling (Object 4) |
+
+**Blocked without a receipt event.** Blocked is reachable at the Receive step
+without any receipt event — damage, excessive delay, or other unmodeled cases
+— via standard blocker creation from Ready or Started. No quantity required.
+
+**Staged.** Once the Receive step is Complete, `stagedAt` governs the row's
+exit from the Receiving worklist. See the Staging subsection under Object 1.
+
+**Exception — deferred pending OD-1.** Short and overage scenarios do NOT
+create Supply Order Exceptions in Rev 1. The standard HR7 blocker carries the
+operational stop for short receipts; overage routes silently to stock. The
+white-flag / Purchasing resurfacing overlay is deferred pending OD-1 (a
+within-Rev-1 timing decision, anchored to Phase 9 close).
 
 ### Rev 2 Foundation
 
-Receipt table exists in Rev 1 schema as a reference record. Full Receipt
-workflow with partial receipts, refused quantity tracking, putaway confirmation,
-and vendor performance activates in Rev 2.
+Receipt table exists in Rev 1 schema as a reference record. What activates
+in Rev 2 is: full Receipt workflow with structured receipt events, refused
+quantity tracking, putaway confirmation, multi-WO allocation splits, and
+vendor performance tracking. The Supply Order Exception / white-flag / Purchasing resurfacing overlay
+is deferred pending OD-1; if OD-1 defers rather than includes, it carries
+to Rev 2.
 
 ---
 
@@ -449,7 +580,7 @@ All must be applied during Stage 6 Schema Validation.
 | 6 | If a child WO completion is reversed, dependent Assembly first steps revert to Waiting |
 | 7 | CompletedQty falling below Demand creates a blocker |
 | 8 | Scrap never satisfies demand |
-| 9 | CompletedQty is nullable at Purchase and Receive steps only |
+| 9 | *Removed.* CompletedQty nullable at Purchase/Receive was scaffolding for a raw-material SO model; dissolved when SO became WO-qty-centric (1:1, parts ordered FOR). CompletedQty is now required at every step on completion; null only on Skip. See Object 1 Completion Rules |
 | 10 | Work may go Ready → Complete without passing through Started |
 | 11 | Rollback sets first incomplete step to Ready, all downstream steps to Waiting |
 | 12 | All member WOs in a Batch share the same state at all times |
@@ -462,7 +593,11 @@ All must be applied during Stage 6 Schema Validation.
 | 19 | Demand Adjustment is deferred to Rev 2 |
 | 20 | Project Archival requires explicit manager confirmation |
 | 21 | Project Archival does not attempt to resolve in-progress WIP |
-| 22 | Supply Orders are reference records in Rev 1 — no workflow logic depends on them |
+| 22 | Supply Orders are reference records in Rev 1 — no workflow logic depends on them. Each SO line maps 1:1 to a WO or Batch; received-to-date is tracked at the Receive step (SupplyOrderLine.receivedQty), not as SO workflow |
 | 23 | ETA on Supply Order is always editable — every change logged with user and timestamp |
 | 24 | Sub-status never drives state transitions |
 | 25 | Blank sub-status is always valid |
+| 26 | Operation scope follows the operated-on entity — audit, cascade, and permission are scoped to the entity acted on, not where effects are stored (Universal Rule 6) |
+| 27 | Batch removal / split must write a WO-scoped audit entry recording batchId and removal timestamp (breadcrumb for post-split history recovery) |
+| 28 | Staged (stagedAt) is an orthogonal completion flag on WorkOrderStep, not a routing state; it does not gate Ready-derivation — the next step derives Ready when the prior step is Complete or Skipped, regardless of stagedAt |
+| 29 | received-to-date (SupplyOrderLine.receivedQty) is a running accumulator distinct from CompletedQty; it does not itself drive state transitions. CompletedQty at the Receive step is written only at completion, keeping HR7 dormant during partial holds. Short receipts (CompletedQty < Demand at completion) trigger the standard HR7 under-demand blocker |

@@ -7,13 +7,9 @@ Read this in full at the start of any new session.
 
 ## What This Project Is
 
-Tirion is a manufacturing production management tool for small-to-mid
-manufacturers. It manages parts libraries, BOM hierarchies, projects,
-production batches, and work order execution across multiple process types
-(machining, welding, assembly, etc.).
+Tirion is a manufacturing production management tool for small-to-mid manufacturers — parts libraries, BOM hierarchies, projects, production batches, and work order execution across multiple process types (machining, welding, assembly, etc.).
 
-The Rev 1 spec is complete and lives in `/spec/`. The spec is the source
-of truth — when in doubt, read the spec.
+The Rev 1 spec is complete in `/spec/` and is the source of truth — when in doubt, read the spec.
 
 ---
 
@@ -28,20 +24,9 @@ Every feature has a spec document. Before writing code for a feature:
 3. Check `open-questions.md` for related decisions
 4. Check `DEVIATIONS.md` for any prior discoveries that affect this work
 
-If the spec is silent or ambiguous on a question, **stop and ask** — don't
-invent. Document the question in `DEVIATIONS.md`.
+If the spec is silent or ambiguous, **stop and ask** — don't invent. Document the question in `DEVIATIONS.md`.
 
-### Work in small, reviewable chunks
-
-The user reviews diffs but does not read code at a deep level. Each commit
-should:
-- Do one thing
-- Have a clear conventional commit message (`feat:`, `fix:`, `chore:`, etc.)
-- Include any relevant test updates
-- Update related documentation if behavior changed
-
-Bias toward smaller commits. The user will review each diff for behavior;
-small diffs make this faster.
+*(SOP §3.1 is the once-per-session orientation ritual — loading all standing context before substantive work begins. This per-feature read is separate and applies before each implementation task.)*
 
 ### Post-commit working tree verification
 
@@ -53,13 +38,6 @@ routes), surface them explicitly. Either re-stage and amend the commit, or
 note the orphaned files so the user can decide whether to include them in a
 follow-up commit.
 
-This rule exists because earlier in the Tirion build, several real features
-had pieces missed during commits — components and helpers in nested directories
-were left untracked despite being part of the tested feature. The commit looked
-successful but the working tree retained substantial source files. Running
-`git status` after each commit and verifying nothing source-related is orphaned
-catches this immediately.
-
 Note: certain working-tree artifacts (Playwright screenshots, local CSVs, etc.)
 are intentionally not committed and should be gitignored. These are not
 "orphans" — they're detritus that should not enter git. The check is
@@ -67,22 +45,26 @@ specifically for source code that belongs with the feature being committed.
 
 ### Never silently deviate from the spec
 
-If during implementation you discover that the spec is wrong, incomplete, or
-contradictory:
-
-1. Stop
-2. Document the discovery in `DEVIATIONS.md` with the entry template
-3. Surface the question to the user before proceeding
-4. Wait for direction before implementing
-
-The spec may need updating. The user makes that call. Silent improvisation
-is the failure mode to avoid.
+If during implementation you discover that the spec is wrong, incomplete, or contradictory: stop; document in `DEVIATIONS.md`; surface to the user; wait for direction. Silent improvisation is the failure mode to avoid. See SOP §3.6 for the deviation tiers and §7 for the full escalation model.
 
 ### Maintain the test backlog
 
 When you encounter something that should have a test but is being deferred
 (per the pragmatic Rev 1 testing approach), add it to `TESTS_BACKLOG.md`
 with a brief description. Don't lose these.
+
+### Report-Back Contract
+
+After any build task, the coding agent's report must contain, in order:
+
+1. **Commit hashes**, in sequence.
+2. **Files touched** — every file edited, listed explicitly. Never reconstructed from commit messages; the consultant uses this to know which attached docs to re-request.
+3. **Source material consulted** *(BLOCKING)* — what mockups, prior committed surfaces, or WIP was reviewed before implementing, or an explicit statement that none existed. The report is incomplete without this line.
+4. **What was grounded** against real code/schema; any refs or hashes verified.
+5. **What was flagged** — unsupported schema, ambiguity, gaps; what could not be verified and why.
+6. **Invariant confirmation** — confirm any invariants the prompt named non-negotiable.
+7. **STOP triggers encountered** (if any): schema/services don't support the prompt's intent; intent is ambiguous or self-contradictory; edit would change a locked invariant (e.g., a new StepState); scope would exceed the authorized files; about to create a reusable asset that may already exist; cannot locate source material that should exist. Full escalation model: SOP §7.
+8. **Re-attach for review:** list every repo-relative path this cycle **wrote** (not files merely read for grounding), plus hook-regenerated artifacts in a parenthetical — e.g. `SOP.md, CLAUDE.md (+ project_manifest.md, project_tracker.md)`. This is the consultant's refresh list; the report is incomplete without it.
 
 ---
 
@@ -198,8 +180,7 @@ Conventional Commits format:
 - `test: add cascade reverse integration tests`
 - `docs: update DEVIATIONS.md with batching gate finding`
 
-Keep commits small and focused. Each commit should be reviewable in under
-a minute.
+Each commit should: do one thing; use a clear conventional commit type; include relevant test updates; update related documentation if behavior changed. Keep commits small — each should be reviewable in under a minute.
 
 ### Imports
 
@@ -277,21 +258,28 @@ of pagination metadata without breaking changes:
 Error responses always use a standardized envelope:
 
 ```json
+// 400 Bad Request — Zod parse failure (wrong type / missing field)
 {
   "error": {
     "code": "VALIDATION_ERROR",
+    "message": "quantity must be a number",
+    "details": { "field": "quantity", "received": "string" }
+  }
+}
+
+// 422 Unprocessable Entity — business rule violation (parses clean, rule fails)
+{
+  "error": {
+    "code": "BUSINESS_RULE_VIOLATION",
     "message": "New WO Demand must be greater than 0",
-    "details": {
-      "field": "newWoDemand",
-      "constraint": "WS-1"
-    }
+    "details": { "field": "newWoDemand", "constraint": "WS-1" }
   }
 }
 ```
 
 The `code` is a stable machine-readable identifier; the `message` is a
-human-readable description; `details` carries structured context (validation
-field names, hard-rule references, etc.).
+human-readable description; `details` carries structured context (field names,
+rule refs, etc.).
 
 ### Field Casing: camelCase Throughout
 
@@ -301,15 +289,19 @@ in the application layer; API responses never expose snake_case.
 
 ### HTTP Status Codes
 
-- `200 OK` — successful GET, successful POST that returns data
+This is the canonical list. The Patterns section refers here rather than restating it.
+
+- `200 OK` — successful GET, or successful POST that returns data
 - `201 Created` — POST that creates a resource (return the created resource)
 - `204 No Content` — successful POST/PATCH/DELETE with no return body
-- `400 Bad Request` — validation errors (with error envelope)
+- `400 Bad Request` — request fails Zod **parse** (wrong type, missing or malformed field). Envelope code: `VALIDATION_ERROR`.
 - `401 Unauthorized` — auth failure (Rev 2; not used in Rev 1's manual user model)
 - `403 Forbidden` — permission denied
 - `404 Not Found` — resource doesn't exist
-- `409 Conflict` — operation conflicts with current state (e.g., trying to Cancel a non-leaf WO)
+- `409 Conflict` — operation conflicts with **persisted state** (e.g., cancel a non-leaf WO; release an already-released WO). Envelope code: `CONFLICT`.
+- `422 Unprocessable Entity` — request parses clean but violates a **business or state rule** (e.g. WS-1 "demand must be > 0", enforced via Zod `.refine()` or in `/lib`). Envelope code: `BUSINESS_RULE_VIOLATION`; `details` carries the rule ref.
 - `500 Internal Server Error` — unexpected failure (logged; user sees generic message)
+- `501 Not Implemented` — a recognized, well-formed operation the server does not yet support because the capability is deferred to a later phase (e.g. a guarded blocker seam). Envelope code: `NOT_IMPLEMENTED`.
 
 ### Pagination: Cursor-Based
 
@@ -328,8 +320,10 @@ when added, use cursors.
 
 Every endpoint validates its input with a Zod schema. The Zod schema lives
 alongside the route handler in `/app/api/.../route.ts` or in a co-located
-`schema.ts` for reuse. Validation failures return `400 Bad Request` with
-the error envelope structured by Zod's error output.
+`schema.ts` for reuse. Zod **parse** failures (wrong type, missing field) return
+`400 Bad Request`. Zod `.refine()` failures or business-rule violations enforced
+in `/lib` return `422 Unprocessable Entity`. Both use the standardized error
+envelope.
 
 ### Authentication and Authorization
 
@@ -387,15 +381,6 @@ Prisma-generated files (`prisma/migrations/`) ARE committed.
 
 Always maintain a `.env.example` file showing all environment variables the
 project expects, with placeholder values. Never commit real `.env` files.
-
-### Pull Request / Commit Review
-
-Solo developer reviewing own + Claude Code's commits:
-- Review every commit for adherence to this file's principles
-- Self-review before merging — pretend you're a senior engineer reviewing
-  a junior engineer's PR
-- The self-review hook (per Hooks section) provides automated assistance
-  but doesn't replace your own review
 
 ---
 
@@ -463,6 +448,24 @@ Never write to AuditLog separately — it must be transactional.
 The action type comes from the AuditAction lookup table (see schema). To
 add a new action type, INSERT a row in AuditAction first.
 
+### Batch audit scoping rule
+
+When an action is performed on a batch (e.g., set vendor override, set
+sub-status), write **ONE** `ProductionBatch`-scoped AuditLog entry — not
+one entry per member WO. The audit scope is the entity the action was
+*performed on*, not where the storage effect lands.
+
+Cascade writes to member WOs or their steps are a storage mechanic. They
+are not audit-worthy and must not generate per-member AuditLog entries.
+
+Standalone WO actions remain scoped to the WO or its step (no change).
+
+This rule is established by `setVendorOverride` and `updateSubStatus` in
+`lib/purchasing/service.ts`. `stageReceiveForWO` in `lib/receiving/service.ts`
+follows it: a batch stage writes one `ProductionBatch`-scoped entry, with
+per-member `stagedAt` stamps as storage only. Follow it for any future
+batch-aware operation.
+
 ### Transactions
 
 Use Prisma's `$transaction` for any multi-write operation. The compilation
@@ -483,16 +486,8 @@ All API endpoints use Zod schemas for input validation. Schemas live in
 
 ### Error handling
 
-API errors return appropriate HTTP status codes:
-- 400 for validation errors (with Zod error details in the response)
-- 401 for unauthorized
-- 403 for forbidden (permission denied)
-- 404 for not found
-- 409 for state conflicts (e.g., trying to release an already-released WO)
-- 422 for semantic validation failures (request well-formed but business rule violated)
-- 500 for unexpected errors
+For the canonical HTTP status code list and the 400/422/409 semantics, see API Conventions ▸ HTTP Status Codes. All endpoints use the shared error envelope:
 
-Use a shared error response shape:
 ```typescript
 { error: { code: string, message: string, details?: unknown } }
 ```
@@ -543,19 +538,40 @@ This project uses a Claude Code hook system to automate project maintenance.
 Hooks fire deterministically on every commit — they are not subject to
 your judgment about whether they should run.
 
-The hook system is configured as a single `PostToolUse` entry on the `Bash`
-matcher in `.claude/settings.json`. That entry invokes `.claude/hooks/dispatch.sh`,
-which routes to the four maintenance scripts when the bash command was a
-`git commit`. All other bash commands pass through unaffected.
+The hook system uses two dispatchers registered in `.claude/settings.json`:
 
-**Why a single dispatcher rather than four separate hook entries:** an earlier
-configuration registered four separate `PostToolUse` entries, each reading the
-hook payload from stdin. Multiple hook entries each calling `cat` on stdin
-consume the payload sequentially, so only the first hook receives the actual
-data; the rest see empty input and never run their sub-scripts. The dispatcher
-pattern reads stdin once and routes internally, which avoids the stdin
-starvation issue. If you ever need to add a fifth hook, add it as another
-function inside `dispatch.sh`, not as a separate `PostToolUse` entry.
+- **`PreToolUse` / Bash → `pre_commit_dispatch.sh`** — gates every `git commit` before it runs. Fast-paths to exit 0 for all non-commit Bash commands.
+- **`PostToolUse` / Bash → `dispatch.sh`** — runs the four maintenance scripts after every `git commit`.
+
+Both dispatchers read stdin exactly once. **Never add a second entry under the same event + matcher** — two entries each call `cat` on stdin and only the first receives the payload; the second sees empty input and silently never fires. (Full rationale in each dispatcher's header comment.)
+
+**Adding new gates or post-commit hooks:** new pre-commit gates go inside `pre_commit_dispatch.sh` as additional functions; new post-commit maintenance scripts go inside `dispatch.sh`. Never add a new settings entry for either event.
+
+**Pre-commit gates (`.claude/hooks/pre_commit_dispatch.sh`):**
+
+Two gates run before every `git commit`:
+
+1. **Deviation-stub closure** — scans `DEVIATIONS.md` for open stubs (`**Status:** Captured (rationale TBD)`).
+   - Open stubs on a normal commit: non-blocking warning only (lists stub titles, exit 0).
+   - Open stubs on a phase-close commit (`Phase-Close: <N>` trailer present): **blocked** (exit 2) — fill the stubs first.
+
+2. **Phase-close receipt** — active only when a `Phase-Close: <N>` trailer is present.
+   - Checks `PHASE_CHECKS.md` for a PASS line matching phase N.
+   - No PASS line found: **blocked** (exit 2).
+   - PASS line present: gate passes.
+
+**Phase-close protocol (work-time procedure):**
+
+To close a phase:
+1. Run the downstream-state assertion (Playwright / DB query on real data per SOP §3.3).
+2. Write the PASS line to repo-root `PHASE_CHECKS.md`:
+   `Phase <N>: <downstream condition verified>. PASS — <YYYY-MM-DD>.`
+3. Commit that update as a standalone `chore:` commit.
+4. Then make the phase-close commit with a `Phase-Close: <N>` trailer in the message body.
+
+The pre-commit gate blocks the close commit if the PASS line is absent or any deviation stubs are still open.
+
+**Sandbox restriction on `.claude/**` write paths:** allow-rules in `.claude/settings.json` do NOT override the Claude Code sandbox restriction on `.claude/**` paths. A sub-agent cannot write into `.claude/**` even with an explicit allow-rule in settings. Work around this by having the sub-agent write to a repo-root intermediate file and letting the hook shell script (which runs outside the sandbox) do the final move.
 
 **The four maintenance scripts, all in `.claude/hooks/`:**
 
@@ -595,12 +611,35 @@ function inside `dispatch.sh`, not as a separate `PostToolUse` entry.
 
 4. **`run_review.sh`** — spawns a Claude Code sub-agent to review the
    just-committed changes for spec compliance, code quality, and adherence
-   to this file's principles. The review surfaces in-session output. Note:
-   there is a known issue where the sub-agent's write to
-   `.claude/reviews/log.md` is sandbox-blocked, so reviews do not persist
-   across sessions. The verdicts are still visible in the session where the
-   commit was made; the persistence gap is logged in `TESTS_BACKLOG.md` for
-   future investigation.
+   to this file's principles. Because sub-agents cannot write into `.claude/**`
+   directly (see sandbox restriction above), the sub-agent writes its verdict to
+   `.review-pending.md` at the repo root. The hook shell script (running outside
+   the sandbox) then appends `.review-pending.md` to `.claude/reviews/log.md`
+   and removes the pending file. Reviews **do persist** via this relay.
+   Reviewer health is written to `.claude/reviews/reviewer-status.md`
+   (overwritten each run — always shows the latest OK/FAIL state with timestamp
+   and commit hash). Both `.claude/reviews/` files are gitignored and local-only.
+
+**Report-back routine (SOP §2.4 alignment):**
+
+The self-review sub-agent fires post-commit as a slow fire-and-forget
+process. A given cycle's review may not exist when the coding agent first
+reports back. The sweep is therefore a catch-up, not a real-time read. On
+each report-back the coding agent must:
+
+1. Read `.claude/reviews/reviewer-status.md` — one line, immediately tells
+   you whether the reviewer is alive. Report its status (OK or FAIL + the
+   commit hash and timestamp shown there).
+2. Read any **new** entries in `.claude/reviews/log.md` since the last
+   surfaced review (scan from the bottom; entries are append-only).
+3. Surface in the report:
+   - The verdict(s) of any newly-completed reviews.
+   - Any Concerns tagged `[Medium]` or `[High]`, quoted verbatim.
+   - Reviewer health: OK or FAIL.
+
+If `reviewer-status.md` is missing or shows FAIL, flag it explicitly — a
+silent dead reviewer is a process defect, not a clean build. Do not skip
+this sweep or defer it to "when I remember"; it is part of every report-back.
 
 **The commit-routing rule:**
 
@@ -634,10 +673,7 @@ than working around the hook.
 # Install dependencies
 npm install
 
-# Set up local database (Docker)
-docker compose up -d postgres
-
-# Run Prisma migrations
+# Run Prisma migrations (against the dev Neon branch — DIRECT_URL in .env)
 npx prisma migrate dev
 
 # Generate Prisma client
@@ -652,8 +688,10 @@ npm run dev
 
 ### Environment variables
 
-- `DATABASE_URL` — PostgreSQL connection string (Neon for prod, local Docker for dev)
-- See `.env.example` for required variables
+- `DATABASE_URL` — Neon pooler connection string for runtime queries
+- `DIRECT_URL` — Neon direct connection string for Prisma CLI (migrations, studio)
+- Three Neon branches: `dev` (`.env`), `test` (`.env.test`), `main` (Vercel secrets — prod)
+- See `.env.example` for required variables; never commit real `.env` files
 
 ### Running tests
 
@@ -667,6 +705,50 @@ npm run test:watch
 # Coverage
 npm run test:coverage
 ```
+
+### Keeping the test Neon branch current
+
+**Background (ADR-011):** Three Neon branches isolate environments:
+`main` (prod) · `dev` (feature work, Prisma CLI target) · `test` (Vitest only, `.env.test`).
+Migrations are developed on `dev` via `migrate dev` and deployed to `main` via `migrate deploy`.
+Nothing automatically propagates them to the `test` branch.
+
+**How drift happens:** Every time a migration lands on `dev` and is not applied to `test`, the
+test branch falls one migration behind. Left unattended, the test DB schema diverges from the
+Prisma client — ORM queries that touch new columns fail with P2022 (`ColumnNotFound`).
+`prisma migrate status` will not catch this because it reads `DIRECT_URL` from `.env` (the dev
+branch); the test branch is never queried by the CLI.
+
+**Rule: apply migrations to the test branch after every migration that lands on dev.**
+
+The command to run (replace `<test-direct-url>` with the direct, non-pooler URL from `.env.test`
+with `-pooler` removed from the host):
+
+```bash
+DIRECT_URL=<test-direct-url> npx prisma migrate deploy
+```
+
+**Tradeoff — lighter alternative:** If the only test hitting the DB is `sanity.test.ts` and it
+only needs connectivity (`SELECT 1`), not a schema-current ORM call, the Part-table test could be
+narrowed to a raw query (`$queryRaw`) that does not reference any mapped model. That would make the
+sanity test immune to future migration drift. The current test uses `prisma.part.findMany()`, which
+hits all scalars and will re-fail on the next missed migration. Decide which approach fits the
+maintenance budget — current test restored and test branch current for now.
+
+### Playwright screenshots
+
+When using the Playwright MCP tools to verify mockups, save all screenshots to
+`.playwright-screenshots/` at the repo root — never to the repo root directly.
+The directory is gitignored and will not appear in `git status`.
+
+Use explicit paths in `browser_take_screenshot` calls:
+
+```
+.playwright-screenshots/after-feature-name.png
+```
+
+The directory already exists. Do not save screenshots to the project root,
+`/tmp`, or any other location.
 
 ---
 

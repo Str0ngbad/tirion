@@ -57,6 +57,104 @@ If reverted (the deviation turned out to be wrong), explain.]
 
 ## Deviations
 
+## 2026-11-30 — Children-gate cascade covers WELD-first WOs via generic first-step logic
+
+**Phase:** Phase 6 (Weld Lens — Commit 1)
+**Spec section:** spec/process_lens_addendum.md §106 — Children Gate ("likely a gap — verify when Assembly built")
+**Discovered by:** Claude Code (confirmed during Assembly build, documented during Weld build)
+**Status:** Resolved-Accepted
+**Commit:** 4727685
+
+### What the spec says
+
+`process_lens_addendum.md` §106 flags the children gate as a "likely gap" requiring verification:
+"Does the current step-readiness / WO state machine enforce the children gate for Assembly
+(and later WELD) WOs? Likely a gap — verify when Assembly is built."
+
+The addendum asks that the finding be documented once Assembly (and by extension WELD) is built.
+
+### What was discovered
+
+The children gate IS enforced server-side by the generic first-step readiness cascade in
+`lib/work-orders/step-completion.ts` → `recomputeAssemblyFirstStepReadiness`. The function:
+
+1. Finds the lowest `stepIndex` step on the assembly WO.
+2. Queries all non-cancelled child WOs.
+3. If all children are Complete → promotes the first step Waiting → Ready.
+4. If any child is not Complete and the first step is Ready → reverts it to Waiting.
+
+**The key finding:** `recomputeAssemblyFirstStepReadiness` keys on `partType=Assembly` (it is
+called by `completeStepAndAdvance` only when the completing WO has a non-null `parentWoId`
+pointing to an Assembly WO). It does NOT key on `processCode=ASSEMBLE`. Therefore, a WELD-first
+Assembly WO (stepIndex=0 is a WELD step) is automatically child-gated by this same cascade —
+no WELD-specific cascade code is needed.
+
+For WELD steps that are NOT at stepIndex=0 (e.g. a [ASSEMBLE(0), WELD(1)] routing), the
+cascade does not re-fire for the WELD step — `deriveReadyAfterCompletion` handles normal
+sequence readiness (all lower-index steps Complete → next step Ready).
+
+### Resolution
+
+No spec change required. The addendum open question is closed by this finding:
+- `recomputeAssemblyFirstStepReadiness` in `lib/work-orders/step-completion.ts` is the
+  enforcement point. The cascade is covered by `tests/assembly-cascade.test.ts`
+  (invariants #5/#6 test suite).
+- Weld-first WOs are child-gated without any WELD-specific cascade code.
+- Weld-after-other-step WOs use standard sequential readiness (`deriveReadyAfterCompletion`).
+
+### Files affected
+
+- `lib/work-orders/step-completion.ts` — `recomputeAssemblyFirstStepReadiness` (enforcement)
+- `tests/assembly-cascade.test.ts` — test coverage for invariants #5/#6
+
+---
+
+## 2026-11-29 — Distribution ancestry depth: one-level breadcrumb only
+
+**Phase:** Phase 5 (Distribution lens — Cycle 2)
+**Spec section:** spec/distribution_lens_spec.md — Detail Panel → Parent Ancestry
+**Discovered by:** Claude Code
+**Status:** Resolved-Interim (Rev-1 scope; full recursive ancestry chain OWED — see BUILD_ALIGNMENT.md)
+**Commit:** (populated by commit hook)
+
+### What the spec says
+
+The Distribution detail panel should show a "Parent Ancestry" breadcrumb
+tracing the full multi-level WO ancestry chain (e.g. Project → Assembly WO
+→ Sub-assembly WO → THIS WO).
+
+### What was discovered
+
+The `WorkOrder` model exposes only `parentWO` (a single immediate-parent
+relation), not a recursive ancestry chain. Fetching full ancestry would
+require a recursive CTE or multiple round-trips — neither of which the
+existing detail service (`wo-detail-service.ts`) is structured to perform.
+
+As a result, the breadcrumb can only show one level up: the immediate parent
+WO. For the most common cases in Rev 1 (top-level WOs with no parent, and
+first-child WOs with one parent), this displays correctly. Only deeper
+hierarchies (depth ≥ 3) are misrepresented.
+
+### Resolution
+
+Interim for Rev 1. One-level breadcrumb implemented using the available
+`parentWO` relation. A comment in `lib/detail/types.ts`
+(`DistributionProcessData.parentWO`) cross-references this entry.
+
+This is not a permanent design choice — it is a Rev-1 implementation shortcut.
+Full recursive ancestry is OWED work tracked in BUILD_ALIGNMENT.md. When added,
+it requires a recursive CTE in the detail service and an updated breadcrumb
+component.
+
+### Files affected
+
+- `lib/detail/types.ts` — `DistributionProcessData.parentWO` comment
+- `lib/detail/process-builders/distribution.ts` — `parentWO` field
+- `lib/detail/wo-detail-service.ts` — `parentWO` query and pass-through
+- `components/detail-panel/sections/panel-process-section.tsx` — one-level breadcrumb render
+
+---
+
 ## 2026-05-27 — Vendor detail panel: Active Work summary added
 
 **Phase:** Mockup track (Vendor Configuration Grid)
@@ -642,67 +740,106 @@ additive changes rather than folded into a contactInfo restructuring.
 
 ## 2026-05-28 — edit-distance autocomplete in cascade modal anticipates Rev 1.5+
 
-**Phase:** _To be filled in._
+**Phase:** Mockup track (Material Spec Configuration surface)
 **Spec section:** spec/configuration_management_spec.md
-**Discovered by:** _To be filled in._
-**Status:** Captured (rationale TBD)
+**Discovered by:** Claude Code, during Material Spec mockup implementation
+**Status:** Resolved-Accepted (mockup-scoped; no production impact)
 **Commit:** 0cc28d3fb7fc0fa87cea66b0b925e4037815d034
 
 ### What was discovered
 
-_To be filled in._
+The material spec cascade create modal implemented edit-distance (Levenshtein ≤ 2)
+autocomplete to surface near-match suggestions at selection time, anticipating the
+"Did you mean X?" feature from Rev 1.5+. The spec (`configuration_management_spec.md`)
+does not describe near-match autocomplete for material spec selection — standard
+substring/contains matching is implied. This feature was added during mockup work
+under `/app/mockups/`.
+
+The reviewer flagged this as [Medium]: "deliberately implements a Rev 1.5+ deferred
+feature shipped without prior sign-off."
 
 ### Resolution
 
-_To be filled in._
+Accepted. The edit-distance helper and autocomplete are confined entirely to the
+mockup path (`app/mockups/material-specs/_lib/edit-distance.ts`). No production
+endpoint, AuditLog, state machine, or service change was made. The near-match
+suggestions are exploratory material for Rev 1.5+ design — the scope boundary is
+`app/mockups/`.
 
 ### Files affected
 
-_To be filled in._
+- `app/mockups/material-specs/_lib/edit-distance.ts` — Levenshtein distance implementation (mockup only)
+- `app/mockups/material-specs/_components/material-spec-create-modal.tsx` — cascade modal using near-match (mockup only)
+- `app/mockups/material-specs/page.tsx` — wires modal (mockup only)
+- `components/ui/command.tsx`, `components/ui/popover.tsx`, `components/ui/input-group.tsx` — shared UI primitives added in same commit
 
 ---
 
 ## 2026-05-28 — modal edit path replaces inline field editing implied by spec
 
-**Phase:** _To be filled in._
+**Phase:** Mockup track (Material Spec Configuration surface)
 **Spec section:** spec/configuration_management_spec.md
-**Discovered by:** _To be filled in._
-**Status:** Captured (rationale TBD)
+**Discovered by:** Claude Code, during Material Spec mockup refinement
+**Status:** Resolved-Accepted (mockup-scoped; no production impact)
 **Commit:** 0dc56e640db251df69ad65662b5958ccb658ec15
 
 ### What was discovered
 
-_To be filled in._
+The material spec detail Sheet in the mockup was updated to remove click-to-edit
+inline fields (Material Name and Form) and replace them with a dedicated "Edit
+MaterialSpec" footer button that opens a modal. The spec (`configuration_management_spec.md`)
+implies inline editing in the detail Sheet for configuration surfaces; the modal-edit
+path diverges from that treatment.
 
 ### Resolution
 
-_To be filled in._
+Accepted. Modal-edit is a UX pattern decision in the mockup. No production Sheet
+uses this pattern — `app/mockups/material-specs/` is exploratory pre-design work. The
+modal-edit consolidation (create/edit in one modal with discriminated mode union) aligns
+with the Create-via-Sheet pattern from CLAUDE.md Design Vocabulary but adapts it to a
+dialog, driven by the cascade-create requirement that already lived in a modal. When the
+production Materials Spec surface is built, the design should be validated against the
+spec at that time.
 
 ### Files affected
 
-_To be filled in._
+- `app/mockups/material-specs/_components/material-spec-cascade-modal.tsx` — extended with edit mode (mockup only)
+- `app/mockups/material-specs/_components/material-spec-detail-modal.tsx` — footer button added, inline edit removed (mockup only)
+- `app/mockups/material-specs/page.tsx` — wires edit modal (mockup only)
 
 ---
 
 ## 2026-05-29 — dialog redesigned as count cards with 3 expandable panels; not spec sections
 
-**Phase:** _To be filled in._
+**Phase:** Mockup track (Routing Template Editor surface)
 **Spec section:** spec/routing_template_editor_spec.md
-**Discovered by:** _To be filled in._
-**Status:** Captured (rationale TBD)
+**Discovered by:** Claude Code, during Routing Template Editor mockup implementation
+**Status:** Resolved-Accepted (mockup-scoped; count-card pattern is the intended production design)
 **Commit:** 0784aca85333dcd9dbfbd8665b1ae658528f1d5e
 
 ### What was discovered
 
-_To be filled in._
+The routing template edit-time confirmation dialog was redesigned away from the spec's
+three-sequential-section layout. The spec (`routing_template_editor_spec.md`) describes
+three sections in a linear dialog: (1) impacted parts, (2) open WOs, (3) stock. The
+mockup implementation uses three clickable count cards at the top (Parts, Open WOs,
+Stock) with expandable panels below — the user clicks a card to show the detail view
+for that category.
 
 ### Resolution
 
-_To be filled in._
+Accepted. The count-card layout is a UX improvement over three sequential sections for
+the same content. The spec describes what information to surface, not the precise visual
+treatment. As a mockup-only commit, no production routing template dialog exists — this
+deviation documents the intended design pattern for the production Routing Template Editor
+(Phase 2+). The count-card pattern (3 clickable cards + expandable area) should be followed
+at build time rather than the sequential-section layout in the original spec.
 
 ### Files affected
 
-_To be filled in._
+- `app/mockups/routing-templates/[id]/_components/edit-time-dialog.tsx` — count-card dialog (mockup only)
+- `app/mockups/routing-templates/[id]/_components/edit-time-parts-view.tsx`, `edit-time-stock-view.tsx`, `edit-time-wos-view.tsx` — expandable panel content (mockup only)
+- `app/mockups/routing-templates/[id]/page.tsx` — mockup page wiring (mockup only)
 
 ---
 
@@ -1676,23 +1813,40 @@ Ten changes landed in spec/bom_editor_spec.md in commit 5da0c20:
 
 ## 2026-06-03 — ProcurementCategory placeholders (Make/Buy/MakeBuy) replaced with operational taxonomy (Stock Cut, Pre-Cut, Purchased, Sheet Metal) ahead of Phase 1E import
 
-**Phase:** _To be filled in._
-**Spec section:** prisma/seed.ts (ProcurementCategory seed)
-**Discovered by:** _To be filled in._
-**Status:** Captured (rationale TBD)
+**Phase:** Phase 1E (data import preparation)
+**Spec section:** prisma/seed.ts (ProcurementCategory seed); spec/seed_data_spec.md
+**Discovered by:** User, during Phase 1E data import preparation (Part Master CSV mapping)
+**Status:** Resolved — seed updated; seed_data_spec.md reconciled in same commit
 **Commit:** 1c3b7fd89e2768dbf1348a39950692e498e0da10
 
 ### What was discovered
 
-_To be filled in._
+The `ProcurementCategory` seed contained placeholder values (`Make`, `Buy`, `MakeBuy`)
+defined during initial schema setup that did not map to the user's operational workflow.
+During Phase 1E, the Part Master CSV's category codes were analyzed against the import
+mapping: the real workflow uses `PO` (Stock Cut), `CTL` (Pre-Cut), `P`/`HW` (Purchased),
+and `SM` (Sheet Metal). The placeholder categories had no operational meaning and would
+have required manual re-categorization of every imported part.
 
 ### Resolution
 
-_To be filled in._
+Replaced the seed with four operational categories aligned to the CSV codes from the
+user's prior shop system:
+
+- **Stock Cut** (CSV code `PO`) — raw stock cut to order
+- **Pre-Cut** (CSV code `CTL`) — pre-cut blanks sourced from stock
+- **Purchased** (CSV codes `P`, `HW`) — purchased/hardware parts; HW folds into Purchased as the distinction was not operationally useful to maintain separately in Rev 1
+- **Sheet Metal** (CSV code `SM`) — sheet metal fabrication parts
+
+No production Part data referenced the old category names at the time of the change;
+the swap was safe. `spec/seed_data_spec.md` updated in the same commit to reflect the
+new taxonomy.
 
 ### Files affected
 
-_To be filled in._
+- `prisma/seed.ts` — ProcurementCategory entries replaced
+- `scripts/verify-procurement-category-service.ts` — updated for new category names
+- `spec/seed_data_spec.md` — seed data spec updated to reflect operational taxonomy
 
 ---
 
@@ -1892,5 +2046,1290 @@ This is a correct implementation of the spec's intent — not a deviation from i
 - `prisma/schema.prisma` — added `nextTopLevelIndex Int @default(1)` to `Project`
 - `prisma/migrations/` — new migration for the counter column
 - `lib/projects/top-level-items.ts` — `addTopLevelItem` uses counter instead of `MAX()`
+
+---
+
+## 2026-06-30 — No Buyer role in UserRole enum; Purchasing routes use Manager/Admin/Lead
+
+- **Phase:** Phase 6 — Purchasing Lens
+- **Commit:** 4e212d7
+- **Spec reference:** spec/purchasing_lens_spec.md (role-based access implied by Buyer persona)
+- **Discovery:** The purchasing lens spec is written from a Buyer's perspective, implying
+  a Buyer role. The `UserRole` enum in `prisma/schema.prisma` contains only
+  `Operator | Lead | Manager | Admin`. No Buyer role exists. Purchasing routes
+  accept any authenticated user (Rev 1 model); no role guard was added.
+- **Impact:** All users can currently access purchasing actions. When role-based access
+  is added in Rev 2, a Buyer role (or equivalent permission) will need to be introduced.
+- **Resolution needed:** Add `Buyer` to `UserRole` enum (or use a permission-based model
+  instead) if fine-grained purchasing access control is desired before Rev 2.
+
+---
+
+## 2026-07-03 — WorkOrderStep.notes orphaned column
+
+**Phase:** Phase 6 — Detail Panel backend gaps
+**Spec section:** spec/detail_panel_spec.md — Process Notes section
+**Discovered by:** Claude Code, during Phase 6 audit pass
+**Status:** Resolved-Accepted (pending cleanup)
+**Commit:** (Phase 6 commit hash — to be backfilled)
+
+### What the spec says
+
+The Detail Panel spec describes process-level notes as append-only entries
+attached to a specific Work Order Step — not a plain text field on the step record.
+
+### What was discovered
+
+`WorkOrderStep` has a `notes String?` column that predates the locked Detail Panel
+spec. This field is not referenced by any service, route, or component — it is an
+orphan. Phase 6 added `WorkOrderStepNote` (append-only, fully attributed) to
+fulfill the spec. The `WorkOrderStep.notes` column was not dropped because:
+1. It requires an explicit migration.
+2. Production safety requires confirming no data exists before dropping.
+
+### Resolution
+
+Accepted as a known orphan. Should be dropped in a future cleanup migration
+after confirming no production data exists in the field. The new
+`WorkOrderStepNote` table is the canonical implementation.
+
+### Files affected
+
+- `prisma/schema.prisma` — `WorkOrderStep.notes String?` (orphaned, not dropped)
+
+---
+
+## 2026-07-03 — WorkOrderStep.notes orphaned column left in schema; new WorkOrderStepNote is canonical
+
+**Phase:** Phase 6 — Detail Panel backend
+**Spec section:** spec/detail_panel_spec.md
+**Discovered by:** Claude Code (auto-generated stub by commit hook for commit 1f25aca)
+**Status:** Resolved-Accepted (duplicate — see Phase 6 entry immediately above)
+**Commit:** 1f25aca4a52680d80acca5c616f70de4fe4f8a16
+
+### What was discovered
+
+Auto-generated stub by the `update_deviations.sh` hook for commit `1f25aca`. This
+duplicates the hand-authored entry immediately above: "Phase 6 — Detail Panel backend
+gaps: WorkOrderStep.notes orphaned column" (same commit). The full analysis, resolution,
+and affected files are documented in that entry.
+
+### Resolution
+
+Duplicate stub — see the hand-authored entry above (same commit, same discovery).
+`WorkOrderStep.notes` is an orphaned column accepted as a known cleanup item pending
+a confirmed-empty-data migration. `WorkOrderStepNote` is the canonical implementation.
+
+### Files affected
+
+See above entry.
+
+---
+
+## 2026-07-06 — Receiving Rev 1 single-WO-per-line; multi-WO partial allocation deferred to Rev 2
+
+**Phase:** Phase 7 — Receiving Lens
+**Spec section:** spec/receiving_lens_spec.md — "Two Workflow Patterns" (Workflow 2: Partial Allocation)
+**Discovered by:** Claude Code
+**Status:** Resolved-Accepted
+**Commit:** 4dca012
+
+### What the spec says
+
+Workflow 2 describes a partial-allocation pattern where a Supply Order Line's
+received material is allocated across multiple WOs by the receiver making
+individual WO-by-WO decisions. The `SupplyOrderLineAllocation` table (one row
+per WO) is designed to support one line → many WOs.
+
+### What was discovered
+
+The two-workflow partial-allocation model is Rev 2, gated on material handling.
+In Rev 1, no workflow produces a multi-WO line:
+- Same-part multiplicity is handled by batches (one allocation per batch treated
+  as a unit, not per member).
+- Different-part-from-shared-raw-stock is the Rev 2 material-handling case.
+
+Attempting to build the multi-WO allocation decision surface without material
+handling would require a UI for "which WOs get how much from this partial pool"
+that has no upstream data model to draw from. The `SupplyOrderLineAllocation`
+table is retained for schema forward-compatibility but holds one row per line
+in Rev 1.
+
+Also confirmed: `completeStepAndAdvance` required **no changes** to serve
+Receiving. The helper generalised cleanly past Purchasing — the abstraction held.
+
+### Resolution
+
+Accepted. Rev 1 `markReceived` satisfies the single allocated WO (or batch) from
+a line. `recordPartialReceipt` updates receivedQty informationally (no allocation
+decision required with one WO). When Rev 2 adds material handling, the allocation
+fan-out goes into `recordPartialReceipt` and a new multi-WO satisfaction workflow.
+A code comment in `lib/receiving/service.ts` marks the Rev 2 extension point.
+
+Additionally documented: the **refined audit-scope rule** for ETA cascade.
+`updateLineETA` writes ONE SupplyOrderLineETAUpdated (SupplyOrder-scoped) plus
+ONE WOEtaUpdated per affected WO. This differs from batch-vendor audit (single
+batch-scoped entry) because per-WO ETA is independently meaningful state —
+a WO can diverge from the line ETA later, so "when did this WO's ETA change"
+is a real per-WO question. Rule: audit at the operated-on entity, plus at each
+sub-entity whose independently-meaningful state was mutated.
+
+### Files affected
+
+- `lib/receiving/service.ts` — single-WO model throughout; Rev 2 extension point in `recordPartialReceipt`
+- `lib/receiving/types.ts` — `ReceivingRow` models one supply order line per row
+- `tests/receiving-service.test.ts` — tests cover single-WO and batch-as-unit cases
+
+---
+
+## 2026-07-06 — Receiving Distribution Popup replaced by two-state worklist model
+
+**Phase:** Phase 7 — Receiving Lens backend
+**Spec section:** `spec/receiving_lens_spec.md` §Distribution Popup (line ~282), RV-9
+**Discovered by:** Claude Code / consultant design review
+**Status:** Resolved-Accepted
+**Commit:** 5431f2cbdf0865d48f8e482fa9b434057d1c6f07
+
+### What the spec says
+
+`spec/receiving_lens_spec.md` §Distribution Popup describes a modal that fires
+after every WO satisfaction action — single-WO popup for partial-allocation
+satisfaction, combined popup for line-fulfilled satisfaction (RV-9). The popup
+shows each satisfied WO and its next routing step, mirroring the Distribution
+Lens completion modal.
+
+### What was discovered
+
+The Distribution Popup is a synchronous UI interaction baked into the
+satisfaction flow. It has two structural problems for the Rev 1 model:
+
+1. **Completion and distribution are conflated.** A receiver checks in an entire
+   shipment (completing Receive steps) and then distributes each piece. Coupling
+   distribution to the satisfaction action forces them to happen in the same
+   gesture, which doesn't match the physical workflow.
+
+2. **No persistent state.** A popup fires and disappears. There's no way for a
+   receiver to see "what did I receive but not yet distribute?" — the gap between
+   check-in and handoff is invisible to the system.
+
+The two-state worklist model addresses both: `markReceived` (step completion)
+and `markDistributed` (physical handoff acknowledgment) are separate events.
+`distributedAt` is stamped on `WorkOrderStep` when handoff occurs. A row on the
+Receiving lens's worklist has `completedAt` stamped but `distributedAt = null` =
+"received, not yet distributed" — visible as a pending handoff.
+
+### Resolution
+
+Accepted. The Distribution Popup spec is superseded for the Receiving Lens.
+The two-state model (completion + distribution as separate events) is built into
+`WorkOrderStep.distributedAt` + `distributedByUserId`. This generalises to every
+handling lens: Machining distributes at Machining, Assembly distributes at
+Assembly. Each process's handoff is its own event — `distributedAt` lives on
+`WorkOrderStep` (per-step, not per-WO) because each step distributes
+independently. Distribution does NOT trigger downstream notification, integration,
+or destination recording in Rev 1 — Rev 2 extension point.
+
+The `markDistributed` guard excludes Purchase (nothing in-hand) and Distribution
+(the step IS the handoff) process types. All other process types (Receive,
+Machine, Assemble, Weld, Blacken, Paint, 3D Print) are distributable.
+The AuditAction category is **Step** (step-scoped audit, consistent with
+`StepStateChanged`).
+
+### Files affected
+
+- `prisma/schema.prisma` — `WorkOrderStep.distributedAt`, `distributedByUserId`, `distributedBy` relation
+- `prisma/migrations/20260706190009_add_step_distribution/migration.sql` — migration
+- `prisma/seed.ts` — `StepDistributed` AuditAction added
+- `lib/work-orders/step-distribution.ts` — `markDistributed` service function
+- `lib/errors/step-distribution.ts` — domain errors
+- `lib/errors/index.ts` — exports
+- `app/api/v1/work-orders/[id]/steps/[stepId]/distribute/route.ts` — POST action endpoint
+- `tests/step-distribution.test.ts` — 8 tests
+
+---
+
+
+## 2026-07-08 — Rev 1 gains one-state partial receipt and an orthogonal staging flag; SO exception overlay stays Rev 2
+
+**Phase:** Phase 5 (Receiving Lens)
+**Spec section:** spec/state_model.md (Object 1, Object 5, Object 6, Hard Rules 7/22)
+**Discovered by:** Consultant session with the user refining the Receiving surface
+**Status:** Resolved — state_model.md updated to match build
+**Commit:** 51c5f344a78c903e9f01ce09ebe614d243d1b78c
+
+### What the spec said
+
+- Object 1 carried no staging concept; the six WorkOrderStep states were
+  presented as complete and exhaustive.
+- Object 5 described Supply Orders as pure reference records with no Rev 1
+  qualification on line-to-WO mapping or allocation logic.
+- Object 6 deferred all partial receipt and staging to Rev 2. The Receive step
+  was modeled only as a completion event with no intermediate states. Rev 2
+  Foundation text implied partial receipts and the Receipt entity were both Rev 2.
+- Hard Rules 7 and 22 were silent on Receive step HR7-exemption and on
+  received-to-date being distinct from CompletedQty.
+
+### What was discovered
+
+The build and the refined receiving design already support two capabilities
+the original state model assigned to Rev 2:
+
+1. **One-state partial receipt.** The Receive step stays Ready/incomplete
+   (Awaiting) while `SupplyOrderLine.receivedQty` accrues across partial
+   shipments. The WO holds one state throughout — no split between received
+   and unreceived portions. `recordPartialReceipt` in `lib/receiving/service.ts`
+   implements this today. Only the Supply Order Exception / white-flag /
+   Purchasing resurfacing overlay remains Rev 2.
+
+2. **Orthogonal staging flag.** `WorkOrderStep.distributedAt` (target rename:
+   `stagedAt`) governs worklist exit after Receive step completion without
+   creating a seventh routing state. The field exists in `schema.prisma` and
+   is used by the Receiving Lens to distinguish "Complete, awaiting distribution"
+   from "Satisfied." This pattern (orthogonal handoff flag, not a state) was
+   not anticipated in the original state model.
+
+### Resolution
+
+Four sections of `spec/state_model.md` updated across four commits
+(9d2a6da, fbdf87f, 6bcac56, 51c5f34):
+
+- **Object 1** — Added "Staging (Post-Completion Handoff)" subsection.
+  Defines `stagedAt` as orthogonal nullable timestamp, not a seventh state.
+  Six states and all transition rows unchanged. Notes build's current
+  `distributedAt` naming and pending rename.
+- **Object 5** — Added "Rev 1 Constraints" subsection: SO line is 1:1 with
+  WO/Batch (business rule); SO carries no allocation logic; received-to-date
+  is at `SupplyOrderLine`, not SO workflow. Rev 2 Foundation qualified to
+  distinguish one-state partial receipt (Rev 1) from multi-WO allocation
+  split and Exception overlay (Rev 2).
+- **Object 6** — Expanded with received-to-date definition grounded in
+  `SupplyOrderLine.receivedQty`, four-scenario state machine (Full/Partial/
+  Short/Overage), HR7-exemption statement, Staged cross-reference, and
+  Exception-is-Rev2 note.
+- **Hard Rules** — HR22 qualified with 1:1 constraint and received-to-date
+  location. HR28 added (stagedAt orthogonal, no Ready gate). HR29 added
+  (received-to-date distinct from CompletedQty; Receive HR7-exempt; short
+  receipts use explicit blocker).
+
+### Files affected
+
+- `spec/state_model.md` — Object 1, Object 5, Object 6, Hard Rules 22/28/29
+
+---
+
+## 2026-07-08 — HR9 removed; CompletedQty required uniformly at all steps incl Purchase/Receive; short receipt uses standard HR7 blocker
+
+**Phase:** Phase 5 (Receiving Lens / Purchasing Lens)
+**Spec section:** spec/state_model.md (Object 1, Object 6, Hard Rule 9)
+**Discovered by:** Consultant session with the user, tracing HR9's original rationale
+**Status:** Resolved — state_model.md updated; build changes pending (see below)
+**Commit:** f277d7de302a0a7579fbf6b8051168c4736bab43
+
+### What the spec said
+
+- HR9: "CompletedQty is nullable at Purchase and Receive steps only." Object 1
+  Completion Rules distinguished: required at all steps except Purchase and Receive.
+- Object 6 (as of 6bcac56): "At completion, receiver may confirm qty, update qty, or
+  leave qty null. CompletedQty is nullable at Receive steps — no enforcement in Rev 1
+  (HR9)." Short receipts used a receiver-authored explicit blocker; Receive was called
+  HR7-exempt.
+
+### What was discovered
+
+**HR9 was scaffolding for an earlier raw-material-centric SO model.** In that model, a
+Purchase or Receive step might legitimately have no WO-quantity to record until
+manufacturing began — the SO represented a batch of raw material not yet allocated to
+specific WOs. The 1:1 SO-line-to-WO constraint (established in the prior session,
+Object 5 Rev 1 Constraints) dissolved this premise: the SO line now encodes what was
+ordered FOR a specific WO or Batch. The quantity exists at every step from Purchase
+forward.
+
+**Causal chain:** SO becomes WO-qty-centric (1:1) → Purchase and Receive steps always
+have a demand quantity → CompletedQty can be required uniformly → HR7 applies at Receive
+like any other step → short receipts (CompletedQty < Demand at completion) auto-block
+via HR7, not via a separately invented explicit-blocker mechanism.
+
+**Build gap discovered:** The current build does not write CompletedQty at Purchase or
+Receive step completion:
+- `markOnHand` (lib/purchasing/service.ts): calls `completeStepAndAdvance` without
+  `completedQty` for both Purchase and Receive steps.
+- `createSupplyOrder` purchase-step completion (lib/purchasing/service.ts): calls
+  `completeStepAndAdvance` without `completedQty`.
+- `markReceived` (lib/receiving/service.ts): calls `completeStepAndAdvance` without
+  `completedQty`.
+These are pending build changes to align the code with the uniform CompletedQty rule.
+
+**On Hand is not a skip:** `markOnHand` completes both steps (does not skip either).
+Under the uniform rule, On Hand completions must carry CompletedQty — Purchase records
+the WO demand quantity; Receive records the accepted arrived quantity.
+
+### Resolution
+
+Three commits across Object 1 Completion Rules, Object 6, and Hard Rules
+(750387d, e27090f, f277d7d):
+
+- **Object 1 Completion Rules** — Removed the Purchase/Receive nullable exemption.
+  CompletedQty required at every step on completion; null only on Skip. Added cross-step
+  semantics note and On Hand build-gap note.
+- **Object 6** — Removed "may leave null" and "HR9 exempt" language. Updated
+  received-to-date paragraph: receivedQty is a running accumulator (distinct from
+  CompletedQty which is final-at-completion). Revised four-scenario table: Short receipts
+  now complete with CompletedQty < Demand → HR7 fires automatically (replaces prior
+  explicit-blocker mechanism). Flagged markReceived build gap.
+- **Hard Rules** — HR9 tombstoned (slot preserved, rationale noted). HR29 revised to
+  remove HR7-exempt / explicit-blocker language; keeps receivedQty-is-distinct-from-
+  CompletedQty truth.
+
+### Files affected
+
+- `spec/state_model.md` — Object 1 Completion Rules, Object 6 Receiving-Specific Rules,
+  Hard Rule 9 (tombstoned), Hard Rule 29 (revised)
+
+---
+
+## 2026-07-08 — On Hand skips Purchase+Receive; original spec said Complete-both
+
+**Phase:** Phase 2 (Purchasing / Receiving)
+**Spec section:** spec/state_model.md — Object 1 Completion Rules
+**Discovered by:** Implementation review of `markOnHand` against On Hand semantics
+**Status:** Resolved — spec and build corrected
+**Commits:** 3ad9eb9 (build fix), 86fd3a449a7e8db5412ccfa6c3373a224eea3b93 (spec fix)
+
+### What was discovered
+
+The original On Hand paragraph in Object 1 Completion Rules stated that On Hand
+"completes — does not skip — both the Purchase and the adjacent Receive step" and
+required CompletedQty at both completions. This was wrong.
+
+On Hand means material is already physically present — procurement was bypassed,
+no ordering occurred, no receiving occurred. Steps that were bypassed without
+execution are Skipped, not Completed. The prior spec text invented a semantic for
+On Hand completions (Purchase = "WO demand qty ordered for", Receive = "accepted
+arrived qty") that had no grounding in real procurement activity.
+
+The correct precedent is Fulfill-from-Stock, which also bypasses physical work and
+skips all routing steps. On Hand follows the same logic but scoped to
+Purchase+Receive only: both steps are Skipped, CompletedQty is null (correct per
+the uniform rule — null on Skipped is not a gap), and the WO remains Open to
+proceed through production steps as the next Waiting step derives Ready.
+
+### Resolution
+
+- `lib/purchasing/service.ts` `markOnHand`: rewrote to call `tx.workOrderStep.update({ state: "Skipped" })`
+  for Purchase and adjacent Receive (replacing `completeStepAndAdvance`). Builds
+  a post-skip snapshot, calls `deriveReadyAfterCompletion`, checks WO completion
+  if all steps terminal. Two audit actions: `StepStateChanged` per step,
+  `PurchaseOnHand` at WO scope.
+- `spec/state_model.md` Object 1 Completion Rules: replaced Complete-both paragraph
+  with correct Skip-both description. Skip cases list updated to include On Hand
+  alongside Fulfill-from-Stock.
+- Tests in `tests/purchasing-on-hand.test.ts`: fully rewritten (23 tests); confirm
+  no call to `completeStepAndAdvance`, verify Skipped states, Ready derivation,
+  and WO completion edge case.
+- Toast in `app/(purchasing)/purchasing/page.tsx` updated to "skipped (material already in hand)".
+- `mockup_track/purchasing_handoff.md` §2.3 updated to reflect Skip implementation.
+
+### Files affected
+
+- `lib/purchasing/service.ts` — `markOnHand` rewrite
+- `tests/purchasing-on-hand.test.ts` — full test rewrite
+- `app/(purchasing)/purchasing/page.tsx` — toast message
+- `mockup_track/purchasing_handoff.md` — §2.3 corrected
+- `spec/state_model.md` — Object 1 Completion Rules On Hand paragraph
+
+---
+
+## 2026-07-08 — terminology_lock.md not reconciled to state-model changes from this session
+
+**Phase:** Phase 2 (Purchasing / Receiving)
+**Spec section:** spec/terminology_lock.md (Cluster 2, 3, 4, 6; Hard Rules Summary)
+**Discovered by:** Consultant session reconciling terminology to state-model fold
+**Status:** Resolved — three additions and two reconciliations committed
+**Commits:** 2bf8320, 5f091aa, 3e03b5a, bd0db4d, 374602b, 038744795446d1c5f51c755db5f7d35285f1f8ff
+
+### What was discovered
+
+After the state-model changes landed this session (partial receipt, Staged flag,
+uniform CompletedQty, HR9 removal, On Hand skip fix), `terminology_lock.md` was
+not yet reconciled. Specifically:
+
+1. **Staged** had no term entry. The state_model.md Object 1 Staging subsection
+   documented `stagedAt` as an orthogonal nullable completion flag (not a 7th
+   state), but the terminology doc had no corresponding locked definition.
+
+2. **Received-to-Date (`receivedQty`)** had no term entry. Object 6 introduced
+   `receivedQty` as a running accumulator on `SupplyOrderLine` distinct from
+   `CompletedQty`, but no terminology definition existed.
+
+3. **On Hand** had no term entry. The state_model.md On Hand paragraph (corrected
+   via commit 3ad9eb9) defined Skip semantics, but the term had no locked
+   definition in Cluster 4.
+
+4. **Completed Quantity entry** (Cluster 3) still carried the retired HR9
+   nullable-exemption paragraph: "CompletedQty is nullable at Purchase and Receive
+   steps in Rev 1… available but not required." This directly contradicted the
+   uniform CompletedQty rule landed in the state-model fold.
+
+5. **Skipped entry** (Cluster 4) described only the Stock Fulfillment case. The
+   On Hand case (skip Purchase+Receive only, WO stays Open) was absent.
+
+6. **Receiving entry** (Cluster 6) contained: "CompletedQty is never required at
+   the Receive step in Rev 1." Directly contradicted HR42/uniform rule.
+
+7. **Hard Rules Summary** had no rule capturing `stagedAt`-orthogonal or uniform
+   CompletedQty. No summary row stated the nullable exemption (so none needed
+   deletion), but two new rows were absent.
+
+### Resolution
+
+**Additions (three new term entries):**
+- Cluster 2 (after Distribution): `### Staged` — orthogonal nullable `stagedAt`
+  timestamp, not a 7th state, does not gate Ready-derivation. Build note: field
+  currently named `distributedAt`; `stagedAt` locked as term of record.
+- Cluster 3 (after Completed Quantity): `### Received-to-Date (receivedQty)` —
+  running accumulator on `SupplyOrderLine`; distinct from CompletedQty; Rev 1
+  1:1 SO-line-to-WO constraint noted.
+- Cluster 4 (after Skipped): `### On Hand` — skips Purchase+Receive, WO stays
+  Open; contrasted with Stock Fulfillment (skip-all + WO Complete).
+
+**Reconciliations (two existing entries revised):**
+- Completed Quantity (Cluster 3): deleted retired HR9 nullable-exemption paragraph;
+  replaced with uniform framing (required at all steps; null only on Skip) plus
+  cross-step semantics note.
+- Skipped (Cluster 4): added On Hand as the second skip case (Purchase+Receive
+  only, WO proceeds). Added null-CompletedQty-on-Skip note covering both cases.
+- Receiving (Cluster 6): replaced "CompletedQty is never required at the Receive
+  step in Rev 1" with correct framing (required; null only when Skipped via On Hand).
+
+**Hard Rules Summary (two new rows appended):**
+- HR41: `stagedAt` orthogonal — Ready-derivation fires at Complete regardless of
+  `stagedAt`.
+- HR42: CompletedQty required on completion at every step; null only on Skipped.
+
+### Files affected
+
+- `spec/terminology_lock.md` — Cluster 2 (Staged added), Cluster 3 (Received-to-
+  Date added, Completed Quantity revised), Cluster 4 (On Hand added, Skipped
+  revised), Cluster 6 (Receiving revised), Hard Rules Summary (HR41-42 appended)
+
+---
+
+## 2026-07-10 — rename distributedAt→stagedAt to match locked terminology
+
+**Phase:** Phase 7 — Receiving Lens
+**Spec section:** spec/state_model.md, spec/terminology_lock.md
+**Discovered by:** Build track alignment check prior to Receiving surface rebuild.
+**Status:** Resolved
+**Commit:** 7a12299bff78eb6e6cceae338ab36ee46428a226
+
+### What was discovered
+
+`WorkOrderStep.distributedAt` and associated symbols (`distributedByUserId`,
+`markDistributed`, `StepDistributed` AuditAction) used the wrong term. The term of
+record had been locked as `stagedAt` / `markStaged` / `StepStaged` in the spec corpus
+(terminology commit `2bf8320`) but the build had never been updated to match.
+
+### Resolution
+
+Full mechanical rename across 19 files in commit `7a12299`:
+- Prisma schema: `distributedAt → stagedAt`, `distributedByUserId → stagedByUserId`
+- Migration `20260710000001_rename_distributed_to_staged`: RENAME COLUMN (data preserved)
+- AuditAction renamed in-place via UPDATE (integer FK in AuditLog unaffected)
+- All services, types, API routes, hooks, UI components, and test file updated
+- Spec "pending rename" build notes in `state_model.md` and `terminology_lock.md` removed
+
+### Files affected
+
+`prisma/schema.prisma`, `prisma/migrations/20260710000001_rename_distributed_to_staged/migration.sql`,
+`prisma/seed.ts`, `lib/work-orders/step-distribution.ts`, `lib/receiving/service.ts`,
+`lib/receiving/types.ts`, `lib/detail/types.ts`, `lib/detail/process-builders/receive.ts`,
+`lib/detail/wo-detail-service.ts`, `lib/detail/batch-detail-service.ts`,
+`lib/api/receiving.ts`, `app/api/v1/receiving/route.ts`,
+`app/api/v1/work-orders/[id]/steps/[stepId]/distribute/route.ts`,
+`app/(receiving)/receiving/page.tsx`, `components/detail-panel/sections/panel-process-section.tsx`,
+`tests/step-distribution.test.ts`, `spec/state_model.md`, `spec/terminology_lock.md`, `BUILD_ALIGNMENT.md`
+
+### Tests reconciled?
+
+`tests/step-distribution.test.ts` updated to new symbols (`markStaged`, `stagedAt`,
+`StepStaged`). All 8 tests pass. No behavior change — rename only.
+
+---
+
+## 2026-07-10 — rewrite receiving spec to staged-gate/1:1/HR7-short design
+
+**Phase:** Phase 7 — Receiving Lens
+**Spec section:** spec/receiving_lens_spec.md
+**Discovered by:** Consultant session with the user (2026-07-09 receiving-surface design pass)
+**Status:** Resolved-Spec-Updated
+**Commit:** dab2878e63f5ba061582bb37a8a36eb0fbf12325
+
+### What was discovered
+
+`spec/receiving_lens_spec.md` was fully stale — it described the superseded
+design in its entirety. The prior spec treated the Supply Order as the primary
+entity, required a SO modal for satisfaction, provided two distinct workflow
+patterns (full-line satisfaction and partial allocation across multiple WOs),
+included an active Exception mechanism with Set/Clear modals, and used a
+Distribution Popup as the post-satisfaction handoff surface. None of this
+matched the design that had been built and refined during Phases 5–7.
+
+The session design (2026-07-09) replaced all of this with:
+- Production Row (WO/Batch) as the primary receiver object; SO as grouping/reference
+- 1:1 SO-line-to-WO constraint (front-end operational; schema stays 1:many for Rev 2)
+- Two-gate lifecycle: Received (step Complete) + Staged (stagedAt orthogonal flag)
+- Worklist exit on Staged, not Received — implementing the custody pattern
+- Receive state machine with forced Partial/Short choice on any downward qty
+- HR7 applies at Receive (not exempt); Short auto-creates the blocker
+- SO group header carrying Vendor and Group ETA; ETA collapses to two lines
+- Detail panel in three sub-groups (SO read-only, Receipt workhorse, Process Notes)
+- Exception deferred pending OD-1 (not a Rev 2 commitment)
+
+The session design was captured in `BUILD_ALIGNMENT.md` and never folded into
+the spec. This fold closes that gap.
+
+### Resolution
+
+Full replacement of `spec/receiving_lens_spec.md` with the owner-approved draft.
+All stale sections removed (Distribution Popup, Workflow 1/2 multi-allocation
+model, SO modal, Unallocated Qty columns, active Exception machinery). New
+sections: 1:1 Constraint, Visibility Rules (Staged exit gate), Two-Gate
+Lifecycle, Receive State Machine, Card Block Set, Supply Order Grouping, ETA
+Model, Detail Panel, Row Indicators, Exception (Deferred OD-1), Putaway, Hard
+Rules RV-1 through RV-13, Schema Implications, Design Notes, Rev 2 Wishlist.
+
+Spec now aligns with the built backend (`lib/receiving/service.ts`,
+`WorkOrderStep.stagedAt`, `SupplyOrderLine.receivedQty`, `StepStaged` AuditAction).
+
+### Files affected
+
+- `spec/receiving_lens_spec.md` (full replacement)
+
+### Tests reconciled?
+
+Docs-only change. No behavior change — this fold reconciles the spec to the
+existing build. No new tests required.
+
+---
+
+## 2026-07-10 — SO Exception overlay reclassified Rev2 to deferred-pending-OD-1
+
+**Phase:** Phase 7 — Receiving Lens
+**Spec section:** spec/state_model.md (Object 5 Rev 2 Foundation; Object 6 Exception paragraph and Rev 2 Foundation)
+**Discovered by:** Consultant session with the user (2026-07-09/10 receiving-surface design pass)
+**Status:** Resolved-Spec-Updated
+**Commit:** dcb530fd746e5a0043fc40a66d5715c36db46cc8
+
+### What was discovered
+
+`state_model.md` Object 5 (Rev 2 Foundation) and Object 6 (Exception paragraph
+and Rev 2 Foundation) classified the Supply Order Exception / white-flag /
+Purchasing-resurfacing overlay as "Rev 2" in three places. During the receiving
+spec fold, the receiving spec draft explicitly flagged this language as stale:
+the Exception overlay is a within-Rev-1 timing decision (OD-1), anchored to
+Phase 9 close, not a Rev 2 commitment. The distinction matters: "Rev 2" implies
+the feature is out of scope for Rev 1 entirely; "deferred pending OD-1" means
+it is in scope for Rev 1 but the timing decision is open, to be resolved at Phase
+9 close when the management views that lean on exception visibility most will exist.
+
+The `hasException` field and White row indicator are already built and
+structurally present. The question is operational surfacing, not schema work.
+
+### Resolution
+
+Three targeted annotation changes in `spec/state_model.md`:
+
+1. **Object 5 Rev 2 Foundation** — "multi-WO allocation split and Supply Order
+   Exception overlay are Rev 2" → "deferred pending OD-1 (a within-Rev-1
+   timing decision, anchored to Phase 9 close)"
+
+2. **Object 6 Exception paragraph** — heading "Exception is Rev 2." →
+   "Exception — deferred pending OD-1."; body updated: "deferred to Rev 2" →
+   "deferred pending OD-1 (a within-Rev-1 timing decision, anchored to Phase 9
+   close)"
+
+3. **Object 6 Rev 2 Foundation** — "overlay also activates in Rev 2" →
+   "overlay is deferred pending OD-1; if OD-1 defers rather than includes, it
+   carries to Rev 2"
+
+No state-machine behavior changes. Rev 1 Short/Overage still never auto-create
+Exceptions; HR7 still carries the operational stop for Short receipts.
+
+### Files affected
+
+- `spec/state_model.md` (Object 5 Rev 2 Foundation; Object 6 Exception and Rev 2 Foundation)
+
+### Tests reconciled?
+
+Docs-only change. No behavior change. No new tests required.
+
+---
+
+## 2026-07-10 — Receiving sub-status corrected to seeded set, Expected removed
+
+**Phase:** Phase 7 — Receiving Lens
+**Spec section:** spec/terminology_lock.md (Cluster 6, Receiving sub-status table)
+**Discovered by:** Code comparison during receiving spec fold (seed vs. terminology doc)
+**Status:** Resolved-Spec-Updated
+**Commit:** 827545b1aa31ab43d3824bb0d95ac998f711183a
+
+### What was discovered
+
+`terminology_lock.md` Cluster 6's Receiving Sub-Status table listed three values:
+`Expected`, `Delayed`, `Partial`. The actual `prisma/seed.ts` seeds three different
+values for the RECEIVE `ProcessType`: `Partial`, `Requested Update`, `Delayed`.
+Two discrepancies:
+
+1. **"Expected" is absent from the seed.** It was never seeded — a stale placeholder
+   from the prior receiving design that was removed when the sub-status set was
+   decided but the terminology doc was not updated.
+
+2. **"Requested Update" is absent from the terminology doc.** The seed has it
+   with description "Vendor contacted for shipment status update." The terminology
+   doc never received this addition.
+
+This was also a `BUILD_ALIGNMENT.md` owed item under "CompletedQty-reference sweep"
+(which noted a stale line in Cluster 6).
+
+### Resolution
+
+Replaced the three-row table in terminology_lock.md Cluster 6 Receiving with the
+seeded set, using the seed's own descriptions and display order:
+
+| Partial | Partial shipment received; awaiting remainder |
+| Requested Update | Vendor contacted for shipment status update |
+| Delayed | Vendor confirmed shipment delay |
+
+No seed change — the seed was already correct.
+
+### Files affected
+
+- `spec/terminology_lock.md` (Cluster 6 Receiving Sub-Status table)
+
+### Tests reconciled?
+
+Docs-only change. No behavior change. No new tests required.
+
+---
+
+## 2026-11-26 — pin receivedQty as cumulative received-to-date, not per-shipment delta
+
+**Phase:** Phase 7 — Receiving Lens
+**Spec section:** spec/receiving_lens_spec.md
+**Discovered by:** Cycle 1 fix-up — Partial branch initially implemented as increment (delta); clarified during test authoring.
+**Status:** Resolved — spec updated, build corrected, tests green.
+**Commit:** a48e39aba3edc004bdeec6449b4321817e58954f (docs); 800ade3 (fix)
+
+### What was discovered
+
+The original Cycle 1 `markReceived` Partial branch wrote `receivedQty: { increment: receivedQty }`, treating the input as a per-shipment delta. The spec's `SupplyOrderLine.receivedQty` language ("accrues the received-to-date total") is ambiguous about whether the caller or the service accumulates. The fix-up clarified: `receivedQty` is the **cumulative** received-to-date total. The caller (UI or API client) owns accumulation; the service writes what it receives as an absolute SET. This is simpler (idempotent, safe to retry, correction-friendly) and matches the Full/Overage branch which already does a SET.
+
+### Resolution
+
+- `markReceived` Partial branch: changed SO line update from `{ increment: receivedQty }` to `{ receivedQty }` (SET).
+- Audit `newValue.receivedQty` changed from `"+<qty>"` to `"<qty>"` (cumulative total, no prefix).
+- Added one-line comment at `isDownward` computation documenting cumulative semantics.
+- `spec/receiving_lens_spec.md` Receive State Machine: added cumulative input-semantics clarification block.
+- Corrections (downward revision) remain permitted — no monotonicity guard added.
+
+### Files affected
+
+- `lib/receiving/service.ts`
+- `spec/receiving_lens_spec.md`
+- `tests/receiving-service.test.ts`
+
+### Tests reconciled?
+
+Yes. Partial assertion flipped from increment to SET; audit-format assertion updated; new "SETs cumulative value even when line has prior partial receipts" assertion added; split-shipment completion regression added (prior 4, cumulative 5 → Full fires).
+
+---
+
+## 2026-11-26 — ETA divergence is per-line; a batch carries one ETA; retire staged-release rationale
+
+**Phase:** Phase 7 — Receiving Lens
+**Spec section:** spec/receiving_lens_spec.md
+**Discovered by:** Cycle 2 fix-up review — batch staging implementation surfaced
+the ambiguity: what does "per-WO ETA" mean when a batch's members must move as a
+singular entity?
+**Status:** Resolved — spec updated
+**Commit:** f4a5ef55b3ffc6548d02bbd5ed0926eeeba55850
+
+### What was discovered
+
+The prior ETA Model section described a "per-row WO ETA" editable override with
+divergence flagging, using language borrowed from a multi-allocation model where
+one Supply Order line could feed multiple unrelated WOs over time. Under the Rev 1
+1:1 constraint (one SO line → one standalone WO or one Batch), that rationale
+evaporates.
+
+Specifically: for a Batch, the prior text implied each member `WorkOrder.eta` could
+diverge independently. But a batch is one Supply Order line fanned out as proportional
+allocations — the line's ETA is the batch's ETA. Per-member ETA divergence would mean
+splitting a singular delivery event, which has no business meaning at this shop scale.
+
+RV-10 also used "non-diverged member rows" — a phrase inherited from the old model
+that conflated SO-header cascade with per-member write behavior.
+
+### Resolution
+
+Replaced the ETA Model section with an approved clarification:
+- ETA divergence is **per-row (per-line)**: different lines in the same shipment can
+  arrive at different times; this is the only divergence Rev 1 models.
+- A Batch carries **one ETA**: `WorkOrder.eta` on batch members is a propagation
+  target only, not an independently editable field. Editing one batch member's ETA
+  in isolation is not an exposed operation.
+- Retired the "staged-release" rationale (material released from one line to multiple
+  unrelated WOs over time) — the 1:1 constraint removes this case entirely.
+- Tightened RV-10: "non-diverged member rows" → "the SO's other rows".
+
+Confirmed does not contradict `state_model.md` Universal Rule 6 (operation scope
+follows the operated-on entity — a batch ETA edit is batch-scoped; per-member
+`WorkOrder.eta` writes are storage mechanics, not independent operations).
+
+### Files affected
+
+- `spec/receiving_lens_spec.md` — ETA Model section replaced; RV-10 tightened
+
+### Tests reconciled?
+
+No behavioral change to existing service code — `updateWOETA` and `updateLineETA`
+already implement the correct semantics (per-WO eta is a propagation write, not
+exposed as an independent batch-member operation). No new tests needed.
+
+---
+
+## 2026-11-26 — WorkOrder.eta is a propagation target, not independently editable per-member
+
+**Phase:** Phase 7 — Receiving Lens
+**Spec section:** spec/schema.md
+**Discovered by:** Reviewer flagged (commit f4a5ef5 review) that `schema.prisma` and
+`spec/schema.md` still described `WorkOrder.eta` as "independently editable" after
+the ETA Model section in `receiving_lens_spec.md` was updated to say it is a
+propagation target only.
+**Status:** Resolved — schema comment updated
+**Commit:** 2384e5ac650e39e1803d53ba93d9ee40cc67c3d5
+
+### What was discovered
+
+`schema.prisma` line 219 and `spec/schema.md` line 464 both read:
+> "per-WO ETA, independently editable; receives propagated updates from Supply Order
+> Line ETA edits"
+
+This directly contradicts the ETA Model landed in f4a5ef5, which establishes that
+`WorkOrder.eta` is a propagation target — set by `updateLineETA` cascades — and that
+editing one batch member's ETA in isolation is not an exposed operation. The
+"independently editable" language was left over from the pre-1:1-constraint model
+where individual WOs could diverge from their line.
+
+### Resolution
+
+Comment-only replacement in both files to match the settled ETA model:
+> "per-WO ETA; a propagation target for the row's Supply Order Line ETA (cascades
+> to all member WOs on a line ETA edit). Not edited per-member for a batch — a batch
+> carries one ETA. See receiving_lens_spec.md ETA Model."
+
+`spec/schema.md` lines 861–862 (SupplyOrderLine.eta propagation note) are already
+consistent and left untouched. AuditAction entries (`WOEtaUpdated`) and RD4/RD13
+changelog entries deferred — their disposition depends on the `updateWOETA` decision
+in Cycle 3.
+
+### Files affected
+
+- `prisma/schema.prisma` — `WorkOrder.eta` field comment updated
+- `spec/schema.md` — same comment updated at line 464
+
+### Tests reconciled?
+
+No behavior change. `updateWOETA` service function and its tests are unchanged.
+No new tests needed.
+
+---
+
+## 2026-11-27 — ETA inheritance model — line/group override, WorkOrder.eta not materialized
+
+**Phase:** Phase 7 — Receiving Lens
+**Spec section:** spec/receiving_lens_spec.md
+**Discovered by:** Cycle 3 implementation — prior spec described WorkOrder.eta as "independently editable" and updateLineETA as cascading to WorkOrder.updateMany.
+**Status:** Resolved — spec and code updated to inheritance model
+**Commit:** 3281d73b4f37c1fc8e22b2e33658f6ee14952203
+
+### What was discovered
+
+The original ETA model cascaded `SupplyOrderLine.eta` edits to all member `WorkOrder.eta` fields in the same transaction, treating `WorkOrder.eta` as a materialized propagation target. This conflicted with the Rev 1 1:1 SO-line-to-WO/Batch constraint (each line maps to exactly one standalone WO or one batch) and introduced unnecessary write amplification. For batches, there is no meaningful per-member ETA — a batch moves as a unit under one line ETA. Additionally, the original design obscured the correct read-time semantics: the effective ETA of a row is the line override if set, falling back to the SO group ETA.
+
+### Resolution
+
+Adopted ETA inheritance model: effective row ETA = `line.eta ?? SupplyOrder.expectedEta`, computed at read. `WorkOrder.eta` is NOT written by the receiving ETA flow — it is reserved for a future downstream per-WO arrival contract (e.g., a machining lens that tracks when a specific WO's material arrived at the machine). `updateLineETA` now sets only `SupplyOrderLine.eta` with no cascade. `updateSupplyOrderGroupETA` sets `SupplyOrder.expectedEta`. `updateWOETA` removed entirely. `WOEtaUpdated` AuditAction retained in seed for historical log references but marked deprecated.
+
+### Files affected
+
+- `lib/receiving/service.ts` — rewritten updateLineETA, new updateSupplyOrderGroupETA, removed updateWOETA
+- `lib/receiving/types.ts` — dropped woETA from ReceivingRow, added SupplyOrderHeader
+- `lib/api/receiving.ts` — new SupplyOrderHeaderWire, useUpdateSupplyOrderETA, removed useUpdateWOETA
+- `app/api/v1/receiving/supply-orders/[id]/eta/route.ts` — new group ETA route
+- `app/api/v1/receiving/wos/[id]/eta/route.ts` — deleted
+- `prisma/seed.ts` — added SupplyOrderETAUpdated, deprecated WOEtaUpdated description
+- `spec/receiving_lens_spec.md` — ETA Model section revised
+- `spec/schema.md` — AuditAction table updated, RD16 added
+- `prisma/schema.prisma` — eta comments updated
+
+### Tests reconciled?
+
+Yes — `tests/receiving-service.test.ts` updated: updateLineETA tests assert no cascade and one SO-scoped audit; updateWOETA tests replaced with updateSupplyOrderGroupETA tests; getReceivingViewData tests added. 48 tests pass.
+
+---
+
+## 2026-11-28 — Receiving sub-status → partial-reasons + note; drop Delayed/Requested Update
+
+**Phase:** Phase 7 — Receiving Lens
+**Spec section:** spec/terminology_lock.md
+**Discovered by:** Owner decision, 2026-11-28 — sub-status model rethought during Cycle 4 Receiving surface rebuild.
+**Status:** Resolved — terminology and spec updated; seed/schema/code changes deferred to step 2.
+**Commit:** 908868c8ed47930df13c8c96fb92871a744a5b83
+
+### What was discovered
+
+The prior Receiving Sub-Status vocabulary (Delayed / Partial / Requested Update, corrected from Expected / Delayed / Partial in Cycle 1) conflated two distinct concerns: receipt-progress state and late-order awareness. "Delayed" and "Requested Update" are really lateness signals — they describe what the vendor is doing about an overdue order, not the disposition of a partial shipment. Setting a "Delayed" sub-status on a Receive step does not give the receiver any actionable information about how to handle the partial goods; it duplicates what an overdue ETA already communicates and goes stale the moment the order is rescheduled.
+
+This supersedes the Cycle-1 correction (`spec/receiving_lens_spec.md` Schema Implications note, which corrected "Expected / Delayed / Partial" to "Partial / Requested Update / Delayed").
+
+### Resolution
+
+Receiving sub-status is redefined as a **partial-receipt reason** — a mandatory choice when marking a Partial receive, capturing *why* the shipment is incomplete:
+
+- **Split Shipment** — order shipped complete, arriving in multiple packages / from multiple locations; remainder in transit.
+- **Backordered** — vendor shipped available stock; remainder backordered or still being processed.
+- **Contact Vendor** — packing slip doesn't explain the shortfall; awaiting vendor follow-up.
+
+An optional free-text note (≤200 chars) accompanies the reason. Reason + note are editable from the grid as the situation evolves.
+
+Late-order awareness is explicitly excluded from the sub-status model. An overdue ETA is self-evident and resolves into a new ETA or a Blocker (tracked in DEFERRED.md under "WO-level delay awareness"). A date-relative "Delayed" sub-status goes stale once rescheduled and adds no information the ETA field doesn't already carry.
+
+### Files affected
+
+- `spec/terminology_lock.md` — Cluster 6 Receiving Sub-Status replaced with partial-reasons model
+- `spec/receiving_lens_spec.md` — Card Block Set status region, Receive State Machine Partial row, Detail Panel Receipt sub-group, RV-6, Schema Implications updated (Commit 2 of this cycle)
+
+### Tests reconciled?
+
+Docs-only change this cycle. The seed (`Partial / Requested Update / Delayed`) and schema will be updated in step 2. No test changes needed until the seed is replaced.
+
+---
+
+## 2026-11-28 — Partial captures a reason + note (Split Shipment/Backordered/Contact Vendor)
+
+**Phase:** Phase 7 — Receiving Lens
+**Spec section:** spec/receiving_lens_spec.md
+**Discovered by:** Companion to 908868c (terminology Cluster 6 revision) — same owner decision; spec surface reconciled in this commit.
+**Status:** Resolved — spec updated; card/panel/state-machine sections reconciled to partial-reasons model; seed/schema/code deferred to step 2.
+**Commit:** 6437beecca6739defc6a8f83bfe10ba85ebe4e7b
+
+### What was discovered
+
+The `receiving_lens_spec.md` still referenced the prior sub-status vocabulary (Delayed / Partial / Requested Update) in four locations: the Card Block Set status region, the Receive State Machine Partial row, the Detail Panel Receipt sub-group, and the Schema Implications sub-status note. These needed reconciliation to the partial-reasons model established in Cluster 6 (see 908868c).
+
+### Resolution
+
+All four locations updated. The Detail Panel Receipt sub-group changes from an editable "Delayed / Partial / Requested Update" field to a read-only display of reason + note (editable from the grid, not the panel — consistent with the panel's read-heavy role for receipt fields). RV-6 updated to note reason capture and grid editability. Schema Implications updated to reflect the new seed values and to explicitly exclude delay/late-order awareness from the sub-status model.
+
+### Files affected
+
+- `spec/receiving_lens_spec.md` — Card Block Set, Receive State Machine, Detail Panel, RV-6, Schema Implications
+- `DEVIATIONS.md` — stub for 908868c filled (this commit also appended automatically)
+
+### Tests reconciled?
+
+Docs-only. No test changes until seed/schema/code updated in step 2.
+
+---
+
+## 2026-11-28 — seed_data_spec Receive sub-statuses → partial-reason model
+
+**Phase:** Phase 7 — Receiving Lens
+**Spec section:** spec/seed_data_spec.md
+**Discovered by:** Reviewer (cc8f38e review, 2026-11-28)
+**Status:** Resolved — spec updated to match implementation
+**Commit:** 3051d01d81444b0578d63a0298cc630c28923f2c
+
+### What was discovered
+
+`seed_data_spec.md` §2 "Receive Sub-Statuses" still listed the old Partial /
+Requested Update / Delayed rows after the owner decision (documented in
+`receiving_lens_spec.md` and `terminology_lock.md` Cluster 6) to replace them
+with partial-receipt-reason values. The seed (`cc8f38e`) had already been
+updated; the spec was left stale. No `Deviates-From` footer was present on the
+seed commit, so the stub was not auto-created at that time.
+
+### Resolution
+
+Updated `spec/seed_data_spec.md` §2 to show the three partial-reason values
+(Split Shipment / Backordered / Contact Vendor) with descriptions, and added an
+explanatory paragraph noting the optional `subStatusNote` field and that
+late-order awareness is deferred. Spec now matches the seed, `terminology_lock`
+Cluster 6, and `receiving_lens_spec.md`.
+
+### Files affected
+
+- `spec/seed_data_spec.md`
+
+### Tests reconciled?
+
+Docs-only change — no test update needed.
+
+---
+
+## 2026-11-28 — Receiving detail panel folded to read-only 3-sub-group; grid is control surface
+
+**Phase:** Phase 7 — Receiving Lens
+**Spec section:** spec/receiving_lens_spec.md
+**Discovered by:** Owner decision during Phase 7 build close.
+**Status:** Resolved — spec and code updated in same cycle.
+**Commit:** 68d13d8d03dec694f5edd20a71a0698f69d52563
+
+### What was discovered
+
+The prior spec described Sub-group 2 (Receipt) as "the workhorse; management's control point" with editable fields — Receipt state, WO ETA, Staged state — editable from the panel. During the Phase 7 receiving surface rebuild the owner decided the Receiving lens is operationally light enough that the grid is a fully adequate control surface, and the panel's purpose is cross-functional context visibility only. The editable-panel design was therefore never built.
+
+### Resolution
+
+Owner-approved decision: Receiving detail panel is entirely read-only. The spec's "Detail Panel — Process-Specific Section" was replaced with the read-only 3-sub-group design (Supply Order · Receipt read-only · Process Notes). Code (ReceivingContent rebuild) landed in commit 5e873c0 in the same cycle. OPEN_DECISIONS.md OD-4 defers the question of panel editability in management views (Project View / Operations) to Phase 9 close, when those surfaces exist and can inform the call.
+
+### Files affected
+
+lib/detail/types.ts, lib/detail/process-builders/receive.ts, lib/detail/wo-detail-service.ts,
+lib/detail/batch-detail-service.ts, components/detail-panel/sections/panel-process-section.tsx,
+spec/receiving_lens_spec.md, BUILD_ALIGNMENT.md, OPEN_DECISIONS.md
+
+(Code commits: 5e873c0, e19f9bb. Docs commit: 68d13d8.)
+
+### Tests reconciled?
+
+None — UI/read-path change; no business-logic or transaction tests apply per the Rev 1 testing
+approach. Type-check green.
+
+---
+
+## 2026-11-29 — All nine ProcessTypes get dedicated Rev 1 lenses (was five)
+
+**Phase:** Phase 8 — Machining Lens and Remaining Execution Lenses
+**Spec section:** spec/configuration_management_spec.md
+**Discovered by:** Owner review during Machining lens build
+**Status:** Resolved — spec updated, addendum created (commit 65d05d2)
+**Commit:** 65d05d23c455addb0fcb68fef20819fe3f85b621
+
+### What was discovered
+
+The original spec limited dedicated execution lenses to five ProcessTypes
+(Purchasing, Receiving, Machining, Assembly, Distribution) and managed the
+other four (Weld, Blacken, Paint, 3D Print) via Operations Lens / Project
+View. The stated reasons were operator computer-literacy constraints and
+a Rev 2 deferral for 3D Print — all org-specific idiosyncrasies.
+
+Owner decision: these rationales do not belong in a portfolio build. All
+nine processes get first-class execution lenses in Rev 1.
+
+### Resolution
+
+- Revised `spec/configuration_management_spec.md` ProcessTypes section:
+  all nine have dedicated lenses; superseded rationale preserved as a
+  noted-not-standing block.
+- Revised `spec/schema.md` ProcessType notes: same correction.
+- Updated `BUILD_ROADMAP.md` Phase 8: added Blacken, Paint, 3D Print, Weld.
+- Created `spec/process_lens_addendum.md` documenting lens shapes:
+  Blacken (outside-vendor Ready→Sent→Received→Complete, no scrap),
+  Paint (single-stage Ready→Complete, no qty),
+  3D Print (Ready→Started→Complete + scrap, no raw-material column),
+  Weld (children-gated, detail deferred to Assembly build).
+  Also documents children gate as shared WO-level behavior with an open
+  question on current enforcement.
+
+### Files affected
+
+spec/configuration_management_spec.md, spec/schema.md, BUILD_ROADMAP.md,
+spec/process_lens_addendum.md (new)
+
+### Tests reconciled?
+
+Documentation-only change. No code, schema, or business logic touched.
+No tests apply.
+
+---
+
+## 2026-11-28 — Defer machine-scheduling fields (machine req/assign, time estimates, eng notes) to Rev 2
+
+**Phase:** Phase 8 — Machining Lens
+**Spec section:** spec/machining_lens_spec.md
+**Discovered by:** Owner decision at Machining Lens kickoff.
+**Status:** Resolved — deferred by owner decision
+**Commit:** 7f8e36126df8b32cec0b2d84c825686a9224c5a7
+
+### What was discovered
+
+The original machining_lens_spec.md included machine-scheduling fields in
+the Rev 1 Grid Columns table and Side Panel process section: Machine Required,
+Machine Assignment, Setup Time Estimate (engineering estimate + operator
+revision), Machining Time Estimate (engineering + operator revision), and
+Engineering Notes.
+
+These fields require a scheduling subsystem (machine capacity model, time-block
+reservation, operator-revision storage on the routing template step) that is not
+in Rev 1 scope. The spec also incorrectly claimed Machining was "the first
+process lens built" and "establishes the pattern" — Purchasing (Phase 6) and
+Receiving (Phase 7) already established the pattern.
+
+### Resolution
+
+Owner decision: remove machine-scheduling fields from Rev 1 scope. Keep in Rev 1:
+Operator Assignment (WorkOrderStep.assignedUserId), Process Sub-Status,
+Previous Production History (read-only), Process Notes.
+Fix the stale "first lens / establishes the pattern" claim.
+Deferred fields explicitly noted in spec with "Deferred to Rev 2" callouts.
+
+### Files affected
+
+spec/machining_lens_spec.md
+
+### Tests reconciled?
+
+None — spec-only fold; no business-logic or transaction tests apply.
+
+---
+
+## Machining Lens: batch scrap attribution — lead member only
+
+**Phase:** 8
+**Spec ref:** spec/machining_lens_spec.md
+**Commit:** 2c8b42d
+**Status:** Captured — gap note
+
+### Discovery
+
+The spec does not specify how total scrap quantity should be attributed across batch
+members when completing a batch machine step.
+
+### Analysis
+
+The `scrapQty` field lives on `WorkOrderStep` (per-step). For a batch completion the
+caller provides one aggregate scrap qty. The simplest defensible approach is to record
+the whole batch scrap on the lead member's step (index 0) and leave other members at
+null, matching how `completedQty` is recorded per-member.
+
+### Resolution
+
+Recorded lead-member-only as working assumption. If Phase 9 / reporting needs
+per-member scrap tracking, this entry will be revisited.
+
+---
+
+## 2026-11-28 — Broaden Machining visibility to a pipeline (include Waiting, toggle to hide)
+
+**Phase:** Phase 8 — Machining Lens
+**Spec section:** spec/machining_lens_spec.md
+**Discovered by:** Implementation — building the candidacy query exposed a planning gap.
+**Status:** Resolved — spec updated and implementation complete (commit 1118fd3).
+**Commit:** c4eb01204ddf2273f09b58d03b2bce27e1741b0b
+
+### What was discovered
+
+The original Visibility Rules limited the Machining Lens to Ready and Started steps
+only. During implementation, it became clear this creates a blind spot: production
+managers and lead machinists need to see what is coming (Waiting steps) alongside
+what is executable, in order to plan machine utilization and anticipate material
+readiness. The original "active step only" rule is correct for Purchasing and
+Receiving (where the lens only owns actionable rows), but Machining benefits from a
+pipeline view because setup sequencing and unattended-runtime planning require
+forward visibility.
+
+Additionally, the original spec did not describe the Raw Material Spec column as
+combined (stockSize + materialSpecName), and did not list Length, Proc Type, or Next
+Process as columns — all of which are directly available on the Part relation and
+provide useful planning context in the queue.
+
+### Resolution
+
+Spec updated to pipeline model: a row appears when the Machine step is Waiting,
+Ready, or Started. Waiting rows are read-only (no Start action). Toolbar toggle
+"Include Waiting" (default ON) lets operators filter to executable-only. Grid column
+table updated to reflect new columns (Length, Proc Type, Next Process) and correct
+default-visible set. Implementation in feat commit follows.
+
+### Files affected
+
+- `spec/machining_lens_spec.md` — Visibility Rules, Grid Columns, Operator Actions
+- `lib/machining/service.ts` — candidacy filter extended to include Waiting
+- `lib/machining/types.ts` — new fields: blankLength, procurementCategoryName, nextProcess
+- `lib/api/machining.ts` — MachiningRowWire extended with same 3 fields
+- `app/(machining)/machining/page.tsx` — columns, toggle, ProcessStateCell gating
+
+### Tests reconciled?
+
+_Update or add tests for the changed behavior, or note why none are needed._
+
+---
+
+---
+
+## Distribution demand semantics — Cycle 1 scope cut
+
+**Phase:** 8
+**Deviates-From:** spec/distribution_lens_spec.md
+**Commit:** f77c80a
+**Status:** Accepted scope cut (not a defect)
+
+### What the spec says
+
+Distribution Rules §"Produced ≥ Demand": "System allocates quantities to projects in priority order" — implying cross-project pooling where a single produced batch is rationed across all projects demanding the same part, filling highest-priority projects first, with the residual going to stock.
+
+### What was built
+
+`distribute()` treats the WO's own `quantity` (standalone) or Σ of batch-member quantities (batch) as the total demand. When produced ≥ demand, each demanding WO/member is filled in full and the remainder routes to `Part.stockCount`. There is no cross-project pooling, no priority-order rationing.
+
+### Why this is acceptable for Rev 1
+
+Full cross-project allocation requires a material-handling model (OnHand / Allocated / Available slots) to know which of several open WOs for the same part are "consuming" a given production run. That model is explicitly deferred to Rev 2 per `BUILD_ROADMAP.md`. In Rev 1 a WO is compiled against specific demand; the production run that fulfils it was started for that WO, so the WO/batch is the natural demand boundary. Excess → `Part.stockCount` is consistent with the spec's own note ("stock quantities updated") and resolves the open question flagged in `spec/open-questions.md` around cross-project stock attribution.
+
+**Priority clarification:** priority governs ONLY rationing under shortfall. When produced ≥ demand, every demanding WO is filled in full — priority is therefore irrelevant in the happy path. Priority-order rationing is the Phase 9 split/adjust/reorder path (shortfall → Blocked), not an in-lens allocation step in Cycle 1.
+
+### Resolution path
+
+Rev 2 material-handling model. No code changes needed in Rev 1. `distribute()` already seams to Phase 9 on shortfall — that seam is the correct intercept point for future cross-project rationing logic.
+
+### Files affected
+
+- `lib/distribution/service.ts` — `distribute()`
+
+
+## 2026-11-29 — distribute() uses WO-scoped demand; cross-project pooling is Rev-2 scope
+
+**Phase:** Phase 8 — Process Lenses
+**Spec section:** spec/distribution_lens_spec.md
+**Discovered by:** Reviewer sweep on f77c80a
+**Status:** Accepted scope cut — see hand-authored entry above (commit f77c80a) for full rationale.
+**Commit:** cef813b52d84c2b59d0a4b559d6dff2810be9895
+
+### What was discovered
+
+See entry above: "Distribution demand semantics — Cycle 1 scope cut" (f77c80a). This hook-generated
+stub duplicates that entry. Full analysis, resolution, and affected files are documented there.
+
+### Resolution
+
+Accepted. Cross-project pooling deferred to Rev 2 material-handling model. See above entry.
+
+### Files affected
+
+- `lib/distribution/service.ts` — `distribute()`
+- `spec/distribution_lens_spec.md` — priority-order step annotated
+- `FINDINGS_LOG.md` — batch-demand skew finding logged
+
+### Tests reconciled?
+
+No test changes needed. The Rev 1 lockstep-batch invariant means the skew is inert; the finding
+is logged in FINDINGS_LOG.md with a Phase 9 reopen trigger.
+
+---
+
+## 2026-11-29 — adjustment-note enforcement moved to service layer; spec implies UI-only (DIST-NOTE-1)
+
+**Phase:** Phase 7→8 (Distribution Lens — Cycle 3 refinements)
+**Spec section:** spec/distribution_lens_spec.md
+**Discovered by:** Claude Code, following reviewer [Medium] concern on commit 2468fd0
+**Status:** Resolved — DIST-NOTE-1 service enforcement in place
+**Commit:** 3690bbe56c3287b9b81de1bac8c9d66620bccd98
+
+### What was discovered
+
+`spec/distribution_lens_spec.md` describes the adjustment note requirement as a
+UI-level behavior: the distribute dialog prompts for a note when the operator
+changes the confirmed produced quantity away from the derived value (lines 79–83,
+102–103). The spec's note requirement is specifically scoped to the blocker/shortage
+path — it does not mandate server-side enforcement for produced-qty overrides.
+
+The service layer (`distribute()`) had no corresponding enforcement — an API caller
+could pass `confirmedProducedQty` with no note and succeed silently, bypassing the
+UI guard.
+
+### Resolution
+
+Added `AdjustmentNoteRequiredError` (422 BUSINESS_RULE_VIOLATION, constraint: `DIST-NOTE-1`)
+to `distribute()` before the transaction begins. The check fires when `confirmedProducedQty`
+is provided and differs from the derived produced quantity but `adjustmentNote` is absent.
+
+This is a **defense-in-depth deviation**: the spec does not mandate server-side enforcement
+of this rule, but service-layer enforcement prevents silent note-less overrides from API
+callers (web UI, future integrations). `DIST-NOTE-1` is the rule identifier used in the
+error class and `details.constraint` payload.
+
+A code comment in `lib/errors/distribution-errors.ts` was later corrected (commit `67d9104`)
+to reference DIST-NOTE-1/DEVIATIONS rather than implying spec backing that does not exist.
+
+### Files affected
+
+- `lib/distribution/service.ts` — `AdjustmentNoteRequiredError` check before transaction
+- `lib/errors/distribution-errors.ts` — `AdjustmentNoteRequiredError` class; comment corrected in `67d9104`
+- `tests/distribution-service.test.ts` — 3 new tests covering reject/equal-qty/note-present boundary
+
+### Tests reconciled?
+
+Yes — 3 unit tests added covering all three branches of the DIST-NOTE-1 guard (reject when
+note absent and qty differs, pass when qty equals derived, pass when note is present). No spec
+test changes needed; this is a service-layer addition not reflected in spec.
+
+---
+
+<!-- Duplicate stub removed 2026-11-30. Full resolved entry is at top of file:
+     "Children-gate cascade covers WELD-first WOs via generic first-step logic" (commit 7c703c9).
+     Commit 47276855 auto-generated this stub; it was mislabeled Phase 7 and superseded. -->
+
+## 2026-12-01 — Planned given per-WO home (WorkOrder.plannedQuantity); reconciles batching vs purchasing spec
+
+**Phase:** Phase A (Planned Decoupling — schema foundation)
+**Spec section:** spec/purchasing_lens_spec.md (Grid Columns and Side Panel); spec/batching_lens_spec.md §Planned Quantity
+**Discovered by:** Consultant (pre-implementation planning)
+**Status:** Resolved-Spec-Updated
+**Commit:** 3a9b80d431226565b5f38c7af53d84eacad09fa1
+
+### What was discovered
+
+The batching spec says Planned Quantity is editable on each Production Row (per-WO for standalone,
+per-batch for batched). The purchasing spec said Planned Quantity "falls back to WO demand when
+standalone" — implying planned was batch-only and standalone rows simply used demand. These two
+specs contradicted each other: the batching spec implies a standalone WO can carry its own planned
+overage, the purchasing spec implies it cannot.
+
+Additionally, `confirmDraft`'s standalone branch dropped any planned a planner set, and the
+purchasing lens hardcoded standalone `plannedQty = demand`, leaving no place for a standalone
+planner to record an overage target.
+
+The root cause: `ProductionBatch.plannedQuantity` existed but no equivalent field existed on
+`WorkOrder`. Planned was implicitly batch-only even though the batching spec treated standalone
+rows as first-class planning targets.
+
+### Resolution
+
+Approved resolution: planned attaches to whichever object Qty Planning acts on.
+- `WorkOrder.plannedQuantity Decimal?` added (nullable; null = use demand). Phase A: schema only.
+- `ProductionBatch.plannedQuantity` unchanged.
+- Both specs updated: purchasing spec now says "falls back to demand when no planned is set";
+  batching spec §Planned Quantity notes the storage split.
+- `effectivePlanned()` helper in `lib/work-orders/planned-quantity.ts` encodes the two-branch
+  semantics: batched → batch.plannedQuantity ?? batch.totalQuantity; standalone → wo.plannedQuantity ?? wo.quantity.
+- Lens wire-up (Phases B and C) is deferred; nothing behaves differently after Phase A.
+
+### Files affected
+
+- `prisma/schema.prisma` — `WorkOrder.plannedQuantity Decimal?` added; false comment removed
+- `prisma/migrations/20261201155516_add_wo_planned_quantity/migration.sql` — migration
+- `lib/work-orders/planned-quantity.ts` — `effectivePlanned` helper
+- `tests/planned-quantity.test.ts` — 6 unit tests (all 4 cases + ≥-demand invariants)
+- `spec/purchasing_lens_spec.md` — two phrasings updated
+- `spec/batching_lens_spec.md` — storage-split note added to §Planned Quantity
+- `spec/schema.md` — `plannedQuantity` added to WorkOrder model; PQ1 change log entry
+
+### Tests reconciled?
+
+New unit tests added in `tests/planned-quantity.test.ts` covering all four semantic cases
+(batched w/ and w/o batch planned; standalone w/ and w/o wo planned) plus the ≥-demand
+invariant. Full suite: 354 tests pass.
 
 ---

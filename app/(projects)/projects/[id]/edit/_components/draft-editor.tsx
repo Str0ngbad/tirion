@@ -250,6 +250,7 @@ export function DraftEditor({ initialProject }: Props) {
             partId: part.partId,
             quantity: String(qty),
             topLevelIndex: item.topLevelIndex,
+            hasOpenReviewFlag: false,
             part: {
               partNumber: part.partNumber,
               partName: part.partName,

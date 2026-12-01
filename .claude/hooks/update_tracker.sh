@@ -1,204 +1,180 @@
 #!/bin/bash
-# update_tracker.sh — regenerates project_tracker.md at the repo root.
+# update_tracker.sh — regenerates project_tracker.md as a faithful mirror of
+# BUILD_ROADMAP.md's Roadmap Status table.
 # Invoked by the PostToolUse hook after every git commit.
+#
+# Design: phase list and per-phase status are derived entirely from the
+# "## Roadmap Status" table in BUILD_ROADMAP.md — no hardcoded phase list,
+# no filesystem done-ness heuristics.  "Is phase N done" is a human judgment
+# recorded in the roadmap at phase close; the tracker reflects that judgment.
+#
+# Status vocabulary mapping (strips emoji decorations):
+#   ✅ Done       → Done
+#   🔄 Next       → In Progress   (enables deviation-hook grep for 'In Progress')
+#   Not started   → Not Started
 
 set -uo pipefail
 
-# Known limitations to address as phases progress:
-# - Phase 1A/1B heuristics are coarse: bare directory existence will mark them Done
-#   as soon as the first file lands. Tighten heuristics phase-by-phase when work
-#   on each phase actually begins. Consider an "In Progress" state.
-# - Phase 0 bullet list claims Pino/Sentry/Vitest are configured but phase0_status()
-#   only checks package.json, LICENSE, .env.example, and the health route.
-#   Either expand the checks or trim the bullets to match what's actually verified.
-
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+ROADMAP="$REPO_ROOT/BUILD_ROADMAP.md"
 OUT="$REPO_ROOT/project_tracker.md"
 
 # ---------------------------------------------------------------------------
-# Helpers
+# Fail loudly: emit a visible parse-error block into the tracker and exit 1.
+# The tracker must NEVER silently emit stale or wrong data.
 # ---------------------------------------------------------------------------
-
-file_exists() { [ -f "$REPO_ROOT/$1" ]; }
-dir_exists()  { [ -d "$REPO_ROOT/$1" ]; }
-
-ts_count_in() {
-  find "$REPO_ROOT/$1" -maxdepth 2 -name "*.ts" -type f 2>/dev/null | wc -l
-}
-
-# ---------------------------------------------------------------------------
-# Phase heuristics
-# ---------------------------------------------------------------------------
-
-phase0_status() {
-  file_exists "package.json"                                     || { echo "Not Started"; return; }
-  grep -q '"next"'           "$REPO_ROOT/package.json" 2>/dev/null || { echo "Not Started"; return; }
-  grep -q '"@prisma/client"' "$REPO_ROOT/package.json" 2>/dev/null || { echo "Not Started"; return; }
-  file_exists "LICENSE"                                          || { echo "Not Started"; return; }
-  file_exists ".env.example"                                     || { echo "Not Started"; return; }
-  file_exists "app/api/v1/health/route.ts"                      || { echo "Not Started"; return; }
-  echo "Done"
-}
-
-# Outputs five space-separated tokens: review manifest tracker deviations adrs (each ✓ or ✗)
-phase0a_checks() {
-  local review="✗" manifest="✗" tracker="✗" deviations="✗" adrs="✗"
-
-  if file_exists ".claude/hooks/run_review.sh" && file_exists ".claude/agents/code-reviewer.md"; then
-    review="✓"
-  fi
-  if file_exists ".claude/hooks/update_manifest.sh" && file_exists "project_manifest.md"; then
-    manifest="✓"
-  fi
-  if file_exists ".claude/hooks/update_tracker.sh" && file_exists "project_tracker.md"; then
-    tracker="✓"
-  fi
-  if file_exists ".claude/hooks/update_deviations.sh"; then
-    deviations="✓"
-  fi
-
-  if dir_exists "docs/adr"; then
-    local all=true
-    for n in 001 002 003 004 005 006 007 008 009 010 011 012; do
-      compgen -G "$REPO_ROOT/docs/adr/ADR-${n}-*.md" > /dev/null 2>&1 \
-        || { all=false; break; }
-    done
-    $all && adrs="✓"
-  fi
-
-  echo "$review $manifest $tracker $deviations $adrs"
-}
-
-phase1a_status() {
-  local n
-  n=$(ts_count_in "lib/queries")
-  [ "$n" -gt 0 ] 2>/dev/null                                   || { echo "Not Started"; return; }
-  file_exists "prisma/seed.ts"                                  || { echo "Not Started"; return; }
-  if ! dir_exists "app/(config)" && ! dir_exists "app/config"; then
-    echo "Not Started"; return
-  fi
-  echo "Done"
-}
-
-phase1b_status() {
-  if dir_exists "app/parts" || dir_exists "app/(parts)"; then
-    echo "Done"
-  else
-    echo "Not Started"
-  fi
-}
-
-# ---------------------------------------------------------------------------
-# Build tracker
-# ---------------------------------------------------------------------------
-
-{
-  cat <<'HEADER'
-# project_tracker.md
-
-> Auto-generated. Do not edit by hand.
-> Regenerated on every commit by `.claude/hooks/update_tracker.sh`
-
----
-
-HEADER
-
-  # ---- Phase 0 ----
-  P0=$(phase0_status)
-  echo "## Phase 0 — Scaffolding"
-  echo "**Status:** $P0"
-  if [ "$P0" = "Done" ]; then
-    echo "- Next.js scaffold with TypeScript, Tailwind, ESLint ✓"
-    echo "- Prisma with adapter-pg, schema applied to Neon ✓"
-    echo "- Pino logging and Sentry error tracking configured ✓"
-    echo "- Vitest sample test passing ✓"
-    echo "- /api/v1/health endpoint deployed to Vercel ✓"
-    echo "- LICENSE and README in place ✓"
-  fi
-  echo ""
-
-  # ---- Phase 0a ----
-  read -r REVIEW MANIFEST TRACKER DEVIATIONS ADRS <<< "$(phase0a_checks)"
-
-  P0A="In Progress"
-  if [ "$REVIEW" = "✓" ] && [ "$MANIFEST" = "✓" ] && [ "$TRACKER" = "✓" ] \
-     && [ "$DEVIATIONS" = "✓" ] && [ "$ADRS" = "✓" ]; then
-    P0A="Done"
-  fi
-
-  echo "## Phase 0a — Tooling and Hooks Setup"
-  echo "**Status:** $P0A"
-  echo "- Self-review hook $REVIEW"
-  echo "- Manifest hook $MANIFEST"
-  echo "- Tracker hook $TRACKER"
-  echo "- Deviations hook $DEVIATIONS"
-  echo "- ADRs 001–012 $ADRS"
-  echo ""
-
-  # ---- Phase 1A ----
-  P1A=$(phase1a_status)
-  echo "## Phase 1A — Configuration Foundation"
-  echo "**Status:** $P1A"
-  if [ "$P1A" = "Done" ]; then
-    echo "- Lookup tables seeded (ProcessType, ProcessTypeSubStatus, AuditAction) ✓"
-    echo "- Vendor and MaterialSpec CRUD with in-context creation ✓"
-    echo "- User CRUD with Admin lockout prevention ✓"
-  fi
-  echo ""
-
-  # ---- Phase 1B ----
-  P1B=$(phase1b_status)
-  echo "## Phase 1B — Parts Master"
-  echo "**Status:** $P1B"
-  if [ "$P1B" = "Done" ]; then
-    echo "- Part CRUD with all fields ✓"
-    echo "- Parts Master grid with sort, filter, search ✓"
-    echo "- Stock count inline editing with audit trail ✓"
-  fi
-  echo ""
-
-  # ---- Remaining phases (no heuristics yet) ----
-  for label in \
-    "1C — Routing Template Editor" \
-    "1D — BOM Editor" \
-    "2 — Spreadsheet Import" \
-    "3 — Project Creation: Drafts and Compilation" \
-    "4 — Stock Fulfillment" \
-    "5 — Batching Lens" \
-    "6A — Lens Infrastructure" \
-    "6B — Per-Process Lenses" \
-    "7 — Operations Lens" \
-    "8 — Project View + Active Project Management" \
-    "9 — Blocker Workflows" \
-    "10 — Polish and Acceptance"
-  do
-    echo "## Phase ${label}"
-    echo "**Status:** Not Started"
+emit_parse_error() {
+  local reason="${1:-unexpected roadmap format}"
+  {
+    echo "# project_tracker.md"
     echo ""
-  done
+    echo "> Auto-generated. Do not edit by hand."
+    echo "> Regenerated on every commit by \`.claude/hooks/update_tracker.sh\`"
+    echo ""
+    echo "---"
+    echo ""
+    echo "## PARSE ERROR — tracker regeneration failed"
+    echo ""
+    echo "BUILD_ROADMAP.md could not be parsed: **${reason}**"
+    echo ""
+    echo "Fix the roadmap's \`## Roadmap Status\` table (three-column markdown"
+    echo "table with Phase / Status / Notes columns), then commit to regenerate."
+  } > "$OUT"
+  echo "update_tracker: PARSE ERROR — ${reason}" >&2
+  exit 1
+}
+
+# ---------------------------------------------------------------------------
+# Normalize raw status string from roadmap to canonical vocabulary.
+# Canonical: Done | In Progress | Not Started
+# ---------------------------------------------------------------------------
+normalize_status() {
+  local s="$1"
+  case "$s" in
+    *Done*)                           echo "Done" ;;
+    *Next*)                           echo "In Progress" ;;
+    *[Nn]ot[[:space:]]*[Ss]tarted*)  echo "Not Started" ;;
+    *[Ii]n[[:space:]]*[Pp]rogress*)  echo "In Progress" ;;
+    *)                                echo "$s" ;;  # passthrough unknown values
+  esac
+}
+
+# ---------------------------------------------------------------------------
+# Single awk pass over BUILD_ROADMAP.md:
+#   Phase 1 — collect section headings into headers[phase_id]
+#   Phase 2 — parse Roadmap Status table rows
+# Outputs: tab-separated "heading<TAB>raw_status" lines
+# ---------------------------------------------------------------------------
+if [ ! -f "$ROADMAP" ]; then
+  emit_parse_error "BUILD_ROADMAP.md not found at $ROADMAP"
+fi
+
+PARSED=$(awk '
+BEGIN { in_status = 0 }
+
+# Collect section headings (## or ### level)
+/^#{2,3}[[:space:]]+Phase / {
+    h = $0
+    sub(/^#+[[:space:]]+/, "", h)         # strip "## " or "### "
+    sub(/[[:space:]]+$/, "", h)            # trailing whitespace
+
+    # Strip emoji decoration and parenthetical suffixes from heading
+    sub(/[[:space:]]*\([Nn]ext\).*$/, "", h)
+    sub(/[[:space:]]+[✅🔄][[:space:]]*(Done|Next|In Progress)?[[:space:]]*$/, "", h)
+    sub(/[[:space:]]+$/, "", h)
+
+    # Extract phase ID: everything after "Phase " up to " —" / " –" or end
+    pid = h
+    sub(/^Phase[[:space:]]+/, "", pid)
+    sub(/[[:space:]]+[—–\-].*$/, "", pid)
+    sub(/[[:space:]]+$/, "", pid)
+
+    if (pid != "") headers[pid] = h
+    next
+}
+
+# Detect Roadmap Status section
+/^##[[:space:]]+Roadmap Status/ { in_status = 1; next }
+
+# End of Roadmap Status section (next ## heading)
+in_status && /^##[[:space:]]/ && !/Roadmap Status/ { in_status = 0 }
+
+# Parse table rows
+in_status && /^\|/ {
+    # Skip header row and separator row
+    if ($0 ~ /^\|[[:space:]]*Phase[[:space:]]*\|/) next
+    if ($0 ~ /^\|[-| ]+\|/) next
+
+    n = split($0, f, "|")
+    if (n < 4) next
+
+    ph = f[2]; st = f[3]
+    gsub(/^[[:space:]]+|[[:space:]]+$/, "", ph)
+    gsub(/^[[:space:]]+|[[:space:]]+$/, "", st)
+    if (ph !~ /^Phase[[:space:]]/) next
+
+    # Extract phase ID for header lookup
+    pid = ph
+    sub(/^Phase[[:space:]]+/, "", pid)
+    sub(/[[:space:]]+$/, "", pid)
+
+    heading = (pid in headers) ? headers[pid] : ph
+
+    print heading "\t" st
+}
+' "$ROADMAP")
+
+if [ -z "$PARSED" ]; then
+  emit_parse_error "Roadmap Status table not found or returned no Phase rows"
+fi
+
+# ---------------------------------------------------------------------------
+# Build project_tracker.md
+# ---------------------------------------------------------------------------
+{
+  printf '# project_tracker.md\n\n'
+  printf '> Auto-generated. Do not edit by hand.\n'
+  printf '> Regenerated on every commit by `.claude/hooks/update_tracker.sh`\n\n'
+  printf -- '---\n\n'
+
+  while IFS=$'\t' read -r heading status_raw; do
+    [ -z "$heading" ] && continue
+
+    # Belt-and-suspenders: strip emoji decoration that awk may not have
+    # handled (multi-byte chars vary by awk implementation / locale).
+    heading=$(printf '%s' "$heading" \
+      | sed 's/ (next).*$//' \
+      | sed 's/ (Next).*$//' \
+      | sed 's/ ✅.*$//' \
+      | sed 's/ 🔄.*$//')
+
+    status=$(normalize_status "$status_raw")
+    printf '## %s\n' "$heading"
+    printf '**Status:** %s\n\n' "$status"
+  done <<< "$PARSED"
 
   # ---- Open DEVIATIONS stubs ----
-  echo "---"
-  echo ""
-  echo "## Open DEVIATIONS stubs"
-  echo ""
+  # Preserved unchanged: awk pattern is shared with the code-reviewer agent;
+  # do not alter the pattern without updating both.
+  printf -- '---\n\n'
+  printf '## Open DEVIATIONS stubs\n\n'
   if [ -f "$REPO_ROOT/DEVIATIONS.md" ]; then
-    OPEN_STUBS=$(awk '/^\*\*Status:\*\* Captured/{f=1} /^\*\*Commit:\*\*/ && f{print $2; f=0}' \
+    OPEN_STUBS=$(awk '/^\*\*Status:\*\* Captured \(rationale TBD\)/{f=1} /^\*\*Commit:\*\*/ && f{print $2; f=0}' \
       "$REPO_ROOT/DEVIATIONS.md" 2>/dev/null)
     if [ -n "$OPEN_STUBS" ]; then
       while IFS= read -r hash; do
         [ -z "$hash" ] && continue
         STUB_DATE=$(git -C "$REPO_ROOT" log --format="%ad" --date=short -1 "$hash" 2>/dev/null \
           || echo "unknown")
-        echo "- \`$hash\` ($STUB_DATE) — rationale TBD"
+        printf -- '- `%s` (%s) — rationale TBD\n' "$hash" "$STUB_DATE"
       done <<< "$OPEN_STUBS"
     else
-      echo "_None._"
+      printf '_None._\n'
     fi
   else
-    echo "_None._"
+    printf '_None._\n'
   fi
-  echo ""
+  printf '\n'
 
 } > "$OUT"
 

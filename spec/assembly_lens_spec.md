@@ -101,6 +101,7 @@ Toggle available to show all components including complete ones.
 Expanded child rows show:
 - Part Number, Part Name
 - WO State (with visual indicator)
+- Active Process Step (the processType name of the child's current non-terminal step; blank when complete)
 - Quantity
 - Project ID
 

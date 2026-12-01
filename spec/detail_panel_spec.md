@@ -2,14 +2,80 @@
 
 ## Purpose
 
-Focused context and actions for the selected Production Row (Work Order or
-Production Batch). Used as the persistent shared side panel across all
-operational views (Project View, Operations Lens, execution lenses, Batching
-Lens).
+One shared side panel component, used across every surface in the
+application — Parts Master, all execution lenses, Project View,
+Operations Lens. The panel is not specific to Work Orders or to
+Parts; it is a single, contextual surface whose content is composed
+from three information layers depending on what is selected and
+which surface the user is in.
 
-The detail panel surfaces information and actions appropriate to the current
-context. Operators see what they need to act on the row. Managers see
-additional management actions and resolution surfaces.
+The panel's purpose extends beyond supporting the immediate task in
+front of the user. It surfaces cross-cutting awareness so users can
+notice and resolve problems outside the narrow scope of what they
+came to do. For example: a machinist mid-scrap-event, realizing
+remaining good parts won't cover demand, can see Part-level stock
+count on the same panel and discover that existing inventory
+already covers the shortfall — without needing to ask anyone or
+leave the screen. Visibility lessens the burden of communication
+and makes unanticipated problems easier to recognize and recover
+from. Sections that don't strictly gate the current action (like
+Inventory or Active WOs) exist for this reason — they're not
+decoration, they're a recovery tool.
+
+---
+
+## The Three Information Layers
+
+| Layer | Scope | Available when |
+|-------|-------|-----------------|
+| **Part Layer** | Properties of the Part record itself | A Part is in context — either selected directly (Parts Master) or referenced by a selected Production Row (execution lenses, management views) |
+| **WO Layer** | Properties of a specific Production Row (WO or Batch) | A Production Row is selected |
+| **Process Layer** | Properties of a specific routing step on a WO | A Production Row is selected and a process context is active (current lens, or selected step in a management view) |
+
+A given rendering of the panel composes whichever layers are
+relevant to the surface and selection. The layers are not three
+different panels — they are sections within one panel, assembled by
+configuration.
+
+### Composition by Surface
+
+| Surface | Layers shown |
+|---------|--------------|
+| Parts Master | Part layer only |
+| Execution lens (Purchasing, Receiving, Machining, Assembly, Distribution) | WO layer + Process layer (current lens) + Part layer (read-only supporting context) |
+| Management view (Project View, Operations Lens) | WO layer + Process layer (swappable per clicked routing step) + Part layer (read-only supporting context) |
+
+When the Part layer surfaces as supporting context from a WO-centric
+surface, all Part-layer fields are read-only. Editing a Part's
+definition is a Parts Master action; execution lenses and management
+views may *see* Part data but do not mutate it from this panel.
+
+---
+
+## Architecture Note (Implementation Track)
+
+This is one shared component, not multiple components that happen
+to look alike. The component accepts a layer configuration (which
+layers to render, and for WO/Process layers, which entity) and
+composes sections accordingly. This is a direct implementation of
+the layer model above — if a future lens needs a panel that doesn't
+match this composition, that is a signal the lens needs new layer
+content, not a new panel.
+
+Parts Master's existing Part Form (see `parts_master_spec.md`) is
+the first layer of this component (Part layer only) and should be
+migrated to consume the shared component rather than remaining a
+separate implementation, once the shared component exists. This
+corrects an earlier build sequencing issue where the Parts Master
+panel and this panel were built as parallel, similarly-shaped but
+separate implementations.
+
+Rationale for a single component over separate per-surface
+implementations: the three-layer model only delivers on its promise
+("no view re-implements this content") if it is structurally one
+component. Two components that look similar will drift as either
+receives independent fixes or polish; a single component with
+conditional layer rendering fixes that risk by construction.
 
 ---
 
@@ -27,22 +93,53 @@ additional management actions and resolution surfaces.
 
 ## Section Structure
 
-The panel is organized into the following sections, displayed in order from
-top to bottom:
+The panel is organized into the following sections, displayed in
+order from top to bottom. Each section is tagged with its layer.
+Sections from layers not active for the current surface/selection
+do not render.
 
-1. **Header** — Always visible
-2. **Status** — Always visible
-3. **Routing Detail** — Collapsible, default expanded. Routing steps are
-   clickable in management views to drive Process-Specific Section content
-4. **Process-Specific Section** — Always visible. Content driven by lens
-   context (in process lenses) or by routing step selection (in management
-   views). See dedicated section below
-5. **Dependency Context** — Collapsible (Assembly / parent / child relationships)
-6. **Batch Context** — Visible when row is batched
-7. **Pending Definition Changes** — Visible when row has open Definition Change Flags
-8. **Blocker Section** — Visible when row has Open or Pending Resolution blocker
-9. **Notes** — Always visible (WO-level notes scoped to the WO as a whole)
-10. **Actions** — Always visible (filtered by user permissions and row state)
+1. **Header** (WO) — Always visible when a WO/Batch is selected
+2. **Status** (WO) — Always visible when a WO/Batch is selected
+3. **Routing Detail** (WO) — Collapsible, default expanded. Routing
+   steps are clickable in management views to drive Process-Specific
+   Section content
+4. **Process-Specific Section** (Process) — Always visible when a
+   Process layer is active. Content driven by lens context (in
+   process lenses) or by routing step selection (in management
+   views). One section per lens — see dedicated section below for
+   internal sub-grouping guidance
+5. **Dependency Context** (WO) — Collapsible (Assembly / parent /
+   child WO relationships)
+6. **Batch Context** (WO) — Visible when row is batched
+7. **Pending Definition Changes** (WO) — Visible when row has open
+   Definition Change Flags
+8. **Blocker Section** (WO) — Visible when row has Open or Pending
+   Resolution blocker
+9. **Inventory** (Part) — Collapsible. Stock Count, Inventory
+   Location, Bin Min / Bin Max for the Part referenced by the
+   selected row (or the selected Part directly, in Parts Master)
+10. **Active WOs** (Part) — Collapsible. Summary list of other Open
+    WOs for this Part. See Open Items — exact shape deferred to
+    Phase 9
+11. **Parent Assemblies / Child Parts** (Part) — Collapsible. BOM
+    traversal — parent Assemblies referencing this Part, and (for
+    Assemblies) child Parts this Part is composed of. Existing
+    behavior from `parts_master_spec.md`, formalized here for use
+    when the Part layer surfaces from a WO-centric panel
+12. **Notes** (WO) — Always visible (WO-level notes scoped to the WO
+    as a whole)
+13. **Audit Log** — Collapsible. Scoped to whichever entity is in
+    focus: WO-level audit history (state transitions, fulfillment,
+    batching) when a Production Row is selected; Part-level audit
+    history (vendor changes, routing reassignment, cost updates)
+    when a Part is selected directly. Not a merged feed across both
+14. **Actions** (WO) — Always visible (filtered by user permissions
+    and row state)
+
+When only the Part layer is active (Parts Master), only sections 9,
+10, 11, and 13 (Part-scoped) render, plus whatever Part Layer
+header/identity content Parts Master already defines per
+`parts_master_spec.md`.
 
 ---
 
@@ -117,6 +214,14 @@ which is existing behavior.
 Always visible. The content of this section is one of the per-process
 sections defined in the respective lens specs (Purchasing, Receiving,
 Machining, Assembly, Distribution).
+
+**This is one section per lens, not several.** A lens with a larger
+field count (e.g., Purchasing's state/sub-status/vendor/SO/notes)
+organizes its content into sub-groupings *within* this single
+section, rather than splitting into separate top-level panel
+sections. This keeps the canonical section order and panel shape
+consistent across every lens regardless of how much content a given
+lens needs to show.
 
 ### Which Section Displays
 
@@ -295,6 +400,63 @@ Resolution actions per `blocker_spec.md`:
 
 ---
 
+## Inventory
+
+Collapsible. **Part layer** — sourced from the Part referenced by
+the selected row (or the directly selected Part, in Parts Master).
+Read-only when surfaced from a WO-centric panel; editable from Parts
+Master per `parts_master_spec.md`'s existing Inventory section
+rules.
+
+| Field | Notes |
+|-------|-------|
+| Stock Count | Current on-hand quantity |
+| Inventory Location | |
+| Bin Min / Bin Max | Thresholds, if set |
+
+This section exists so users working a Production Row can notice
+Part-level stock conditions relevant to their immediate problem —
+e.g., a machinist mid-scrap-event seeing that existing inventory
+could absorb a shortfall, without needing to leave the screen or ask
+another department.
+
+---
+
+## Active WOs
+
+Collapsible. **Part layer.** A summary list of other Open WOs for
+the same Part — reuses the Active WOs list from
+`parts_master_spec.md`'s Part Form, filtered to exclude the
+currently-selected row when viewing a specific Production Row
+(self-reference is otherwise harmless and not guarded against
+beyond this exclusion).
+
+**Open item:** the exact shape of this list (columns, level of
+detail per entry) is deferred. It is expected to be a lightweight
+summary — e.g., WO identifier, quantity, current active step — not a
+full detail view per entry. Finalize this once real
+Work-in-Progress data exists to design against (Phase 9), alongside
+the rest of the Batching Lens Open Row validation work.
+
+---
+
+## Parent Assemblies / Child Parts
+
+Collapsible. **Part layer.** BOM traversal — existing behavior from
+`parts_master_spec.md`'s Part Form, formalized here for use when the
+Part layer surfaces from a WO-centric panel.
+
+- **Parent Assemblies**: assemblies that include this Part as a
+  component, regardless of Part type
+- **Child Parts**: only shown when the Part is an Assembly — the
+  Parts this Assembly is composed of
+
+Each entry is clickable; clicking navigates the panel's Part-layer
+context to that Part without losing WO-layer context, where
+applicable.
+
+---
+
 ## Notes
 
 Always visible.
@@ -302,6 +464,24 @@ Always visible.
 - WO-level notes (free text)
 - Edit history visible (timestamps, attribution)
 - Can be added or edited inline by users with permission
+
+---
+
+## Audit Log
+
+Collapsible. Scoped to whichever entity is currently in focus:
+
+- **WO-level**: when a Production Row is selected — audit history
+  for that WO/Batch (state transitions, fulfillment, batching
+  events, etc.)
+- **Part-level**: when a Part is selected directly (Parts Master) —
+  audit history for that Part (vendor changes, routing reassignment,
+  cost updates, etc.)
+
+This is not a merged feed across both layers — it always reflects
+the entity actually in focus. Follows the existing pattern from
+Configuration entity Sheets: last 5 entries, expandable to full
+history.
 
 ---
 
@@ -359,6 +539,11 @@ Flag spec. See that spec for full Cancel workflow including:
 | Edit Priority | — | — | ✓ | ✓ |
 | Apply primitives (Loss, Rollback, Return to Stock, WO Split, Cancel) | — | — | ✓ | ✓ |
 
+Note: Part-layer fields (Inventory, Active WOs, Parent Assemblies /
+Child Parts) are read-only for all roles when surfaced from a
+WO-centric panel, regardless of permission level. Editing Part data
+is a Parts Master action.
+
 ---
 
 ## Design Notes
@@ -382,3 +567,8 @@ Flag spec. See that spec for full Cancel workflow including:
 - The Batch Context section makes batch identity always visible; "Open in Batch
   Editor" gives one-click access to the batch's full editor surface for
   restructuring or per-member flag handling
+- Part-layer sections (Inventory, Active WOs, Parent Assemblies /
+  Child Parts) exist on WO-centric panels specifically to support
+  unanticipated-problem recovery, not routine workflow. They are
+  collapsed or de-emphasized relative to WO-layer and Process-layer
+  content, which is what the user came to the surface to act on

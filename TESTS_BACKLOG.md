@@ -12,6 +12,20 @@ to write it later.
 
 ---
 
+## sanity.test.ts — Part table query (RESOLVED 2026-11-30)
+
+- **Test:** `"can read the Part table (expects empty initially)"` in `tests/sanity.test.ts`
+- **Status:** RESOLVED — quarantine removed, test restored.
+- **Root cause:** The `test` Neon branch (`ep-lively-glade-ajbjwn00`) was a stale fork stuck at the
+  init migration (2026-05-10). It had never received any of the 22 subsequent migrations since
+  creation. `prisma migrate status` reported "up to date" because it queries `DIRECT_URL` from
+  `.env` (the `dev` branch), not the test branch — the CLI was correct about its target.
+- **Fix:** Ran `npx prisma migrate deploy` with `DIRECT_URL` overridden to the test branch's direct
+  URL. All 22 missing migrations applied; test branch now has all 23 at "Database schema is up to date!"
+- **Future prevention:** See CLAUDE.md "Keeping the test Neon branch current."
+
+---
+
 ## Entry Template
 
 ```markdown
@@ -40,11 +54,99 @@ to write it later.
 
 ---
 
+## Assembly Lens — updateAssemblySubStatus integration test
+
+**Type:** Integration
+**Area:** `lib/assembly/service.ts`
+**Why deferred:** Deferred per Rev 1 testing approach; mocking Prisma's processType
+and processTypeSubStatus lookups alongside the transaction requires significant
+test scaffolding beyond the existing happy-path coverage.
+
+### What to test
+
+`updateAssemblySubStatus` with an invalid sub-status ID (one that belongs to a
+different process type, e.g. PURCHASE) should throw `InvalidSubStatusError`.
+
+### Test outline
+
+1. Mock `prisma.workOrder.findUnique` returning a valid Open Assembly WO with an ASSEMBLE step.
+2. Mock `prisma.processType.findUniqueOrThrow` returning the ASSEMBLE processType (processTypeId: 10).
+3. Mock `prisma.processTypeSubStatus.findUnique` returning a sub-status with `processTypeId: 99` (wrong process).
+4. Assert that `updateAssemblySubStatus(woId, wrongSubStatusId, null, userId)` rejects with `InvalidSubStatusError`.
+5. Also test: `subStatusId: null` skips the ownership check and writes successfully.
+6. Also test: valid sub-status (correct processTypeId) completes without error.
+
+### Notes
+
+- Mirrors the pattern in `tests/assembly-service.test.ts`.
+- The ownership validation was added in the reviewer-fixes commit following c3d3b7a.
+
+---
+
+## Post-build cleanup — topLevelRef used as identity (recurring bug)
+
+**Type:** Refactor / Hardening (not a test — structural rename)
+**Area:** `lib/detail/`, purchasing row renderer, panel header
+**Why deferred:** Reactive fixes already in place; structural rename is a
+post-build hardening task, not a Rev 1 blocker.
+
+### What to test
+
+`topLevelRef` is a display projection (`{projectNumber}.{topLevelIndex}`)
+valid only for top-level WOs. For child WOs (`topLevelIndex` null) it renders
+`{project}.??`, which is virtually every non-top-level WO.
+
+It has been incorrectly used as an identifier in three render paths:
+purchasing rowId, panel header WO-ID, and batch member list — each producing
+a broken `.??` display or a non-unique key, each fixed reactively.
+
+### Structural fix
+
+Rename `topLevelRef` → `topLevelDisplayRef` (or similar) so it cannot be
+mistaken for an identifier. Ensure identity always comes from `workOrderId`
+at every call site. Audit all consumers of the field during the rename.
+
+Bundle with the post-build hardening pass alongside the `entityType` → enum
+migration and the project-color single-source cleanup.
+
+---
+
+## Phase 6 — Integration tests for Part-scoped AuditLog writes
+
+**Type:** Integration
+**Area:** Parts Master / AuditLog
+**Why deferred:** Part audit writes are implemented and working (confirmed by
+reconciliation against dev DB). Tests deferred per Rev 1 pragmatic approach.
+
+### What to test
+
+- Creating a Part writes an AuditLog entry with `entityType: "Part"`, correct
+  `entityId`, and action `PartCreated`.
+- Editing Part fields (partName, binMin/Max, inventoryLocation) writes a
+  `PartUpdated` / `InventoryLocationUpdated` entry.
+- Deactivating/reactivating a Part writes `PartDeactivated` / `PartReactivated`.
+- `buildPartAuditLog(partId)` returns entries in descending timestamp order.
+- Stock fulfillment writes `StockReconciliation` with `entityType: "Part"`.
+- Purchasing cost update writes `PartCostUpdated` with `entityType: "Part"`.
+
+---
+
 ## Hook Issues / Tooling Debt
 
-### Self-review hook log.md write is sandbox-blocked
+### Self-review hook log.md write is sandbox-blocked **[RESOLVED]**
 
-The PostToolUse self-review hook completes successfully and produces review
+**Resolution (2026-07-09):** The relay workaround is implemented and working.
+The sub-agent writes `.review-pending.md` at the repo root (outside the
+`.claude/**` sandbox gate); the `run_review.sh` shell script (which runs
+outside the sandbox) appends it to `.claude/reviews/log.md` and removes the
+pending file. Reviews now persist. The sandbox restriction itself is permanent —
+allow-rules in `.claude/settings.json` do not override it for sub-agents — but
+the relay makes it a non-issue.
+
+The distinct edge case (pending file not stamped with the current commit hash)
+remains open in the 2026-07-09 entry near the end of this file.
+
+~~The PostToolUse self-review hook completes successfully and produces review
 output, but the sub-agent is consistently blocked from writing to
 .claude/reviews/log.md. Verdicts surface in-session but do not persist.
 
@@ -54,9 +156,9 @@ captured manually if needed for retrospective.
 Diagnostic notes: First observed during Phase 0a hook setup; reproduces on
 every commit. The block fires from the sub-agent's write step, not from
 the hook script itself. Likely a Claude Code sandbox or permissions
-configuration; not investigated further during Phase 0a.
+configuration; not investigated further during Phase 0a.~~
 
-Phase: 0a — to revisit in Rev 1.5+
+Phase: 0a — **resolved** 2026-07-09 via relay in run_review.sh
 
 ---
 
@@ -847,6 +949,39 @@ Discovered: Phase 2 Commit 2 user review.
 
 ---
 
+### Convert stringly-typed entity discriminators to Prisma enums
+
+`AuditLog.entityType` and `DefinitionChangeFlag.affectedEntityType` are free-form
+String fields — the source of the recurring silent-mismatch bug class
+(`buildBatchAuditLog` queried `'Batch'` vs written `'ProductionBatch'`;
+`DefinitionChangeFlag` had the same latent risk, defused in the terminology-lock
+cleanup). `Blocker.entityType` already uses a Prisma enum (`BlockerEntityType`),
+which makes the mismatch structurally impossible.
+
+Convert the two String fields to enums when each field's write path is built, so
+drift becomes a compile error rather than a silent-empty read. This kills the bug
+class at the type level rather than fixing instances.
+
+Phase: post-build cleanup — convert when the write paths for AuditLog and
+DefinitionChangeFlag are fully implemented.
+
+---
+
+### Unify BlockerEntityType enum value `Batch` → `ProductionBatch`
+
+Cosmetic consistency with AuditLog and the terminology lock. The enum value
+`Batch` on `BlockerEntityType` is enforced at compile time (cannot cause a
+mismatch), but naming diverges from the canonical `ProductionBatch` identifier
+used across the other discriminator fields.
+
+Do this as an enum-value rename migration when the blocker write path is built
+(Phase 1C/1D era), so the rename travels with the write code rather than as a
+standalone migration.
+
+Phase: post-build cleanup — bundle with blocker write path implementation.
+
+---
+
 ## Categories Summary
 
 | Category | Count | Notes |
@@ -870,3 +1005,65 @@ The user reviews this document:
 The consultant references this document:
 - When considering whether to defer a test during the build
 - When the user asks "what's not tested" before a release
+
+
+---
+
+## Hooks — run_review.sh: stale pending file not tied to current commit hash
+
+**Type:** Integration (hook plumbing)
+**Deferred:** 2026-07-09
+**Context:** `.review-pending.md` is now cleared at the start of each hook run (guards
+against a stale file from a *crashed* prior run). However, within a single run, if the
+sub-agent writes the pending file and then the hook crashes before the append step, the
+file will be cleaned up on the *next* run's start — meaning the next commit's log entry
+will be correct, but the review for the crashed run is silently lost. A stronger guard
+would stamp the pending file with the current commit hash (or write to
+`.review-pending-<hash>.md`) and assert the hash matches before appending. Not
+implemented because it adds complexity for a low-probability failure mode.
+
+**What to guard:** In `run_review.sh`, when reading `.review-pending.md`, verify that
+the content contains the current `$COMMIT_HASH` before appending. If the hash is absent,
+treat as stale and log a warning rather than appending wrong-commit content.
+
+## fetchMachineHistory (lib/queries/machine-history.ts)
+
+Unit test: given completed MACHINE steps for a partId, fetchMachineHistory returns the last 50
+ordered by completedAt desc, with excluded WO ids correctly filtered out. Test both single-WO
+and multi-WO (batch) exclude lists.
+
+## deriveNextProcess (lib/machining/service.ts)
+
+Unit test: given a step array with processCode/stepIndex, deriveNextProcess(steps, "MACHINE")
+returns the processName of the step with the next-highest stepIndex after the MACHINE step.
+Cases: step immediately after MACHINE, multiple steps after MACHINE (picks closest), no step
+after MACHINE (returns null), MACHINE step missing (returns null).
+
+## updateAssemblySubStatus — transactional audit write (Cycle 2 reviewer finding)
+
+- **Function:** `lib/assembly/service.ts` → `updateAssemblySubStatus`
+- **What to test:** Integration test: given a valid assembly WO with an Assemble step,
+  calling `updateAssemblySubStatus(workOrderId, subStatusId, note, userId)` writes the
+  updated `subStatusId`/`subStatusNote` to `WorkOrderStep` and creates one `WorkOrderStep`-
+  scoped `AuditLog` entry with action `AssemblySubStatusUpdated`, in a single transaction.
+  Also: calling with `subStatusId` belonging to a different process type (e.g. PURCHASE)
+  throws `InvalidSubStatusError` before any write.
+  Deferred because the transactional path requires a real DB; pattern is identical to
+  `MachineSubStatusUpdated` test pattern — reuse.
+
+## Assembly Lens processState column — naming hygiene [Low]
+
+- **Surface:** `app/(assembly)/assembly/page.tsx` — column key `processState` in the
+  Assembly Lens grid.
+- **What to test / flag:** The column key uses a generic name (`processState`) but the
+  column was repurposed during cycle 4; child rows now return `null` from it while the
+  content moved to `componentsReady`. If the column key is ever renamed or the
+  `renderCell` switch gains a new case, the naming mismatch could mislead. This is a
+  naming/documentation concern, not a logic bug — no test is strictly needed, but
+  consider renaming the key to `stepState` (parent rows) in a future cleanup pass.
+  Severity: Low — no current functional impact.
+
+## getAssemblyViewData — indicator derivation
+Service: lib/assembly/service.ts. Test that open Blockers + open DCFs appear in the
+indicators array (type red/yellow) and that resolved ones are excluded. Borderline
+CRUD view-data, deferred per Rev 1 testing approach. Commit: edfbcc9.

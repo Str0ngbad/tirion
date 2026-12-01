@@ -96,6 +96,7 @@ export function GlobalNav() {
                 onContainerMouseLeave={() => handleContainerMouseLeave(item.id)}
                 onClick={() => handleButtonClick(item.id)}
                 activeSurfaceHref={activeSurfaceHref}
+                userRole={user?.role}
               />
             );
           })}
@@ -140,6 +141,7 @@ interface CategoryButtonProps {
   onContainerMouseLeave: () => void;
   onClick: () => void;
   activeSurfaceHref: string | null;
+  userRole: string | undefined;
 }
 
 function CategoryButton({
@@ -150,7 +152,9 @@ function CategoryButton({
   onContainerMouseLeave,
   onClick,
   activeSurfaceHref,
+  userRole,
 }: CategoryButtonProps) {
+  if (userRole && category.hiddenForRoles?.includes(userRole as never)) return null;
   return (
     <div
       className="relative"
