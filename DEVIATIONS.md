@@ -3277,28 +3277,6 @@ test changes needed; this is a service-layer addition not reflected in spec.
 
 ---
 
-## 2026-11-30 — Children-gate open question resolved: generic first-step cascade covers WELD.
-
-**Phase:** Phase 7 — Receiving Lens
-**Spec section:** spec/process_lens_addendum.md
-**Discovered by:** _To be filled in._
-**Status:** Captured (rationale TBD)
-**Commit:** 47276855a9a80a6f1e69bae710ba1f7fa5db5016
-
-### What was discovered
-
-_To be filled in._
-
-### Resolution
-
-_To be filled in._
-
-### Files affected
-
-_To be filled in._
-
-### Tests reconciled?
-
-_Update or add tests for the changed behavior, or note why none are needed._
-
----
+<!-- Duplicate stub removed 2026-11-30. Full resolved entry is at top of file:
+     "Children-gate cascade covers WELD-first WOs via generic first-step logic" (commit 7c703c9).
+     Commit 47276855 auto-generated this stub; it was mislabeled Phase 7 and superseded. -->
