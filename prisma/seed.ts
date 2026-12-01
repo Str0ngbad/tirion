@@ -253,6 +253,10 @@ async function seedAuditActions() {
     { actionName: "AssemblyCompleted", category: "WO", description: "Assemble step transitioned Started → Complete: assembly finished (completedQty + scrapQty recorded)" },
     { actionName: "AssemblySubStatusUpdated", category: "WO", description: "Assemble step sub-status or note updated from the Assembly Lens" },
 
+    // Weld (2) — Weld has no seeded sub-statuses in Rev 1
+    { actionName: "WeldStarted", category: "WO", description: "Weld step transitioned Ready → Started: welding work begun" },
+    { actionName: "WeldCompleted", category: "WO", description: "Weld step transitioned Started → Complete: welding finished (completedQty + scrapQty recorded)" },
+
     // Notes (3)
     { actionName: "WorkOrderNoteAdded", category: "WO", description: "Note added to a Work Order" },
     { actionName: "WorkOrderNoteEdited", category: "WO", description: "Work Order note text edited in place" },
@@ -396,7 +400,7 @@ async function verify() {
   console.log("\nVerification:");
   console.log(`  ProcessTypes:           ${processTypeCount} (expected = 9)`);
   console.log(`  ProcessTypeSubStatuses: ${subStatusCount} (expected = 16)`);
-  console.log(`  AuditActions:           ${auditActionCount} (expected = 108)`);
+  console.log(`  AuditActions:           ${auditActionCount} (expected = 110)`);
   console.log(`  ProcurementCategories:  ${procurementCategoryCount} (expected = 4)`);
   console.log(`  Views:                  ${viewCount} (expected = 5)`);
   console.log(`  Admin user present:     ${userCount === 1 ? "yes" : "NO — check seed"}`);

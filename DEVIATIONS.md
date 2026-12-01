@@ -57,6 +57,58 @@ If reverted (the deviation turned out to be wrong), explain.]
 
 ## Deviations
 
+## 2026-11-30 — Children-gate cascade covers WELD-first WOs via generic first-step logic
+
+**Phase:** Phase 6 (Weld Lens — Commit 1)
+**Spec section:** spec/process_lens_addendum.md §106 — Children Gate ("likely a gap — verify when Assembly built")
+**Discovered by:** Claude Code (confirmed during Assembly build, documented during Weld build)
+**Status:** Resolved-Accepted
+**Commit:** 4727685
+
+### What the spec says
+
+`process_lens_addendum.md` §106 flags the children gate as a "likely gap" requiring verification:
+"Does the current step-readiness / WO state machine enforce the children gate for Assembly
+(and later WELD) WOs? Likely a gap — verify when Assembly is built."
+
+The addendum asks that the finding be documented once Assembly (and by extension WELD) is built.
+
+### What was discovered
+
+The children gate IS enforced server-side by the generic first-step readiness cascade in
+`lib/work-orders/step-completion.ts` → `recomputeAssemblyFirstStepReadiness`. The function:
+
+1. Finds the lowest `stepIndex` step on the assembly WO.
+2. Queries all non-cancelled child WOs.
+3. If all children are Complete → promotes the first step Waiting → Ready.
+4. If any child is not Complete and the first step is Ready → reverts it to Waiting.
+
+**The key finding:** `recomputeAssemblyFirstStepReadiness` keys on `partType=Assembly` (it is
+called by `completeStepAndAdvance` only when the completing WO has a non-null `parentWoId`
+pointing to an Assembly WO). It does NOT key on `processCode=ASSEMBLE`. Therefore, a WELD-first
+Assembly WO (stepIndex=0 is a WELD step) is automatically child-gated by this same cascade —
+no WELD-specific cascade code is needed.
+
+For WELD steps that are NOT at stepIndex=0 (e.g. a [ASSEMBLE(0), WELD(1)] routing), the
+cascade does not re-fire for the WELD step — `deriveReadyAfterCompletion` handles normal
+sequence readiness (all lower-index steps Complete → next step Ready).
+
+### Resolution
+
+No spec change required. The addendum open question is closed by this finding:
+- `recomputeAssemblyFirstStepReadiness` in `lib/work-orders/step-completion.ts` is the
+  enforcement point. The cascade is covered by `tests/assembly-cascade.test.ts`
+  (invariants #5/#6 test suite).
+- Weld-first WOs are child-gated without any WELD-specific cascade code.
+- Weld-after-other-step WOs use standard sequential readiness (`deriveReadyAfterCompletion`).
+
+### Files affected
+
+- `lib/work-orders/step-completion.ts` — `recomputeAssemblyFirstStepReadiness` (enforcement)
+- `tests/assembly-cascade.test.ts` — test coverage for invariants #5/#6
+
+---
+
 ## 2026-11-29 — Distribution ancestry depth: one-level breadcrumb only
 
 **Phase:** Phase 5 (Distribution lens — Cycle 2)
@@ -3224,3 +3276,7 @@ note absent and qty differs, pass when qty equals derived, pass when note is pre
 test changes needed; this is a service-layer addition not reflected in spec.
 
 ---
+
+<!-- Duplicate stub removed 2026-11-30. Full resolved entry is at top of file:
+     "Children-gate cascade covers WELD-first WOs via generic first-step logic" (commit 7c703c9).
+     Commit 47276855 auto-generated this stub; it was mislabeled Phase 7 and superseded. -->
