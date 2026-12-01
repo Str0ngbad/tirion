@@ -348,8 +348,25 @@ export async function confirmDraft(
         );
 
         if (targetType === "standalone") {
+          const effective = plannedQty != null ? new Prisma.Decimal(plannedQty) : null;
           for (const wo of wos) {
+            if (effective !== null && effective.lt(wo.quantity)) {
+              throw new BatchEligibilityError(
+                `plannedQty ${effective} is less than WO demand ${wo.quantity}`,
+                {
+                  workOrderId: wo.workOrderId,
+                  plannedQty: effective.toFixed(),
+                  woDemand: wo.quantity.toFixed(),
+                }
+              );
+            }
             await transitionWorkOrdersToOpen(tx, [wo.workOrderId]);
+            if (effective !== null) {
+              await tx.workOrder.update({
+                where: { workOrderId: wo.workOrderId },
+                data: { plannedQuantity: effective },
+              });
+            }
             await tx.auditLog.create({
               data: {
                 entityType: "WorkOrder",
@@ -358,7 +375,10 @@ export async function confirmDraft(
                 changedByUserId: userId,
                 timestamp: now,
                 previousValue: { status: "Unreleased" },
-                newValue: { status: "Open" },
+                newValue: {
+                  status: "Open",
+                  ...(effective !== null ? { plannedQuantity: effective.toFixed() } : {}),
+                },
               },
             });
           }
