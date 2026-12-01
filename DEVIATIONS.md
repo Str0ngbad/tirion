@@ -3315,6 +3315,9 @@ Approved resolution: planned attaches to whichever object Qty Planning acts on.
 - `effectivePlanned()` helper in `lib/work-orders/planned-quantity.ts` encodes the two-branch
   semantics: batched → batch.plannedQuantity ?? batch.totalQuantity; standalone → wo.plannedQuantity ?? wo.quantity.
 - Lens wire-up (Phases B and C) is deferred; nothing behaves differently after Phase A.
+- **2026-12-01 follow-up:** Phases B and C shipped and squash-merged as 967dd2a. All eight
+  execution lenses (purchasing, receiving, machining, blacken, paint, print-3d, assembly, weld)
+  now surface `effectivePlanned`. Full suite: 381 tests pass.
 
 ### Files affected
 

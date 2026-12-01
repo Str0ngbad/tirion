@@ -99,6 +99,14 @@ artifact match the decision.
 
 ---
 
+## effectivePlanned — Project View and Operations Lens surfacing *(owed)*
+
+- **Owed:** `effectivePlanned()` is now wired into all eight built execution lenses. The two remaining surfaces that show per-WO quantity — Project View WIP rows and the Operations Lens — are not yet built (deferred to Phase 9). When they land: surface `effectivePlanned(wo, wo.batch)` wherever a production-row quantity is displayed, consistent with every other lens. The helper and its semantics are stable; no schema or service work is needed — it is a UI-only wire-up.
+- **Provenance:** feat/planned-per-wo (Phases A/B/C, squash 967dd2a, 2026-12-01). See `handoff_brief_2026-12-01_phase9.md` for full Phase 9 handoff context.
+- **Status:** Owed — wire when Project View and Operations Lens land in Phase 9.
+
+---
+
 ## Assembler Review Flag — Operations Lens surfacing deferred *(owed)*
 
 - **Owed:** When an Assembly WO has an open `AssemblerReviewFlag`, the Operations Lens should surface an indicator on that row (consistent with the Assembly Lens "Review" red dot). This was scoped to Assembly Lens + Project View in Assembly Cycle 3 because the Operations Lens is not yet built.
