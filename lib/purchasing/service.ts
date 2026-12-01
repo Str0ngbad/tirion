@@ -9,6 +9,7 @@ import {
   VendorNotFoundError,
 } from "@/lib/errors/purchasing-errors";
 import { completeStepAndAdvance, deriveReadyAfterCompletion, type StepSnapshot } from "@/lib/work-orders/step-completion";
+import { effectivePlanned } from "@/lib/work-orders/planned-quantity";
 import type { PurchasingRow } from "./types";
 
 const PURCHASE_CODE = "PURCHASE";
@@ -514,7 +515,7 @@ export async function getPurchasingViewData(): Promise<PurchasingRow[]> {
       priority: wo.priority,
       dueDate: wo.dueDate,
       demandQty: wo.quantity,
-      plannedQty: wo.quantity, // standalone: planned = demand (no batch)
+      plannedQty: effectivePlanned(wo, null),
       cumulativeQty: cumulativeByPart.get(wo.partId) ?? wo.quantity,
       purchaseStepState: purchaseStep?.state ?? "Waiting",
       subStatusId: purchaseStep?.subStatusId ?? null,

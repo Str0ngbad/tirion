@@ -93,6 +93,7 @@ function makeWO(overrides: Record<string, unknown> = {}) {
     dueDate: new Date("2025-12-01"),
     eta: null,
     quantity: new Prisma.Decimal(10),
+    plannedQuantity: null,
     batch: null,
     part: {
       partId: 5,
@@ -195,7 +196,7 @@ describe("getPurchasingViewData", () => {
     expect(rows[0]?.demandQty.toString()).toBe("10");
   });
 
-  it("uses WO demand as plannedQty when standalone (no batch)", async () => {
+  it("uses WO demand as plannedQty when standalone with no plannedQuantity", async () => {
     const standaloneWO = makeWO({ batchId: null, batch: null });
 
     mockPrisma.workOrder.findMany
@@ -207,6 +208,25 @@ describe("getPurchasingViewData", () => {
     const rows = await getPurchasingViewData();
     expect(rows).toHaveLength(1);
     expect(rows[0]?.plannedQty.toString()).toBe("10");
+    expect(rows[0]?.demandQty.toString()).toBe("10");
+  });
+
+  it("uses WO.plannedQuantity as plannedQty when standalone WO has overage planned", async () => {
+    const standaloneWO = makeWO({
+      batchId: null,
+      batch: null,
+      plannedQuantity: new Prisma.Decimal(15),
+    });
+
+    mockPrisma.workOrder.findMany
+      .mockResolvedValueOnce([standaloneWO])
+      .mockResolvedValueOnce([
+        { workOrderId: 1, projectId: 10, parentWoId: null, topLevelIndex: 1 },
+      ]);
+
+    const rows = await getPurchasingViewData();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.plannedQty.toString()).toBe("15");
     expect(rows[0]?.demandQty.toString()).toBe("10");
   });
 
