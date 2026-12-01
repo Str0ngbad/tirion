@@ -16,8 +16,9 @@ type WOShape = {
  *   batched   → batch.plannedQuantity ?? batch.totalQuantity
  *   standalone → wo.plannedQuantity   ?? wo.quantity
  *
- * Phase A only — not yet wired into any lens. See spec/purchasing_lens_spec.md
- * and spec/batching_lens_spec.md §Planned Quantity.
+ * Wired into all production lenses (purchasing, receiving, machining, blacken,
+ * paint, print-3d, assembly, weld) and the detail panel. See
+ * spec/purchasing_lens_spec.md and spec/batching_lens_spec.md §Planned Quantity.
  */
 export function effectivePlanned(
   wo: WOShape,
