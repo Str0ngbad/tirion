@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useCallback, useRef, useEffect } from "react";
+import React, { useState, useMemo, useCallback, useRef } from "react";
 import { toast } from "sonner";
 import {
   usePurchasingViewData,
@@ -858,18 +858,6 @@ export default function PurchasingPage() {
     });
   }, []);
 
-  // Prune stale entries from grid collapsed-vendor set when groupedView changes (same
-  // race guard as the card view — see collapsedCardVendors pruning below).
-  useEffect(() => {
-    setCollapsedGridVendors((prev) => {
-      if (prev.size === 0) return prev;
-      const liveVendors = new Set(groupedView.map((vg) => vg.vendorName));
-      const pruned = new Set([...prev].filter((name) => liveVendors.has(name)));
-      if (pruned.size === prev.size) return prev;
-      return pruned;
-    });
-  }, [groupedView]);
-
   const [gridColumnOrder, setGridColumnOrder] = useState<string[]>(() => PUR_COLUMNS.map((c) => c.id));
 
   // Sorted flat rows for grid sort mode (collapses grouping, mirrors old GridView behavior)
@@ -980,19 +968,6 @@ export default function PurchasingPage() {
     });
   }, []);
 
-  // Keep collapsedCardVendors pruned to only vendors that exist in groupedView.
-  // A vendor that disappears mid-cascade (all rows left the lens) and then reappears
-  // (sibling row still present after refetch settles) would otherwise stay collapsed
-  // if the user accidentally clicked the toggle during the cascade window.
-  useEffect(() => {
-    setCollapsedCardVendors((prev) => {
-      if (prev.size === 0) return prev;
-      const liveVendors = new Set(groupedView.map((vg) => vg.vendorName));
-      const pruned = new Set([...prev].filter((name) => liveVendors.has(name)));
-      if (pruned.size === prev.size) return prev; // no change — avoid re-render
-      return pruned;
-    });
-  }, [groupedView]);
 
   // Pre-flattened card groups: same structure as lensGroups (header-only vendor groups +
   // row-bearing material subgroups with expanded:true) but with card-specific header rendering.

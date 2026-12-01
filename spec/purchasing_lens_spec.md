@@ -154,8 +154,20 @@ status, so unchecked rows are scannable.
 
 ## Default Grouping and Sort
 
-Default grouping: Material Specification + Vendor. Within each group, sort
-by Priority then Due Date.
+Default grouping: Vendor + Material Specification.
+
+- **Vendor groups** ordered alphabetically (locale-aware); the "(No Vendor)"
+  placeholder sorts last.
+- **Material subgroups** within a vendor ordered alphabetically; the
+  "(No Material)" placeholder sorts last.
+- **Rows within a material subgroup** sorted by Stock Size (plain string
+  sort, matching legacy Sheets behavior — no numeric parser); null/empty
+  Stock Size sorts last. Tiebreaker: Part Number (alpha).
+
+**Priority is a display-only column** — it is shown but is not a sort key.
+Keeping all sort keys as stable, attribute-driven strings means that
+actioning a row (e.g., marking On Hand) removes it without relocating
+any sibling row or its vendor/material group.
 
 This surfaces the "what do I need to order from each vendor for this material"
 question that drives daily purchasing decisions — the same organizational
