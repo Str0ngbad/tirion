@@ -348,7 +348,7 @@ export async function confirmDraft(
         );
 
         if (targetType === "standalone") {
-          const effective = plannedQty != null ? new Prisma.Decimal(plannedQty) : null;
+          const effective = plannedQty ? new Prisma.Decimal(plannedQty) : null;
           for (const wo of wos) {
             if (effective !== null && effective.lt(wo.quantity)) {
               throw new BatchEligibilityError(

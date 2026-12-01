@@ -119,6 +119,21 @@ describe("confirmDraft — standalone with plannedQty", () => {
     expect(auditCall.data.newValue).not.toHaveProperty("plannedQuantity");
   });
 
+  it("treats empty-string plannedQty as no planned (does not throw, persists null)", async () => {
+    mockPrisma.workOrder.findMany.mockResolvedValueOnce([mockValidWO()]);
+
+    await confirmDraft(
+      { assignments: [{ workOrderIds: [10], targetType: "standalone", plannedQty: "" as unknown as number }] },
+      1
+    );
+
+    expect(mockPrisma.workOrder.update).not.toHaveBeenCalled();
+    const auditCall = mockPrisma.auditLog.create.mock.calls[0][0] as {
+      data: { newValue: Record<string, unknown> };
+    };
+    expect(auditCall.data.newValue).not.toHaveProperty("plannedQuantity");
+  });
+
   it("throws BatchEligibilityError when plannedQty < WO demand", async () => {
     mockPrisma.workOrder.findMany.mockResolvedValueOnce([mockValidWO({ quantity: new Decimal("10") })]);
 
