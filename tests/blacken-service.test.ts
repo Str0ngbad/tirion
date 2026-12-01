@@ -21,6 +21,7 @@ import {
   sendToBlackener,
   receiveFromBlackener,
   blockBlacken,
+  getBlackenViewData,
 } from "@/lib/blacken/service";
 import {
   WONotBlackenCandidateError,
@@ -68,6 +69,7 @@ function makeWO(overrides: Partial<{
   batchId: number | null;
   quantity: Prisma.Decimal;
   blackenStepState: string;
+  plannedQuantity: Prisma.Decimal | null;
 }> = {}) {
   const {
     workOrderId = 1,
@@ -75,6 +77,7 @@ function makeWO(overrides: Partial<{
     batchId = null,
     quantity = new Prisma.Decimal(10),
     blackenStepState = "Ready",
+    plannedQuantity = null,
   } = overrides;
 
   let blackenStep: typeof BLACKEN_STEP_READY | typeof BLACKEN_STEP_STARTED;
@@ -89,6 +92,7 @@ function makeWO(overrides: Partial<{
     status,
     batchId,
     quantity,
+    plannedQuantity,
     priority: null,
     dueDate: null,
     project: { status: "Active" },
@@ -306,5 +310,49 @@ describe("candidacy rules (blacken step states)", () => {
     expect(PIPELINE_STATES).toContain("Started");
     expect(PIPELINE_STATES).not.toContain("Complete");
     expect(PIPELINE_STATES).not.toContain("Skipped");
+  });
+});
+
+// ─── getBlackenViewData — effectivePlanned ────────────────────────────────────
+
+function makeFullWO(overrides: { workOrderId?: number; batchId?: number | null; quantity: Prisma.Decimal; plannedQuantity?: Prisma.Decimal | null; batch?: unknown }) {
+  const { workOrderId = 1, batchId = null, quantity, plannedQuantity = null, batch = null } = overrides;
+  return {
+    ...makeWO({ workOrderId, batchId, quantity, plannedQuantity }),
+    partId: 5,
+    part: { partId: 5, partNumber: "P-001", partName: "Shaft", stockSize: null, blankLength: null, materialSpec: null, procurementCategory: null },
+    project: { projectNumber: "PR-001", projectId: 1, color: null },
+    supplyOrderAllocations: [],
+    batch,
+  };
+}
+
+describe("getBlackenViewData — effectivePlanned quantity", () => {
+  it("standalone WO with plannedQuantity shows planned, not demand", async () => {
+    const wo = makeFullWO({ quantity: new Prisma.Decimal(5), plannedQuantity: new Prisma.Decimal(8) });
+    mockPrisma.workOrder.findMany.mockResolvedValue([wo]);
+
+    const rows = await getBlackenViewData();
+    expect(rows[0]!.quantity.toString()).toBe("8");
+  });
+
+  it("batch WO with batch.plannedQuantity shows batch planned", async () => {
+    const batch = { batchId: 7, plannedQuantity: new Prisma.Decimal(12), totalQuantity: new Prisma.Decimal(10) };
+    const m1 = makeFullWO({ workOrderId: 1, batchId: 7, quantity: new Prisma.Decimal(5), batch });
+    const m2 = makeFullWO({ workOrderId: 2, batchId: 7, quantity: new Prisma.Decimal(5), batch });
+    mockPrisma.workOrder.findMany.mockResolvedValue([m1, m2]);
+
+    const rows = await getBlackenViewData();
+    expect(rows[0]!.quantity.toString()).toBe("12");
+  });
+
+  it("batch WO without plannedQuantity falls back to batch.totalQuantity", async () => {
+    const batch = { batchId: 7, plannedQuantity: null, totalQuantity: new Prisma.Decimal(10) };
+    const m1 = makeFullWO({ workOrderId: 1, batchId: 7, quantity: new Prisma.Decimal(5), batch });
+    const m2 = makeFullWO({ workOrderId: 2, batchId: 7, quantity: new Prisma.Decimal(5), batch });
+    mockPrisma.workOrder.findMany.mockResolvedValue([m1, m2]);
+
+    const rows = await getBlackenViewData();
+    expect(rows[0]!.quantity.toString()).toBe("10");
   });
 });

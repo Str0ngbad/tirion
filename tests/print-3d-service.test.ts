@@ -28,6 +28,7 @@ import {
   completePrint3D,
   setPrint3DOperator,
   blockPrint3D,
+  getPrint3DViewData,
 } from "@/lib/print-3d/service";
 import {
   WONot3DPrintCandidateError,
@@ -68,6 +69,7 @@ function makeWO(overrides: Partial<{
   batchId: number | null;
   quantity: Prisma.Decimal;
   print3dStepState: string;
+  plannedQuantity: Prisma.Decimal | null;
 }> = {}) {
   const {
     workOrderId = 1,
@@ -75,6 +77,7 @@ function makeWO(overrides: Partial<{
     batchId = null,
     quantity = new Prisma.Decimal(5),
     print3dStepState = "Ready",
+    plannedQuantity = null,
   } = overrides;
 
   const print3dStep = { ...PRINT3D_STEP_READY, state: print3dStepState };
@@ -84,6 +87,7 @@ function makeWO(overrides: Partial<{
     status,
     batchId,
     quantity,
+    plannedQuantity,
     priority: null,
     dueDate: null,
     project: { status: "Active" },
@@ -290,4 +294,48 @@ describe("candidacy states", () => {
       }
     }
   );
+});
+
+// ─── getPrint3DViewData — effectivePlanned ────────────────────────────────────
+
+function makeFullWO(overrides: { workOrderId?: number; batchId?: number | null; quantity: Prisma.Decimal; plannedQuantity?: Prisma.Decimal | null; batch?: unknown }) {
+  const { workOrderId = 1, batchId = null, quantity, plannedQuantity = null, batch = null } = overrides;
+  return {
+    ...makeWO({ workOrderId, batchId, quantity, plannedQuantity }),
+    partId: 5,
+    part: { partId: 5, partNumber: "P-001", partName: "Bracket", stockSize: null, blankLength: null, materialSpec: null, procurementCategory: null },
+    project: { projectNumber: "PR-001", projectId: 1, color: null },
+    supplyOrderAllocations: [],
+    batch,
+  };
+}
+
+describe("getPrint3DViewData — effectivePlanned quantity", () => {
+  it("standalone WO with plannedQuantity shows planned, not demand", async () => {
+    const wo = makeFullWO({ quantity: new Prisma.Decimal(5), plannedQuantity: new Prisma.Decimal(9) });
+    mockPrisma.workOrder.findMany.mockResolvedValue([wo]);
+
+    const rows = await getPrint3DViewData();
+    expect(rows[0]!.quantity.toString()).toBe("9");
+  });
+
+  it("batch WO with batch.plannedQuantity shows batch planned", async () => {
+    const batch = { batchId: 7, plannedQuantity: new Prisma.Decimal(12), totalQuantity: new Prisma.Decimal(10) };
+    const m1 = makeFullWO({ workOrderId: 1, batchId: 7, quantity: new Prisma.Decimal(5), batch });
+    const m2 = makeFullWO({ workOrderId: 2, batchId: 7, quantity: new Prisma.Decimal(5), batch });
+    mockPrisma.workOrder.findMany.mockResolvedValue([m1, m2]);
+
+    const rows = await getPrint3DViewData();
+    expect(rows[0]!.quantity.toString()).toBe("12");
+  });
+
+  it("batch WO without plannedQuantity falls back to batch.totalQuantity", async () => {
+    const batch = { batchId: 7, plannedQuantity: null, totalQuantity: new Prisma.Decimal(10) };
+    const m1 = makeFullWO({ workOrderId: 1, batchId: 7, quantity: new Prisma.Decimal(5), batch });
+    const m2 = makeFullWO({ workOrderId: 2, batchId: 7, quantity: new Prisma.Decimal(5), batch });
+    mockPrisma.workOrder.findMany.mockResolvedValue([m1, m2]);
+
+    const rows = await getPrint3DViewData();
+    expect(rows[0]!.quantity.toString()).toBe("10");
+  });
 });

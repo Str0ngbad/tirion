@@ -498,3 +498,18 @@ describe("Children-gate cascade — WELD-first Assembly WO (invariants #5/#6)", 
     expect(toPromote[0]).toEqual({ stepId: 20, newState: "Ready" });
   });
 });
+
+// ─── getWeldViewData — effectivePlanned ───────────────────────────────────────
+
+describe("getWeldViewData — effectivePlanned quantity", () => {
+  it("standalone WO with plannedQuantity shows planned, not demand", async () => {
+    const { prisma } = await import("@/lib/db/client");
+    const { getWeldViewData } = await import("@/lib/weld/service");
+
+    const wo = { ...makeWO({ quantity: 5 }), plannedQuantity: new Prisma.Decimal(8), childWOs: [] };
+    vi.mocked(prisma.workOrder.findMany).mockResolvedValueOnce([wo] as any);
+
+    const rows = await getWeldViewData();
+    expect(rows[0]!.quantity.toString()).toBe("8");
+  });
+});
