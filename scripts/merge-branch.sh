@@ -1,0 +1,289 @@
+#!/usr/bin/env bash
+# scripts/merge-branch.sh — deterministic three-phase branch merge helper
+#
+# WHY THIS SCRIPT EXISTS
+# ----------------------
+# The feat/project-view merge (2026-12-02) skipped SOP §3.8 steps 3 and 5:
+# the branch was never pushed before the squash (later force-deleted, recoverable
+# only via reflog), and the hook-regenerated project_manifest.md was left
+# uncommitted before push. The SOP procedure was correct; judgment-based
+# execution was not. This script makes every non-commit step deterministic.
+#
+# COMMITS ARE NOT MADE INSIDE THIS SCRIPT — deliberately. Claude Code hooks
+# (PreToolUse gate, PostToolUse dispatch) match on the Bash command string
+# "git commit". A commit inside a shell script bypasses the reviewer, manifest/
+# tracker regeneration, deviation stubs, and the Phase-Close gate. The script
+# prints the exact commit command for Claude Code to run.
+#
+# USAGE
+# -----
+#   bash scripts/merge-branch.sh start  <type/kebab-name>
+#   bash scripts/merge-branch.sh prep   <branch> [--test-db-migrated]
+#   bash scripts/merge-branch.sh finish <branch>
+#
+# PHASES
+# ------
+#   start  — create a new branch from a clean main
+#   prep   — verify, push branch, squash onto main, print the commit command
+#   finish — push main, verify, delete local branch, print summary
+#
+# See SOP §3.8 for the full three-phase procedure.
+
+set -euo pipefail
+
+# ─── helpers ──────────────────────────────────────────────────────────────────
+
+run() {
+  echo "+ $*"
+  "$@"
+}
+
+stop() {
+  echo ""
+  echo "STOPPED: $1"
+  echo ""
+  exit 1
+}
+
+require_clean_tracked() {
+  if ! git diff --quiet || ! git diff --cached --quiet; then
+    stop "tracked files are modified or staged — commit or stash them first"
+  fi
+}
+
+# ─── start ────────────────────────────────────────────────────────────────────
+
+cmd_start() {
+  local branch="${1:-}"
+  if [[ -z "$branch" ]]; then
+    stop "usage: merge-branch.sh start <type/kebab-name>"
+  fi
+  if ! [[ "$branch" =~ ^(feat|fix|docs|chore|refactor|test)/[a-z0-9-]+$ ]]; then
+    stop "branch name '$branch' does not match ^(feat|fix|docs|chore|refactor|test)/[a-z0-9-]+$ — use kebab-case after the type prefix"
+  fi
+  require_clean_tracked
+  run git switch main
+  run git pull --ff-only origin main
+  run git switch -c "$branch"
+  echo ""
+  echo "Branch '$branch' created from main. Start work, then run:"
+  echo "  bash scripts/merge-branch.sh prep $branch"
+}
+
+# ─── prep ─────────────────────────────────────────────────────────────────────
+
+cmd_prep() {
+  local branch="${1:-}"
+  local test_db_migrated=0
+  shift || true
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --test-db-migrated) test_db_migrated=1 ;;
+      *) stop "unknown flag: $1" ;;
+    esac
+    shift
+  done
+
+  if [[ -z "$branch" ]]; then
+    stop "usage: merge-branch.sh prep <branch> [--test-db-migrated]"
+  fi
+
+  local current
+  current=$(git rev-parse --abbrev-ref HEAD)
+  if [[ "$current" != "$branch" ]]; then
+    stop "current branch is '$current', expected '$branch' — switch to it first"
+  fi
+  if [[ "$branch" == "main" ]]; then
+    stop "branch must not be main"
+  fi
+  require_clean_tracked
+
+  # 3. tsc + test suite
+  echo ""
+  echo "── Step 3: type-check and test suite ──"
+  run npx tsc --noEmit
+  run npm test
+
+  # 4. migration check
+  echo ""
+  echo "── Step 4: migration check ──"
+  local migration_diff
+  migration_diff=$(git diff --name-only "main...$branch" -- prisma/migrations)
+  if [[ -n "$migration_diff" ]]; then
+    if [[ "$test_db_migrated" -eq 0 ]]; then
+      echo ""
+      echo "New migrations on this branch:"
+      echo "$migration_diff"
+      stop "test Neon branch not migrated — run:
+  DIRECT_URL=<test-direct-url> npx prisma migrate deploy
+then re-run prep with --test-db-migrated"
+    else
+      echo "Migrations present; --test-db-migrated passed — continuing."
+    fi
+  else
+    echo "No migrations on this branch."
+  fi
+
+  # 5. push branch and verify
+  echo ""
+  echo "── Step 5: push branch ──"
+  run git push -u origin "$branch"
+  local remote_sha
+  remote_sha=$(git ls-remote origin "refs/heads/$branch" | awk '{print $1}')
+  if [[ -z "$remote_sha" ]]; then
+    stop "remote branch refs/heads/$branch not found after push — push failed silently"
+  fi
+  local local_sha
+  local_sha=$(git rev-parse "$branch")
+  if [[ "$remote_sha" != "$local_sha" ]]; then
+    stop "remote sha ($remote_sha) != local sha ($local_sha) — push did not propagate"
+  fi
+  echo "Remote branch verified: origin/$branch @ $remote_sha"
+
+  # 6. switch to main, pull, squash-merge
+  echo ""
+  echo "── Step 6: switch to main, pull, squash-merge ──"
+  run git switch main
+  run git pull --ff-only origin main
+  if ! run git merge --squash "$branch"; then
+    stop "squash merge had conflicts — resolve or abort with: git reset --merge"
+  fi
+
+  # 7. write MERGE_BODY.txt
+  echo ""
+  echo "── Step 7: write .git/MERGE_BODY.txt ──"
+  {
+    echo "Squash of $branch:"
+    git log --reverse --format='%h %s' "main..$branch"
+  } > .git/MERGE_BODY.txt
+  echo "Wrote .git/MERGE_BODY.txt:"
+  cat .git/MERGE_BODY.txt
+
+  # 8. print commit command
+  echo ""
+  echo "────────────────────────────────────────────────────────────────"
+  echo "NEXT: Claude Code runs this commit (do NOT run it inside a script):"
+  echo ""
+  echo '  git commit -m "<type(scope): subject>" -m "$(cat .git/MERGE_BODY.txt)"'
+  echo ""
+  echo "Replace <type(scope): subject> with the squash commit subject."
+  echo "To close a phase, append a Phase-Close: <N> trailer line in the body."
+  echo ""
+  echo "After the commit, run:"
+  echo "  bash scripts/merge-branch.sh finish $branch"
+  echo "────────────────────────────────────────────────────────────────"
+}
+
+# ─── finish ───────────────────────────────────────────────────────────────────
+
+cmd_finish() {
+  local branch="${1:-}"
+  if [[ -z "$branch" ]]; then
+    stop "usage: merge-branch.sh finish <branch>"
+  fi
+
+  # 1. must be on main and ahead of origin/main
+  local current
+  current=$(git rev-parse --abbrev-ref HEAD)
+  if [[ "$current" != "main" ]]; then
+    stop "must be on main (currently on '$current') — run: git switch main"
+  fi
+  local ahead
+  ahead=$(git rev-list --count origin/main..main)
+  if [[ "$ahead" -lt 1 ]]; then
+    stop "main is not ahead of origin/main — has the squash commit been made?"
+  fi
+
+  # 2. check for regenerated manifest/tracker
+  local regenerated=()
+  for f in project_manifest.md project_tracker.md; do
+    if ! git diff --quiet -- "$f" || ! git diff --cached --quiet -- "$f"; then
+      regenerated+=("$f")
+    fi
+  done
+  if [[ ${#regenerated[@]} -gt 0 ]]; then
+    local files_list
+    files_list=$(printf '%s ' "${regenerated[@]}")
+    stop "hook-regenerated files are uncommitted: $files_list
+Commit them via Claude Code (do NOT run this inside a script):
+  git add $files_list && git commit -m \"chore(manifest): regenerate after $branch merge\"
+Then re-run: bash scripts/merge-branch.sh finish $branch"
+  fi
+
+  # 3. any other modified/staged tracked files?
+  if ! git diff --quiet || ! git diff --cached --quiet; then
+    echo "Unexpected modified/staged tracked files:"
+    git status --short
+    stop "commit or stash the above files, then re-run finish"
+  fi
+
+  # 4. verify remote branch still exists and sha matches
+  local remote_sha
+  remote_sha=$(git ls-remote origin "refs/heads/$branch" | awk '{print $1}')
+  if [[ -z "$remote_sha" ]]; then
+    stop "remote branch origin/$branch not found — do NOT delete the local branch; push it first with: git push -u origin $branch"
+  fi
+  local local_sha
+  local_sha=$(git rev-parse "$branch" 2>/dev/null || echo "")
+  if [[ -z "$local_sha" ]]; then
+    # local branch already deleted; remote still exists, that's fine
+    echo "Local branch '$branch' already deleted; remote exists at $remote_sha — OK."
+  elif [[ "$remote_sha" != "$local_sha" ]]; then
+    stop "remote sha ($remote_sha) != local branch sha ($local_sha) — push the branch before finishing"
+  fi
+
+  # 5. push main and verify
+  echo ""
+  echo "── Step 5: push main ──"
+  run git push origin main
+  local origin_main_sha
+  origin_main_sha=$(git ls-remote origin refs/heads/main | awk '{print $1}')
+  local local_main_sha
+  local_main_sha=$(git rev-parse main)
+  if [[ "$origin_main_sha" != "$local_main_sha" ]]; then
+    stop "origin/main ($origin_main_sha) != local main ($local_main_sha) after push"
+  fi
+  echo "origin/main verified: $origin_main_sha"
+
+  # 6. delete local branch
+  echo ""
+  echo "── Step 6: delete local branch ──"
+  if git rev-parse --verify "$branch" &>/dev/null; then
+    run git branch -D "$branch"
+  else
+    echo "Local branch '$branch' already deleted — skipping."
+  fi
+
+  # 7. summary
+  echo ""
+  echo "────────────────────────────────────────────────────────────────"
+  echo "MERGE COMPLETE"
+  echo "  main sha:          $local_main_sha"
+  echo "  origin/main sha:   $origin_main_sha"
+  echo "  remote branch:     origin/$branch retained at $remote_sha"
+  echo ""
+  echo "Owner: verify the Vercel production deployment for $local_main_sha."
+  echo "────────────────────────────────────────────────────────────────"
+}
+
+# ─── dispatch ─────────────────────────────────────────────────────────────────
+
+main() {
+  local cmd="${1:-}"
+  shift || true
+  case "$cmd" in
+    start)  cmd_start  "$@" ;;
+    prep)   cmd_prep   "$@" ;;
+    finish) cmd_finish "$@" ;;
+    *)
+      echo "Usage: bash scripts/merge-branch.sh <start|prep|finish> <branch> [flags]"
+      echo ""
+      echo "  start  <type/kebab-name>              create branch from clean main"
+      echo "  prep   <branch> [--test-db-migrated]  verify, push, squash onto main"
+      echo "  finish <branch>                        push main, clean up"
+      exit 1
+      ;;
+  esac
+}
+
+main "$@"
