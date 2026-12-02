@@ -11,6 +11,10 @@
 # Exit-code discipline: 2 = block; 0 = allow. NEVER exit 1. Fall-through = 0.
 # This hook fires on EVERY Bash call; fast-path to exit 0 for non-commit commands.
 #
+# Anchored commit match (fix: ac48d26/c519a0f, 2026-12-02):
+#   Uses a bash regex instead of grep so "git commit" inside heredoc/echo
+#   text does not trigger the gates. Pattern allows "cd X && git commit".
+#
 # Test overrides (for isolation):
 #   DEVIATIONS_FILE=<path>    override the DEVIATIONS.md path
 #   PHASE_CHECKS_FILE=<path>  override the PHASE_CHECKS.md path
@@ -24,8 +28,8 @@ PHASE_CHECKS="${PHASE_CHECKS_FILE:-${REPO_ROOT}/PHASE_CHECKS.md}"
 STDIN=$(cat)
 COMMAND=$(echo "$STDIN" | jq -r '.tool_input.command' 2>/dev/null || echo "")
 
-# Fast-path: only gate on git commit commands
-if ! echo "$COMMAND" | grep -q 'git commit'; then
+# Fast-path: only gate on real git commit invocations (anchored regex).
+if ! [[ "$COMMAND" =~ (^|[;&|][[:space:]]*)git[[:space:]]+commit([[:space:]]|$) ]]; then
   exit 0
 fi
 

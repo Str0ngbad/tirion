@@ -1,6 +1,10 @@
 #!/bin/bash
 # update_manifest.sh — regenerates project_manifest.md at the repo root.
 # Invoked by the PostToolUse hook after every git commit.
+#
+# Atomic write: output is built into a temp file (OUT.tmp.PID), then
+# mv -f'd into place. This prevents truncation if a concurrent or nested
+# dispatch fires mid-write (incident: ac48d26/c519a0f, 2026-12-02).
 
 set -uo pipefail
 
@@ -215,6 +219,9 @@ DOCS
   done
   echo ""
 
-} > "$OUT"
+TMP="${OUT}.tmp.$$"
+trap 'rm -f "$TMP"' EXIT
+
+} > "$TMP" && mv -f "$TMP" "$OUT"
 
 echo "project_manifest.md updated (commit ${COMMIT_HASH})." >&2
