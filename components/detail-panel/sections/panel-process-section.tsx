@@ -20,7 +20,6 @@ import {
 import { useSetOperatorAssignment } from "@/lib/api/machining";
 import { useUpdateAssemblySubStatus, useAssemblySubStatuses, useCreateAssemblerReviewFlag, useResolveAssemblerReviewFlag, type AssemblySubStatus } from "@/lib/api/assembly";
 import { useSetPrint3DOperator } from "@/lib/api/print-3d";
-import { CURRENT_USER_ROLE } from "@/lib/api/client";
 import { useUsers } from "@/lib/api/users";
 import { useReconcileStock } from "@/lib/api/stock-fulfillment";
 import { useQueryClient } from "@tanstack/react-query";
@@ -1079,7 +1078,7 @@ function AssemblerReviewFlagSection({
   const [resolutionNoteInput, setResolutionNoteInput] = useState("");
   const createFlag = useCreateAssemblerReviewFlag();
   const resolveFlag = useResolveAssemblerReviewFlag();
-  const isManagerOrAdmin = CURRENT_USER_ROLE === "Manager" || CURRENT_USER_ROLE === "Admin";
+  const isManagerOrAdmin = true; // role enforcement deferred to Rev 2 — see ADR-016
 
   const openFlag = data.openAssemblerReviewFlag;
 

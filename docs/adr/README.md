@@ -12,7 +12,7 @@ For the rationale behind using ADRs and the format used here, see [ADR-001](./AD
 - **Superseded** — replaced by a later ADR; the file remains in place for historical reference.
 - **Deprecated** — the decision is no longer applied but has not been formally replaced.
 
-All ADRs in Rev 1 are currently Accepted.
+ADR-008 is Accepted with enforcement claims superseded by ADR-016. All other ADRs are currently Accepted.
 
 ## Index
 
@@ -31,6 +31,8 @@ All ADRs in Rev 1 are currently Accepted.
 | [011](./ADR-011-neon-branches-for-isolation.md) | Neon Branches for Dev/Test/Prod | Accepted | Three Neon database branches (`main`, `dev`, `test`) replace planned Docker Compose; migrations flow dev → main → test via standard Prisma commands. |
 | [012](./ADR-012-commits-via-claude-code.md) | All Commits Routed Through Claude Code | Accepted | All Rev 1 commits go through Claude Code's commit workflow so `PostToolUse` hooks fire; recovery path documented for direct-terminal commits when unavoidable. |
 | [013](./ADR-013-cross-surface-navigation.md) | Cross-surface navigation via layered modals | Accepted | 2026-05-31 |
+| [015](./ADR-015-view-endpoints-for-management-screens.md) | Screen-shaped GET Endpoints for Management View Screens | Accepted | Single server-shaped endpoint per management screen; all derivation logic runs server-side before serialization. |
+| [016](./ADR-016-role-enforcement-deferred-to-rev2.md) | Role Enforcement Deferred to Rev 2 | Accepted | Server-side role checks and X-User-Role header removed from Rev 1; role enforcement deferred to Rev 2 alongside real authentication. Supersedes ADR-008 enforcement claims. |
 
 ## Adding a new ADR
 

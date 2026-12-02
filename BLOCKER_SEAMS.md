@@ -134,6 +134,21 @@ Phase 9 wires a checklist rather than re-deriving each lens cold.
 
 ---
 
+## Project View cross-lens patch-back (Phase 9)
+
+The Project View `isBlocked` and `blockerSummary` fields are derived from the
+`Blocker` table (Phase 9). Until Phase 9 lands and blockers can be created, the
+`blockerByWoId` and `blockerByBatchId` maps will always be empty and all rows
+will show `isBlocked: false`. No seam guard is needed here because the query
+pattern is already correct — there simply won't be any rows.
+
+**Phase 9 patch-back checklist for Project View:**
+- Verify `blockerByWoId` and `blockerByBatchId` lookups produce correct
+  `isBlocked` / `blockerSummary` values when real blockers exist.
+- Add `blockerSummary.note` once `Blocker.note` lands (see Schema gaps below).
+
+---
+
 ## Assembly (Phase 8)
 
 - **blockAssembly, operator-initiated** (assembly defect / missing component / rework — note +
@@ -149,3 +164,24 @@ Phase 9 wires a checklist rather than re-deriving each lens cold.
   will appear in the grid once the blocker subsystem lands.
 - **Trigger:** Phase 9 blocker subsystem lands. Replace `blockAssembly` and
   `AssemblyBlockerCreationNotAvailableError` throw in `completeAssembly` with real blocker creation.
+
+---
+
+## Schema gaps (Phase 9 prerequisites)
+
+### Blocker.note — creation note column missing
+
+**Spec requirement (BLK-1):** Blocker creation requires a creation note (the
+reason the operator is raising the blocker).
+
+**Current schema:** `Blocker` has only `resolutionNote: String?` — there is no
+creation note column. The `blockerSummary.note` field on `ProjectViewRow` was
+removed (Cycle 2a fix-up) because it cannot be populated without this column.
+
+**Resolution required at start of Workstream 3:** either add `Blocker.note`
+via a migration, or decide to source the creation note from the AuditLog entry
+created at blocker-creation time. Owner decision pending.
+
+**Impact:** `blockerSummary` will not include a note field until this gap is
+resolved. No seam guard is active; this is a spec/schema discrepancy to resolve
+before the blocker creation endpoints are built.

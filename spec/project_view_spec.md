@@ -146,7 +146,7 @@ default. The complete column set:
 | Due Date | Project.dueDate (denormalized) | Project Due Date — denormalized to WorkOrder for query efficiency |
 | Last Activity Date | derived from latest AuditLog | Latest AuditLog timestamp across the WO, its steps, and its ProductionBatch when batched (batch actions log batch-scoped only). Surfaces staleness — "how long has this been sitting?" |
 | Material | Part.materialSpec.materialName | Supports material-driven queries |
-| Stock Size | Part.materialSpec.stockSize | |
+| Stock Size | Part.stockSize | Tier 1 reconciliation: schema stores stockSize directly on Part, not on MaterialSpec |
 | Vendor | WorkOrder.vendorOverrideId ?? Part.defaultVendor | Vendor-driven queries. Shows the WO-level override when set, otherwise the Part's default vendor |
 | Material ETA | SupplyOrderLine.eta ?? SupplyOrder.expectedEta via SupplyOrderLineAllocation | ETA inherited from the WO's supply order line (DEVIATIONS.md 2026-11-27). Never WorkOrder.eta. Visual treatment: "Received" = WO's Receive step is Complete (struck-through/grayed); outstanding ETAs display normally |
 | Cumulative Demand | derived: sum of WorkOrder.quantity across ALL Open WOs for this PartID | Cross-project demand awareness — surfaces consolidation opportunities outside Batching. Computed across ALL WOs with status=Open for the PartID, independent of view filters. Excludes Unreleased, Complete, Cancelled |
