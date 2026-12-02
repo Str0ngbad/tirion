@@ -63,7 +63,7 @@ If reverted (the deviation turned out to be wrong), explain.]
 **Spec section:** spec/project_view_spec.md
 **Discovered by:** Owner decision, 2026-12-01
 **Status:** Resolved-Spec-Updated
-**Commit:** (populated by commit hook)
+**Commit:** ef6cf00
 
 ### Items reconciled
 
