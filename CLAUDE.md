@@ -345,8 +345,12 @@ Solo development uses a simplified flow:
 
 - `main` is the long-lived branch; always deployable
 - Feature work happens on short-lived feature branches: `feat/stock-fulfillment-release`, `fix/batch-cascade-bug`
-- Merge feature branches via squash-merge to keep `main` history clean
+- Merge feature branches via **local squash-merge run by Claude Code** — never via the GitHub UI (bypasses hooks)
 - Branch names use kebab-case after the type prefix
+
+The authoritative merge procedure — including the full step-by-step, the
+test-branch migration step, the squash commit format, and the manifest
+regeneration check — is in **SOP §3.8**.
 
 For multi-step features, use feature branches even though you're working
 solo — it gives you a clean rollback point and a single commit on `main`

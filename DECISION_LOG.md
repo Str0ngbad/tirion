@@ -70,3 +70,21 @@ portfolio document is built from this retrospectively.
 - `OPEN_DECISIONS.md` OD-1 partial-decision note added (2026-12-01, Phase 9 orientation)
 - `spec/project_view_spec.md` — White Flag indicator and "Open Supply Order Exceptions" filter already present; no text change required
 - Full surfacing to remaining lenses tracked in OD-1 remaining portion (Phase 9 close patch-back pass)
+
+
+---
+
+## Entry 6 — Local squash-merge via Claude Code; main-only Vercel builds; feature branches retained on origin
+
+**Decision:** All branch merges are local squash-merges executed by Claude Code (never via the GitHub UI). Vercel builds `main` only (Preview deploys disabled via Ignored Build Step). Remote feature branches are retained after local deletion.
+
+**Reasoning:**
+- **GitHub-UI merges bypass per-commit hooks** (PostToolUse / Bash → `dispatch.sh`). Prior to this decision, a UI merge left `project_manifest.md` and `project_tracker.md` stale until a manual recovery commit (`17c03fb`). Requiring Claude Code as the merge executor ensures the hook chain fires for every squash commit.
+- **Preview builds cannot run without a Preview database.** Vercel Preview builds were triggering on every pushed feature branch and failing — no Preview Neon branch exists. Disabling them via Ignored Build Step (owner decision 2026-12-01) eliminates the noise. `main` push → production deploy is the only Vercel path.
+- **Remote branch retention.** Squash-merging rewrites history: the branch's individual commit hashes no longer appear in `main`'s log. DEVIATIONS.md and DECISION_LOG.md cite those hashes as receipts. Retaining remote branches keeps the hashes reachable on origin so the receipts remain resolvable.
+
+**Receipt:**
+- `handoff_brief_2026-12-01_phase9.md` gotchas 1–3 — surfaced the three problems (UI-merge hook bypass, Preview build failures, remote-branch-deletion risk)
+- `17c03fb` — manual manifest regeneration commit, the concrete incident that proved the hook-bypass problem
+- `SOP.md §3.8` — authoritative step-by-step procedure (added 2026-12-02)
+- `CLAUDE.md "Branch Strategy"` — updated to point to SOP §3.8 and name Claude Code as the executor

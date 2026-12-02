@@ -272,6 +272,51 @@ the right time rather than being silently forgotten.
 
 ---
 
+### 3.8 Branch, Merge & Deploy
+
+**Mental model:** local (Claude Code commits; hooks run only here) → GitHub origin
+(backup) → Vercel (push to `main` = production deploy: `migrate deploy`, seed,
+build). Vercel builds `main` only; Preview deploys are disabled via Ignored Build
+Step (owner decision, 2026-12-01) — avoids Preview builds that cannot run without
+a Preview database.
+
+**Start a branch:**
+
+```bash
+git switch main
+git pull --ff-only origin main
+git switch -c <type>/<kebab-name>
+```
+
+**Merge a branch** (all steps run by Claude Code, never the GitHub UI):
+
+1. Full test suite green on the branch.
+2. If the branch adds a migration: apply to the test Neon branch:
+   `DIRECT_URL=<test-direct-url> npx prisma migrate deploy`
+3. `git push -u origin <branch>` — backup; keeps commit hashes cited in
+   DEVIATIONS/DECISION_LOG reachable on origin.
+4. `git switch main; git pull --ff-only origin main`
+5. `git merge --squash <branch>` — then commit with one Conventional Commit
+   whose body lists "Squash of <branch>:" followed by branch commit hashes +
+   subjects.
+6. `git status` — if `project_manifest.md` / `project_tracker.md` changed
+   (hook regeneration), commit them separately:
+   `chore(manifest): regenerate after <branch> merge`
+7. `git push origin main` — production deploy.
+8. `git branch -D <branch>` — local only. Remote branch is retained.
+9. Owner verifies the Vercel deployment succeeded.
+
+**Never:**
+- Merge in the GitHub UI (bypasses per-commit hooks; leaves manifest/tracker stale).
+- Push `main` with uncommitted regenerated artifacts.
+- Delete remote feature branches (hashes cited in DEVIATIONS/DECISION_LOG must stay reachable).
+
+**Recovery:** If a merge ever happens outside Claude Code, run
+`update_manifest.sh` and `update_tracker.sh` manually and commit the result
+(see ADR-012).
+
+---
+
 ## 4. The Tracking Docs (Filing Taxonomy)
 
 Each artifact answers a different question. An item belongs in exactly one.
