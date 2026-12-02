@@ -88,3 +88,17 @@ portfolio document is built from this retrospectively.
 - `17c03fb` — manual manifest regeneration commit, the concrete incident that proved the hook-bypass problem
 - `SOP.md §3.8` — authoritative step-by-step procedure (added 2026-12-02)
 - `CLAUDE.md "Branch Strategy"` — updated to point to SOP §3.8 and name Claude Code as the executor
+
+---
+
+## Entry 7 — Role enforcement deferred to Rev 2
+
+**Decision:** Server-side role checks and the client-supplied `X-User-Role` header are removed from Rev 1. All endpoints are open to any `X-User-Id`. Role enforcement is deferred to Rev 2, where it will be built on real authentication. `X-User-Id` is kept for AuditLog attribution.
+
+**Reasoning:** The existing enforcement was illusory — a client can send any role header without verification. The checks added maintenance overhead (every gated endpoint required a client-server role-claim contract) for zero real security benefit. ADR-008 stated role checks "are enforced server-side" but that claim was always contingent on trusted identity, which Rev 1 deliberately does not establish. ADR-016 supersedes that claim and removes the checks. When Rev 2 adds real authentication, role enforcement can be added with actual security guarantees.
+
+**Receipt:**
+- `docs/adr/ADR-016-role-enforcement-deferred-to-rev2.md` — full rationale and supersession notice
+- `docs/adr/ADR-008-manual-user-selection.md` — status note added pointing to ADR-016
+- `BUILD_ROADMAP.md §"Authentication and authorization"` — auth line updated to reference ADR-016
+- Affected files: `lib/api/client.ts`, `app/api/v1/assembly/wos/[id]/flag/resolve/route.ts`, `app/api/v1/purchasing/wos/[id]/vendor/route.ts`, `components/detail-panel/sections/panel-definition-flags.tsx`, `components/detail-panel/sections/panel-process-section.tsx`

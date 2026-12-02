@@ -1,6 +1,6 @@
 # ADR-008: Manual User Selection in Rev 1, No Authentication
 
-**Status:** Accepted
+**Status:** Accepted — enforcement claims superseded by ADR-016
 **Date:** 2026-05-19
 **Phase:** 0
 
@@ -26,6 +26,9 @@ user's role in the database, but nothing prevents a user from selecting a
 different identity.
 
 ## Consequences
+
+**Note:** ADR-016 (2026-12-02) supersedes the role-enforcement claims in this ADR.
+Server-side role checks have been removed from Rev 1; see ADR-016 for the rationale.
 
 **Positive:**
 

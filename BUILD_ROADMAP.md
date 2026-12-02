@@ -593,8 +593,9 @@ These apply across all phases, not just specific ones.
 
 ### Authentication and authorization
 
-Rev 1 has no real auth — manual user selection. Permissions are enforced at
-the API layer based on the selected user's role. Rev 2 will add real auth.
+Rev 1 has no real auth — manual user selection. Role enforcement is deferred
+to Rev 2 — see ADR-016. `X-User-Id` is kept for AuditLog attribution.
+Rev 2 will add real auth and role checks built on verified identity.
 
 ### AuditLog discipline
 
