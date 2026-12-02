@@ -134,6 +134,22 @@ Phase 9 wires a checklist rather than re-deriving each lens cold.
 
 ---
 
+## Project View cross-lens patch-back (Phase 9)
+
+The Project View `isBlocked` and `blockerSummary` fields are derived from the
+`Blocker` table (Phase 9). Until Phase 9 lands and blockers can be created, the
+`blockerByWoId` and `blockerByBatchId` maps will always be empty and all rows
+will show `isBlocked: false`. No seam guard is needed here because the query
+pattern is already correct — there simply won't be any rows.
+
+**Phase 9 patch-back checklist for Project View:**
+- Verify `blockerByWoId` and `blockerByBatchId` lookups produce correct
+  `isBlocked` / `blockerSummary` values when real blockers exist.
+- Add `blockerSummary.note` once a note field lands on the `Blocker` model
+  (currently hardcoded `null` per schema — no note field in Rev 1).
+
+---
+
 ## Assembly (Phase 8)
 
 - **blockAssembly, operator-initiated** (assembly defect / missing component / rework — note +
