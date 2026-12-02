@@ -101,6 +101,7 @@
 - app/api/v1/procurement-categories/[id]/route.ts — route handlers: GET,PATCH
 - app/api/v1/procurement-categories/reorder/route.ts — route handlers: POST
 - app/api/v1/procurement-categories/route.ts — route handlers: GET,POST
+- app/api/v1/project-view/route.ts — route handlers: GET
 - app/api/v1/projects/[projectId]/archive/route.ts — route handlers: POST
 - app/api/v1/projects/[projectId]/compile/route.ts — route handlers: POST
 - app/api/v1/projects/[projectId]/route.ts — route handlers: DELETE,GET,PATCH
@@ -340,7 +341,7 @@
 - lib/api/blacken.ts — exports: useBlackenViewData,useBlockBlacken,useReceiveFromBlackener,useSendToBlackener
 - lib/api/bom.ts — exports: useAddBomChild,useBomTree,useBulkRemoveBomChildren,useRemoveBomChild,useUpdateBomQuantity
 - lib/api/client-error.ts
-- lib/api/client.ts — exports: CURRENT_USER_ID,CURRENT_USER_ROLE,apiFetch
+- lib/api/client.ts — exports: CURRENT_USER_ID,apiFetch
 - lib/api/detail-panel.ts — exports: useAddStepNote,useAddWONote,useBatchDetail,useEditWONote,useStepNotes,useVendorList,useWorkOrderDetail
 - lib/api/distribution.ts — exports: useBlockDistribution,useDistribute,useDistributionViewData
 - lib/api/errors.ts — exports: handleApiError
@@ -451,6 +452,9 @@
 - lib/procurement-categories/schemas.ts — exports: CreateProcurementCategorySchema,ListProcurementCategoriesQuerySchema,ProcurementCategoryWithCountsSchema,ProcurementCategoryWithPartsSchema,UpdateProcurementCategorySchema
 - lib/procurement-categories/service.ts — exports: createProcurementCategory,deactivateProcurementCategory,getProcurementCategory,listProcurementCategories,reactivateProcurementCategory,reorderProcurementCategories,updateProcurementCategory
 - lib/procurement-categories/types.ts
+- lib/project-view/derivations.ts — exports: deriveBomOrder,deriveCompletedQty,deriveHasBlockedDescendants,deriveStatusSignal
+- lib/project-view/service.ts — exports: getProjectViewData
+- lib/project-view/types.ts
 - lib/projects/schemas.ts — exports: AddTopLevelItemSchema,CreateProjectSchema,ListProjectsQuerySchema,UpdateProjectSchema,UpdateTopLevelItemSchema
 - lib/projects/service.ts — exports: addTopLevelItem,archiveProject,compileProject,createProject,deleteProject,getProjectById,getProjects,removeTopLevelItem,updateProject,updateTopLevelItem,validateProject
 - lib/purchasing/display.ts — exports: purchaseStepDisplayLabel
@@ -570,6 +574,8 @@
 - tests/paint-service.test.ts
 - tests/planned-quantity.test.ts
 - tests/print-3d-service.test.ts
+- tests/project-view-derivations.test.ts
+- tests/project-view-service.test.ts
 - tests/purchasing-on-hand.test.ts
 - tests/purchasing-service.test.ts
 - tests/receiving-service.test.ts
