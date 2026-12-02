@@ -508,43 +508,52 @@ Build the remaining process-specific execution lenses per their specs.
 
 ## Phase 9 — Project View / WIP Details + Batching Open Row Validation
 
-Build per `spec/project_view_spec.md` and the Active Project portion of
-`spec/project_creation_view_spec.md`. Also completes the deferred Open
-Production Row validation from Phase 5.
+Build per `spec/project_view_spec.md`, `spec/operations_lens_spec.md`, and the
+Active Project portion of `spec/project_creation_view_spec.md`. Also completes
+the deferred Open Production Row validation from Phase 5.
 
 Both workstreams require live WIP data flowing through execution views,
 which is why they are co-located here after Phase 8.
 
-**Tasks:**
-- Project View grid with all Rev 1 columns
-- Project Key configuration area
-- Status column with single-signal logic
-- Routing Grid (Compact/Expanded) with anchor view
-- Filter/Find search modes
-- Indent rule implementation
-- Per-column visibility (localStorage persistence)
-- Inline edits and state-change modal
-- From-stock prompt logic
-- Inferred-skip logic
-- Skip-and-Fulfill recovery action with descendant constraint
-- Return to Stock (Primitive 3) with cascade reverse
-- Active Project Summary surface in Project Creation View
-- Project Archive (Active and Complete)
-- Blocker workflows per `spec/blocker_spec.md` (creation, Pending Resolution,
-  Resolution types, preBlockerState capture/restore)
-- **Batching Open Row validation** (deferred from Phase 5): headroom calculation
-  against Case 1/2/3 production state, chip-drop eligibility enforcement onto
-  Open rows
+**Workstream order:**
+
+1. **Project View read surface + inline edits** — grid, columns, Project Key,
+   Status column, Routing Grid (Compact/Expanded), anchor view, Filter/Find
+   search, indent rule, per-column visibility, side panel, inline edits
+   (Priority, Sub-status dropdown+note, Vendor override)
+2. **Operations Lens read surface** — per `spec/operations_lens_spec.md`;
+   cross-process view organized by shop flow rather than project
+3. **Blocker subsystem + primitives** — per `spec/blocker_spec.md` (creation,
+   Pending Resolution, Resolution types, preBlockerState capture/restore),
+   surfaced through Project View and Operations Lens (shared Blocker panel +
+   state-edit modal); all five management primitives (Loss, Rollback, Return to
+   Stock, WO Split, Cancel) plus from-stock prompt, inferred skips, and
+   Skip-and-Fulfill; then wire each lens seam per BLOCKER_SEAMS.md
+4. **Batching Open Row validation** (deferred from Phase 5) — headroom
+   calculation against Case 1/2/3 production state, chip-drop eligibility
+   enforcement onto Open rows. OD-5 (Case 3 re-derivation) must be resolved
+   before this workstream begins — see OPEN_DECISIONS.md
+5. **Active Project Summary + Archive** — Active Project Summary surface in
+   Project Creation View; Project Archive (Active and Complete)
+6. **Phase-close gate** — review OPEN_DECISIONS.md entries anchored to Phase 9
+   close (currently OD-1, OD-4, OD-5, OD-6) and decide each; run downstream-
+   state assertion; write PHASE_CHECKS.md PASS line
+
+**Phase 9 close patch-back pass:** once blockers, flags, WO Split, and Supply
+Order Exception visibility are built and wired in Project View and Operations
+Lens, push these capabilities back into the execution lenses that deferred
+them (see BLOCKER_SEAMS.md for the full wiring checklist per lens).
 
 **Exit criteria:**
 - Project View functional end-to-end with live WIP data
-- All four primitives (Loss, Rollback, Return to Stock, WO Split) work correctly
+- Operations Lens functional (read surface + anchor view)
+- All five primitives (Loss, Rollback, Return to Stock, WO Split, Cancel) work correctly
 - Active Project Summary and Archive workflows complete
-- Blocker lifecycle works end-to-end
+- Blocker lifecycle works end-to-end; all lens seams wired
 - Batching Open Row chip acceptance correctly enforces headroom rules
 
 Before closing Phase 9: review OPEN_DECISIONS.md entries anchored to Phase 9 close
-(currently OD-1, Supply Order Exception visibility) and decide each.
+(currently OD-1, OD-4, OD-5, OD-6) and decide each.
 
 ---
 
@@ -657,7 +666,7 @@ Update this section as phases complete.
 | Phase 6 | ✅ Done | Purchasing Lens — fully built, ~110 assertions, all routes and page present, On Hand skip fix landed, Bar-2 verified (Purchase→Complete/Skipped, Receive→Ready/Skipped, SO+allocations feed Receiving candidacy correctly) |
 | Phase 7 | ✅ Done | Receiving Lens — fully built (card/panel UI, state machine, stagedAt, uniform CompletedQty). ~50 backend assertions; squash-merged 967dd2a. |
 | Phase 8 | ✅ Done | Machining, Blacken, Paint, 3D Print, Assembly, Weld, Distribution lenses — all built, tested, and squash-merged 967dd2a. Operations Lens deferred to Phase 9 (requires Project View scaffold first). |
-| Phase 9 | 🔄 Next | Project View / WIP details + Batching Open Row validation + Operations Lens. Phase-9-close review gate: see OPEN_DECISIONS.md (OD-1). |
+| Phase 9 | 🔄 In Progress | Project View / WIP details + Operations Lens + Blocker subsystem + Batching Open Row validation + Active Project Summary + Archive. Phase-9-close review gate: see OPEN_DECISIONS.md (OD-1, OD-4, OD-5, OD-6). |
 | Phase 10 | Not started | Deferred active project features (Add Top-Level Item, Due Date cascade) + Polish and Acceptance |
 
 ---

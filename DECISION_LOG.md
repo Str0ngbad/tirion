@@ -57,3 +57,34 @@ portfolio document is built from this retrospectively.
 - `8df2537` — `fix(purchasing): batch vendor override cascade — write all members, delete uniform read rule` — establishes member-level storage with atomic cascade; adds `schema.prisma` comment on `WorkOrder.vendorOverrideId` explaining the level-of-meaning principle ("Contrast with plannedQuantity/priority/dueDate, which are batch aggregates with no meaningful per-member share and live on ProductionBatch accordingly")
 - `dd2e6b0` — `feat(purchasing): add wo-level vendor override — schema, service, route, tests` — initial vendor override added to `WorkOrder`, not `ProductionBatch` (the placement decision made at schema introduction)
 - `prisma/schema.prisma` — `WorkOrder.vendorOverrideId` field comment (lines ~225–228) — authoritative inline statement of the level-of-meaning principle
+
+---
+
+## Entry 5 — OD-1 partial decision: White Flag / Supply Order Exception in Project View is Rev 1
+
+**Decision:** White Flag indicator and "Open Supply Order Exceptions" filter are confirmed in Rev 1 scope for Project View. Surfacing in Purchasing, Receiving, and Operations Lens is deferred to the Phase 9 close patch-back pass.
+
+**Reasoning:** The backend (`setLineException`, `clearLineException`, `app/api/v1/receiving/lines/[id]/exception`) and terminology (`hasException` field, White Flag indicator, `terminology_lock.md` Cluster 9) are already built. Project View wiring is a UI-only task. The remaining lenses (Purchasing, Receiving, Operations) are grouped into the Phase 9 close patch-back pass that pushes all cross-cutting capabilities back into execution lenses at once — deferring them together avoids piecemeal wiring across the phase.
+
+**Receipt:**
+- `OPEN_DECISIONS.md` OD-1 partial-decision note added (2026-12-01, Phase 9 orientation)
+- `spec/project_view_spec.md` — White Flag indicator and "Open Supply Order Exceptions" filter already present; no text change required
+- Full surfacing to remaining lenses tracked in OD-1 remaining portion (Phase 9 close patch-back pass)
+
+
+---
+
+## Entry 6 — Local squash-merge via Claude Code; main-only Vercel builds; feature branches retained on origin
+
+**Decision:** All branch merges are local squash-merges executed by Claude Code (never via the GitHub UI). Vercel builds `main` only (Preview deploys disabled via Ignored Build Step). Remote feature branches are retained after local deletion.
+
+**Reasoning:**
+- **GitHub-UI merges bypass per-commit hooks** (PostToolUse / Bash → `dispatch.sh`). Prior to this decision, a UI merge left `project_manifest.md` and `project_tracker.md` stale until a manual recovery commit (`17c03fb`). Requiring Claude Code as the merge executor ensures the hook chain fires for every squash commit.
+- **Preview builds cannot run without a Preview database.** Vercel Preview builds were triggering on every pushed feature branch and failing — no Preview Neon branch exists. Disabling them via Ignored Build Step (owner decision 2026-12-01) eliminates the noise. `main` push → production deploy is the only Vercel path.
+- **Remote branch retention.** Squash-merging rewrites history: the branch's individual commit hashes no longer appear in `main`'s log. DEVIATIONS.md and DECISION_LOG.md cite those hashes as receipts. Retaining remote branches keeps the hashes reachable on origin so the receipts remain resolvable.
+
+**Receipt:**
+- `handoff_brief_2026-12-01_phase9.md` gotchas 1–3 — surfaced the three problems (UI-merge hook bypass, Preview build failures, remote-branch-deletion risk)
+- `17c03fb` — manual manifest regeneration commit, the concrete incident that proved the hook-bypass problem
+- `SOP.md §3.8` — authoritative step-by-step procedure (added 2026-12-02)
+- `CLAUDE.md "Branch Strategy"` — updated to point to SOP §3.8 and name Claude Code as the executor
