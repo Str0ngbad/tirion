@@ -519,15 +519,16 @@ which is why they are co-located here after Phase 8.
 
 1. **Project View read surface + inline edits** — grid, columns, Project Key,
    Status column, Routing Grid (Compact/Expanded), anchor view, Filter/Find
-   search, indent rule, per-column visibility, inline edits (Priority,
-   Sub-status dropdown+note, Vendor override), state-change modal, from-stock
-   prompt, inferred-skip logic, Skip-and-Fulfill, Return to Stock, side panel
+   search, indent rule, per-column visibility, side panel, inline edits
+   (Priority, Sub-status dropdown+note, Vendor override)
 2. **Operations Lens read surface** — per `spec/operations_lens_spec.md`;
    cross-process view organized by shop flow rather than project
 3. **Blocker subsystem + primitives** — per `spec/blocker_spec.md` (creation,
    Pending Resolution, Resolution types, preBlockerState capture/restore),
    surfaced through Project View and Operations Lens (shared Blocker panel +
-   state-edit modal); then wire each lens seam per BLOCKER_SEAMS.md
+   state-edit modal); all five management primitives (Loss, Rollback, Return to
+   Stock, WO Split, Cancel) plus from-stock prompt, inferred skips, and
+   Skip-and-Fulfill; then wire each lens seam per BLOCKER_SEAMS.md
 4. **Batching Open Row validation** (deferred from Phase 5) — headroom
    calculation against Case 1/2/3 production state, chip-drop eligibility
    enforcement onto Open rows. OD-5 (Case 3 re-derivation) must be resolved
@@ -546,7 +547,7 @@ them (see BLOCKER_SEAMS.md for the full wiring checklist per lens).
 **Exit criteria:**
 - Project View functional end-to-end with live WIP data
 - Operations Lens functional (read surface + anchor view)
-- All four primitives (Loss, Rollback, Return to Stock, WO Split) work correctly
+- All five primitives (Loss, Rollback, Return to Stock, WO Split, Cancel) work correctly
 - Active Project Summary and Archive workflows complete
 - Blocker lifecycle works end-to-end; all lens seams wired
 - Batching Open Row chip acceptance correctly enforces headroom rules

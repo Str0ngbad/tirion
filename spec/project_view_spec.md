@@ -59,10 +59,11 @@ Project order stays the same).
 - Complete rows are hidden by default (configurable via "Show Complete" toggle)
 - Unreleased rows are visible by default but visually de-emphasized
 - Cancelled rows are hidden by default (configurable via "Show Cancelled" toggle)
-- Blocked rows with an Open or Pending Resolution blocker bypass EVERY filter
-  (see PV-22): Project Key hiding, search Filter mode, Status filter, flag
-  filters, anchor-relative filters, and all Show toggles. Always visible with
-  prominent warning treatment
+- Blocked rows with an Open or Pending Resolution blocker bypass every filter
+  and visibility control in this view, current or future (see PV-22). This
+  includes (non-exhaustive): Project Key hiding, search Filter mode, Status
+  filter, flag filters, anchor-relative filters, and all Show toggles. Always
+  visible with prominent warning treatment
 - Row Indicators per `terminology_lock.md` Cluster 9: Red Flag (Blocker),
   Yellow Flag (Definition Change Flag), White Flag (Supply Order Exception).
   Display order: Red → Yellow → White
@@ -200,10 +201,13 @@ The Status column shows one signal per row, in priority order:
    the routing template (welding, kitting, painting, etc. — the gate is
    on the Assembly's routing as a whole, not specifically on an Assemble
    process step). **Computation:** numerator = count of IMMEDIATE child WOs
-   with status=Complete; denominator = count of all immediate child WOs
-   excluding Cancelled. Grandchildren are not counted. Skipped children do
-   not count toward the numerator (Complete only). This matches the Assembly
-   Lens Dependency Context computation (`lib/assembly/service.ts`).
+   whose WOStatus=Complete (including children completed via Fulfill from
+   Stock, where all steps are Skipped and WOStatus is Complete per
+   state_model Transition Rules); denominator = count of all immediate
+   child WOs excluding Cancelled. Grandchildren are not counted. Skipped
+   is a step state, not a WO status — WOStatus=Complete is the gate. This
+   matches the Assembly Lens Dependency Context computation
+   (`lib/assembly/service.ts`).
 4. **State name** — for everything else: "Unreleased", "Complete", etc.
    Note: Parts do not display "Waiting" here in normal operation, because
    their first routing step transitions to Ready quickly once prerequisites
@@ -778,7 +782,7 @@ consolidated reference for what Project View triggers.
 | PV-19 | Search has two modes: Filter (default, narrows row list, collapses indents) and Find (highlights matches in existing list, preserves indents). When Filter matches are hidden by other filters, the view surfaces "N results hidden by filters" |
 | PV-20 | Per-column visibility is user-configurable via the Columns control. Default visible set is the most commonly-used columns; less-used operationally valuable columns are available but hidden by default. Preferences persist via localStorage in Rev 1 |
 | PV-21 | Material ETA column visually differentiates outstanding vs. received items. Received items display struck-through or grayed; outstanding ETAs display normally. This communicates outstanding-vs-received at a glance without an additional column |
-| PV-22 | Rows with an Open or Pending Resolution blocker bypass EVERY filter: Project Key hiding, search Filter mode, Status filter, flag filters, anchor-relative filters, and all Show toggles. Blocked rows are always visible. Rationale: blockers must demand management attention; nothing may hide them |
+| PV-22 | Rows with an Open or Pending Resolution blocker bypass every filter and visibility control in this view, current or future. This includes (non-exhaustive): Project Key hiding, search Filter mode, Status filter, flag filters, anchor-relative filters, and all Show toggles. Blocked rows are always visible. Rationale: blockers must demand management attention; nothing may hide them |
 
 ---
 

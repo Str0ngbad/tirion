@@ -75,7 +75,7 @@ are owner decisions unless otherwise noted.
 | 1 | Anchor section — removed stale claim that Weld/Blacken/Paint/3D Print lack execution lenses | Reconciliation with DEVIATIONS.md 2026-11-29 (all nine ProcessTypes get lenses) |
 | 2 | Inline Edits — Rev 1 set narrowed to Priority, Sub-status (dropdown+note), Vendor override; machine assignment / operator assignment / time estimates removed | Owner decision; DEVIATIONS.md 2026-11-28 (machine-scheduling deferred) |
 | 3 | Columns table — Demand/Planned split, CompletedQty source, Cumulative Demand scope, Material ETA source, Vendor source, Last Activity Date batch scope | Owner decision; DEVIATIONS.md 2026-11-27 (ETA inheritance), 2026-12-01 (planned-per-wo) |
-| 4 | Assembly readiness fraction — immediate children only, Cancelled excluded, Complete-only numerator (not Skipped) | Owner decision; grounded against lib/assembly/service.ts |
+| 4 | Assembly readiness fraction — immediate children only, Cancelled excluded, Complete-only numerator (not Skipped) | Owner decision (immediate children only); Complete-only numerator reconciled with existing Assembly Lens computation (lib/assembly/service.ts) |
 | 5 | Blocked rows — PV-22 added; rows with Open/Pending Resolution blocker bypass every filter | Owner decision |
 | 6 | Project Key — now explicitly non-Archived, non-Draft | Owner decision |
 | 7 | Batches — "Open in Batch Editor" link removed from Project View scope; deferred pending OD-6 | Owner decision; reconciliation with OD-6 |

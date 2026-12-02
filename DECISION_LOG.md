@@ -64,7 +64,7 @@ portfolio document is built from this retrospectively.
 
 **Decision:** White Flag indicator and "Open Supply Order Exceptions" filter are confirmed in Rev 1 scope for Project View. Surfacing in Purchasing, Receiving, and Operations Lens is deferred to the Phase 9 close patch-back pass.
 
-**Reasoning:** The Project View build is the first management surface and the natural place to confirm the value of Supply Order Exception visibility before committing the full surfacing effort across all lenses. The backend (`setLineException`, `clearLineException`, `app/api/v1/receiving/lines/[id]/exception`) and terminology (`hasException` field, White Flag indicator, `terminology_lock.md` Cluster 9) are already built. Project View wiring is a UI-only task. The remaining lenses (Purchasing, Receiving, Operations) are grouped into the Phase 9 close patch-back pass that pushes all cross-cutting capabilities back into execution lenses at once — deferring them together avoids piecemeal wiring across the phase.
+**Reasoning:** The backend (`setLineException`, `clearLineException`, `app/api/v1/receiving/lines/[id]/exception`) and terminology (`hasException` field, White Flag indicator, `terminology_lock.md` Cluster 9) are already built. Project View wiring is a UI-only task. The remaining lenses (Purchasing, Receiving, Operations) are grouped into the Phase 9 close patch-back pass that pushes all cross-cutting capabilities back into execution lenses at once — deferring them together avoids piecemeal wiring across the phase.
 
 **Receipt:**
 - `OPEN_DECISIONS.md` OD-1 partial-decision note added (2026-12-01, Phase 9 orientation)
