@@ -84,7 +84,7 @@ describe("confirmDraft — standalone with plannedQty", () => {
         data: expect.objectContaining({ plannedQuantity: expect.anything() }),
       })
     );
-    const call = mockPrisma.workOrder.update.mock.calls[0][0] as { data: { plannedQuantity: Prisma.Decimal } };
+    const call = mockPrisma.workOrder.update.mock.calls[0]![0] as { data: { plannedQuantity: Prisma.Decimal } };
     expect(call.data.plannedQuantity.equals(new Decimal("8"))).toBe(true);
   });
 
@@ -96,7 +96,7 @@ describe("confirmDraft — standalone with plannedQty", () => {
       1
     );
 
-    const auditCall = mockPrisma.auditLog.create.mock.calls[0][0] as {
+    const auditCall = mockPrisma.auditLog.create.mock.calls[0]![0] as {
       data: { newValue: { status: string; plannedQuantity: string } };
     };
     expect(auditCall.data.newValue.status).toBe("Open");
@@ -113,7 +113,7 @@ describe("confirmDraft — standalone with plannedQty", () => {
 
     expect(mockPrisma.workOrder.update).not.toHaveBeenCalled();
 
-    const auditCall = mockPrisma.auditLog.create.mock.calls[0][0] as {
+    const auditCall = mockPrisma.auditLog.create.mock.calls[0]![0] as {
       data: { newValue: Record<string, unknown> };
     };
     expect(auditCall.data.newValue).not.toHaveProperty("plannedQuantity");
@@ -128,7 +128,7 @@ describe("confirmDraft — standalone with plannedQty", () => {
     );
 
     expect(mockPrisma.workOrder.update).not.toHaveBeenCalled();
-    const auditCall = mockPrisma.auditLog.create.mock.calls[0][0] as {
+    const auditCall = mockPrisma.auditLog.create.mock.calls[0]![0] as {
       data: { newValue: Record<string, unknown> };
     };
     expect(auditCall.data.newValue).not.toHaveProperty("plannedQuantity");
