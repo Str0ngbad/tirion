@@ -8,17 +8,23 @@
 
 ADR-008 established that Rev 1 uses manual user selection (`X-User-Id` header,
 trusted without verification) and stated that role checks (Manager/Admin gates)
-would be enforced server-side. That statement was implemented in two route handlers
-(`app/api/v1/assembly/wos/[id]/flag/resolve/route.ts` and
-`app/api/v1/purchasing/wos/[id]/vendor/route.ts`) and two components that gated UI
-elements based on a client-supplied `X-User-Role` header.
+would be enforced server-side. In practice, two route handlers enforced these
+checks using a client-supplied `X-User-Role` header (hardcoded to `"Manager"` in
+`lib/api/client.ts`): `app/api/v1/assembly/wos/[id]/flag/resolve/route.ts`
+(Manager/Admin gate) and `app/api/v1/purchasing/wos/[id]/vendor/route.ts`
+(Manager/Admin/Lead gate). Two components — `panel-definition-flags.tsx` and
+`panel-process-section.tsx` — also gated UI elements on the same hardcoded role
+constant.
 
-The role enforcement was always dependent on a trusted identity. Without real
-authentication, any client can claim any role by sending `X-User-Role: Admin` —
-so the enforcement provided no actual security guarantee. It merely added
-maintenance overhead: every gated endpoint and gated UI element required
-coordination between the client's role claim and the server's check, with no
-real security benefit.
+The role enforcement was always dependent on a trusted identity. The server had no
+way to verify the role claim; any client could send `X-User-Role: Admin` and bypass
+the check. The hardcoded `"Manager"` constant meant every user silently had Manager
+access in practice. These checks added maintenance overhead with no real security
+benefit. All four locations were removed in `22b36cf`.
+
+The access-control policies those checks encoded — Manager/Admin for assembler
+review flag resolution; Manager/Admin/Lead for vendor override — are preserved in
+the specs and DEVIATIONS (2026-06-30) as the target Rev 2 enforcement policy.
 
 ## Decision
 
@@ -53,6 +59,13 @@ can trust the identity and enforce roles meaningfully.
   For the target use case (small known team, internal tooling), this is accepted.
 - Rev 2 must add the authorization layer. The retrofit will touch route handlers,
   middleware, and potentially component visibility logic.
+
+**Policy preservation:**
+
+The access-control policies removed here are preserved for Rev 2 in the spec
+corpus and DEVIATIONS (2026-06-30): Manager/Admin required for assembler review
+flag resolution; Manager/Admin/Lead required for vendor override. These policies
+remain the design intent; only the enforcement mechanism is deferred.
 
 ## Supersedes
 
