@@ -39,7 +39,10 @@ Derivation functions that do not touch the database live in a co-located
   readiness fractions, and similar cross-row calculations are computed once,
   server-side, in a testable pure function.
 - A single network round trip fetches all display data. At hundreds of rows,
-  this is meaningfully better than N+1 client-driven fetches.
+  this is meaningfully better than N+1 client-driven fetches. Measured on the
+  Project View endpoint against dev data (511 rows / 10 projects): 806 KB raw,
+  35 KB gzipped, warm median response time ~370ms (3 sequential requests after
+  one warmup, same Node process, local dev server).
 - Derivation functions are pure (no DB dependencies) and independently unit-testable.
 - The server-shaped response is a natural seam for a future headless Rev 2:
   external consumers get a fully-computed view, not raw relational data.
