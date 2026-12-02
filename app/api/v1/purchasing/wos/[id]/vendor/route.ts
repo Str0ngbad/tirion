@@ -3,8 +3,6 @@ import { SetVendorOverrideSchema } from "@/lib/purchasing/schemas";
 import { setVendorOverride } from "@/lib/purchasing/service";
 import { WONotPurchasingCandidateError, VendorNotFoundError } from "@/lib/errors/purchasing-errors";
 
-const ALLOWED_ROLES = new Set(["Manager", "Admin", "Lead"]);
-
 export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -24,14 +22,6 @@ export async function PATCH(
     return NextResponse.json(
       { error: { code: "UNAUTHORIZED", message: "X-User-Id header required" } },
       { status: 401 }
-    );
-  }
-
-  const roleHeader = req.headers.get("x-user-role") ?? "";
-  if (!ALLOWED_ROLES.has(roleHeader)) {
-    return NextResponse.json(
-      { error: { code: "FORBIDDEN", message: "Insufficient role to set vendor override" } },
-      { status: 403 }
     );
   }
 

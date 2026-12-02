@@ -3,8 +3,6 @@ import { z } from "zod";
 import { resolveAssemblerReviewFlag } from "@/lib/assembly/service";
 import { handleApiError } from "@/lib/api/errors";
 
-const ALLOWED_ROLES = new Set(["Manager", "Admin"]);
-
 const ResolveFlagSchema = z.object({
   flagId: z.number().int().positive(),
   resolutionNote: z.string().min(1, "resolutionNote is required"),
@@ -29,14 +27,6 @@ export async function POST(
     return NextResponse.json(
       { error: { code: "UNAUTHORIZED", message: "X-User-Id header required" } },
       { status: 401 }
-    );
-  }
-
-  const roleHeader = req.headers.get("x-user-role") ?? "";
-  if (!ALLOWED_ROLES.has(roleHeader)) {
-    return NextResponse.json(
-      { error: { code: "FORBIDDEN", message: "Manager or Admin role required to resolve assembler review flags" } },
-      { status: 403 }
     );
   }
 

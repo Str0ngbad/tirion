@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { CollapsibleSection } from "./collapsible-section";
-import { CURRENT_USER_ID, CURRENT_USER_ROLE } from "@/lib/api/client";
+import { CURRENT_USER_ID } from "@/lib/api/client";
 import type { DetailDefinitionFlag } from "@/lib/detail/types";
 
 type Props = {
@@ -25,7 +25,7 @@ function DcfFlagCard({
   const [message, setMessage] = useState<string | null>(null);
 
   const isAssembly = processCode === "ASSEMBLE";
-  const canResolve = CURRENT_USER_ROLE === "Manager" || CURRENT_USER_ROLE === "Admin";
+  const canResolve = true; // role enforcement deferred to Rev 2 — see ADR-016
 
   async function handleResolve(action: "Dismiss" | "AcceptChange") {
     if (!workOrderId || !isAssembly) return;
@@ -39,7 +39,6 @@ function DcfFlagCard({
           headers: {
             "Content-Type": "application/json",
             "X-User-Id": String(CURRENT_USER_ID),
-            "X-User-Role": CURRENT_USER_ROLE,
           },
           body: JSON.stringify({ action }),
         }
