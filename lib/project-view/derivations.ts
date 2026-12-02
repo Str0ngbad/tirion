@@ -4,6 +4,7 @@
  * See spec/project_view_spec.md PV-1 through PV-22.
  */
 
+import type { WOStatus } from "@prisma/client";
 import type { StatusSignal } from "./types";
 
 // ─── Input shapes ─────────────────────────────────────────────────────────────
@@ -17,7 +18,7 @@ export type WOForBomOrder = {
 };
 
 export type WOForStatusSignal = {
-  status: string;
+  status: WOStatus;
   partType: string;
   steps: Array<{
     stepIndex: number;
@@ -206,7 +207,7 @@ export function deriveStatusSignal(
     return { kind: "Readiness", complete: readiness.complete, total: readiness.total };
   }
 
-  return { kind: "State", status: wo.status as import("./types").StatusSignal extends { kind: "State"; status: infer S } ? S : never };
+  return { kind: "State", status: wo.status };
 }
 
 // ─── Completed qty ────────────────────────────────────────────────────────────
