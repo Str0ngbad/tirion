@@ -1,57 +1,34 @@
-import type { WOStatus } from "@prisma/client";
+import type { WOStatus, PartType } from "@prisma/client";
 
-export type ProjectViewRow = {
-  workOrderId: number;
-  projectId: number;
-  projectNumber: string;
-  projectName: string;
-  projectColor: string | null;
-  /** Display string, e.g. "98324.02" */
-  topLevelRef: string;
-  /** 0 = top-level; increments per BOM depth */
-  bomDepth: number;
-  /** Sortable key: "{projectRank:06}.{dfsCounter:08}" */
-  bomOrderKey: string;
-  partId: number;
-  partNumber: string;
-  partName: string;
-  demand: string;         // Decimal serialized as string
-  planned: string | null; // null for batched WOs (use batch.plannedQuantity on client)
-  status: WOStatus;
-  statusSignal: "Blocked" | "ActiveProcess" | "AssemblyReadiness" | "State";
-  routingGrid: RoutingStepInfo[];
-  subStatus: string | null;
-  priority: number | null;
-  dueDate: string | null;
-  lastActivityAt: string | null;
-  materialSpecName: string | null;
-  stockSize: string | null;
-  /** Effective vendor: override ?? defaultVendor */
-  vendorName: string | null;
-  materialEta: MaterialEtaInfo;
-  /** Sum of all Open WOs for this partId across the entire system */
-  cumulativeDemand: string;
-  completedQty: string | null;
-  batchId: number | null;
-  isBlocked: boolean;
-  hasBlockedDescendant: boolean;
-  hasOpenDcf: boolean;
-  blockerSummary: BlockerSummary | null;
-};
+export type StatusSignal =
+  | { kind: "Blocked" }
+  | { kind: "Process"; processCode: string; processName: string }
+  | { kind: "Readiness"; complete: number; total: number }
+  | { kind: "State"; status: WOStatus };
 
 export type RoutingStepInfo = {
   workOrderStepId: number;
   stepIndex: number;
+  processTypeId: number;
   processCode: string;
   processName: string;
   state: string;
+  subStatusId: number | null;
   subStatusName: string | null;
 };
 
+export type ActiveStepInfo = {
+  workOrderStepId: number;
+  processTypeId: number;
+  processCode: string;
+  processName: string;
+  subStatusId: number | null;
+  subStatusName: string | null;
+  subStatusNote: string | null;
+};
+
 export type MaterialEtaInfo = {
-  /** Effective ETA: supplyOrderLine.eta ?? supplyOrder.expectedEta; null if no allocation */
   eta: string | null;
-  /** true when the RECEIVE step (processCode "RECEIVE") is Complete */
   received: boolean;
 };
 
@@ -60,8 +37,11 @@ export type BlockerSummary = {
   status: "Open" | "PendingResolution";
   processCode: string;
   processName: string;
-  /** No note field on Blocker in Rev 1; always null */
-  note: null;
+};
+
+export type ReadinessInfo = {
+  complete: number;
+  total: number;
 };
 
 export type ProcessTypeInfo = {
@@ -70,7 +50,61 @@ export type ProcessTypeInfo = {
   processName: string;
 };
 
+export type ProjectInfo = {
+  projectId: number;
+  projectNumber: string;
+  projectName: string;
+  color: string | null;
+  status: string;
+  dueDate: string | null;
+  createdAt: string;
+};
+
+export type ProjectViewRow = {
+  workOrderId: number;
+  projectId: number;
+  projectNumber: string;
+  projectName: string;
+  projectColor: string | null;
+  topLevelRef: string;
+  bomDepth: number;
+  bomOrderKey: string;
+  partId: number;
+  partNumber: string;
+  partName: string;
+  partType: PartType;
+  parentWoId: number | null;
+  topLevelIndex: number | null;
+  demand: string;
+  planned: string | null;
+  plannedIsBatchLevel: boolean;
+  status: WOStatus;
+  statusSignal: StatusSignal;
+  routingGrid: RoutingStepInfo[];
+  activeStep: ActiveStepInfo | null;
+  subStatus: string | null;
+  priority: number | null;
+  dueDate: string | null;
+  lastActivityAt: string | null;
+  materialSpecName: string | null;
+  stockSize: string | null;
+  vendorId: number | null;
+  vendorName: string | null;
+  materialEta: MaterialEtaInfo;
+  cumulativeDemand: string;
+  completedQty: string | null;
+  batchId: number | null;
+  isBlocked: boolean;
+  hasBlockedDescendant: boolean;
+  hasOpenDcf: boolean;
+  hasSupplyOrderException: boolean;
+  hasOpenAssemblerReviewFlag: boolean;
+  blockerSummary: BlockerSummary | null;
+  readiness: ReadinessInfo | null;
+};
+
 export type ProjectViewData = {
   rows: ProjectViewRow[];
+  projects: ProjectInfo[];
   processTypes: ProcessTypeInfo[];
 };

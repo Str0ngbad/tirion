@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
+import { logger } from "@/lib/logger";
 import {
   deriveBomOrder,
   deriveHasBlockedDescendants,
@@ -10,8 +11,11 @@ import type {
   ProjectViewData,
   ProjectViewRow,
   RoutingStepInfo,
+  ActiveStepInfo,
   BlockerSummary,
   MaterialEtaInfo,
+  ReadinessInfo,
+  ProjectInfo,
 } from "./types";
 
 // ─── Main query shape ─────────────────────────────────────────────────────────
@@ -33,6 +37,8 @@ const WO_SELECT = {
       projectNumber: true,
       projectName: true,
       color: true,
+      status: true,
+      dueDate: true,
       createdAt: true,
     },
   },
@@ -41,12 +47,15 @@ const WO_SELECT = {
       partId: true,
       partNumber: true,
       partName: true,
+      partType: true,
       stockSize: true,
+      defaultVendorId: true,
       materialSpec: { select: { materialName: true, form: true } },
-      defaultVendor: { select: { vendorName: true } },
+      defaultVendor: { select: { vendorId: true, vendorName: true } },
     },
   },
-  vendorOverride: { select: { vendorName: true } },
+  vendorOverrideId: true,
+  vendorOverride: { select: { vendorId: true, vendorName: true } },
   batch: {
     select: {
       batchId: true,
@@ -60,23 +69,31 @@ const WO_SELECT = {
       stepIndex: true,
       state: true,
       completedQty: true,
+      subStatusNote: true,
       processType: {
         select: { processTypeId: true, processCode: true, processName: true },
       },
-      subStatus: { select: { subStatusName: true } },
+      subStatus: { select: { processTypeSubStatusId: true, subStatusName: true } },
     },
     orderBy: { stepIndex: "asc" as const },
   },
   supplyOrderAllocations: {
     select: {
+      supplyOrderLineAllocationId: true,
       supplyOrderLineId: true,
       supplyOrderLine: {
         select: {
           eta: true,
+          hasException: true,
           supplyOrder: { select: { expectedEta: true } },
         },
       },
     },
+    orderBy: { supplyOrderLineAllocationId: "asc" as const },
+  },
+  assemblerReviewFlags: {
+    where: { resolvedAt: null },
+    select: { flagId: true },
   },
 } satisfies Prisma.WorkOrderSelect;
 
@@ -97,8 +114,25 @@ export async function getProjectViewData(): Promise<ProjectViewData> {
     }),
   ]);
 
+  // Build projects list from WO project data (deduplicated)
+  const projectMap = new Map<number, WORow["project"]>();
+  for (const wo of wos) {
+    if (!projectMap.has(wo.project.projectId)) projectMap.set(wo.project.projectId, wo.project);
+  }
+  const projects: ProjectInfo[] = [...projectMap.values()]
+    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+    .map((p) => ({
+      projectId: p.projectId,
+      projectNumber: p.projectNumber,
+      projectName: p.projectName,
+      color: p.color,
+      status: p.status,
+      dueDate: p.dueDate?.toISOString() ?? null,
+      createdAt: p.createdAt.toISOString(),
+    }));
+
   if (wos.length === 0) {
-    return { rows: [], processTypes };
+    return { rows: [], projects, processTypes };
   }
 
   // ── secondary query inputs ────────────────────────────────────────────────
@@ -108,7 +142,7 @@ export async function getProjectViewData(): Promise<ProjectViewData> {
   const partIds = [...new Set(wos.map((w) => w.part.partId))];
 
   // ── secondary queries ─────────────────────────────────────────────────────
-  const [blockers, dcfs, auditEntries, openWosForDemand] = await Promise.all([
+  const [blockers, dcfs, auditGroups, openWosForDemand] = await Promise.all([
     prisma.blocker.findMany({
       where: {
         OR: [
@@ -139,7 +173,11 @@ export async function getProjectViewData(): Promise<ProjectViewData> {
       },
       select: { affectedEntityType: true, affectedEntityId: true },
     }),
-    prisma.auditLog.findMany({
+    // groupBy instead of findMany to avoid N-row scan for lastActivityAt
+    // entityType strings from audit writes: "WorkOrder", "WorkOrderStep", "ProductionBatch"
+    prisma.auditLog.groupBy({
+      by: ["entityType", "entityId"],
+      _max: { timestamp: true },
       where: {
         OR: [
           { entityType: "WorkOrder", entityId: { in: woIds } },
@@ -151,22 +189,12 @@ export async function getProjectViewData(): Promise<ProjectViewData> {
             : []),
         ],
       },
-      select: { entityType: true, entityId: true, timestamp: true },
     }),
     prisma.workOrder.findMany({
       where: { status: "Open", partId: { in: partIds } },
       select: { partId: true, quantity: true },
     }),
   ]);
-
-  // ── allocation check: spec assumes 1:1 (WO → supply order line) ──────────
-  for (const wo of wos) {
-    if (wo.supplyOrderAllocations.length > 1) {
-      throw new Error(
-        `ProjectView invariant violated: WO ${wo.workOrderId} has ${wo.supplyOrderAllocations.length} SupplyOrderLineAllocations (expected ≤ 1). Spec assumes 1:1. Investigate before proceeding.`
-      );
-    }
-  }
 
   // ── build lookup maps ──────────────────────────────────────────────────────
 
@@ -178,7 +206,6 @@ export async function getProjectViewData(): Promise<ProjectViewData> {
     else blockerByBatchId.set(b.entityId, b);
   }
   const blockedWoIds = new Set(blockerByWoId.keys());
-  // A WO is also blocked if its batch has an open blocker
   for (const wo of wos) {
     if (wo.batchId != null && blockerByBatchId.has(wo.batchId)) {
       blockedWoIds.add(wo.workOrderId);
@@ -193,29 +220,40 @@ export async function getProjectViewData(): Promise<ProjectViewData> {
     else dcfBatchIds.add(d.affectedEntityId);
   }
 
-  // step id → WO id (for AuditLog matching)
+  // step id → WO id map (for WorkOrderStep audit attribution)
   const stepToWo = new Map<number, number>();
   for (const wo of wos) {
     for (const s of wo.steps) stepToWo.set(s.workOrderStepId, wo.workOrderId);
   }
 
-  // WO id → latest AuditLog timestamp
+  // batchId → member WO ids (for ProductionBatch audit attribution)
+  const batchToWoIds = new Map<number, number[]>();
+  for (const wo of wos) {
+    if (wo.batchId != null) {
+      const members = batchToWoIds.get(wo.batchId) ?? [];
+      members.push(wo.workOrderId);
+      batchToWoIds.set(wo.batchId, members);
+    }
+  }
+
+  // WO id → latest AuditLog timestamp (from groupBy results)
   const lastActivityByWo = new Map<number, Date>();
-  function updateLastActivity(woId: number, ts: Date): void {
+  function updateLastActivity(woId: number, ts: Date | null): void {
+    if (ts == null) return;
     const existing = lastActivityByWo.get(woId);
     if (!existing || ts > existing) lastActivityByWo.set(woId, ts);
   }
 
-  for (const entry of auditEntries) {
-    if (entry.entityType === "WorkOrder") {
-      updateLastActivity(entry.entityId, entry.timestamp);
-    } else if (entry.entityType === "WorkOrderStep") {
-      const woId = stepToWo.get(entry.entityId);
-      if (woId != null) updateLastActivity(woId, entry.timestamp);
-    } else if (entry.entityType === "ProductionBatch") {
-      // attribute batch activity to all member WOs
-      for (const wo of wos) {
-        if (wo.batchId === entry.entityId) updateLastActivity(wo.workOrderId, entry.timestamp);
+  for (const group of auditGroups) {
+    const ts = group._max.timestamp;
+    if (group.entityType === "WorkOrder") {
+      updateLastActivity(group.entityId, ts);
+    } else if (group.entityType === "WorkOrderStep") {
+      const woId = stepToWo.get(group.entityId);
+      if (woId != null) updateLastActivity(woId, ts);
+    } else if (group.entityType === "ProductionBatch") {
+      for (const woId of batchToWoIds.get(group.entityId) ?? []) {
+        updateLastActivity(woId, ts);
       }
     }
   }
@@ -253,23 +291,40 @@ export async function getProjectViewData(): Promise<ProjectViewData> {
     blockedWoIds
   );
 
-  // ── build rows ─────────────────────────────────────────────────────────────
-  const rows: ProjectViewRow[] = wos.map((wo) => buildRow(wo, {
-    bomOrderMap,
-    blockedWoIds,
-    hasBlockedDescendantSet,
-    blockerByWoId,
-    blockerByBatchId,
-    dcfWoIds,
-    dcfBatchIds,
-    lastActivityByWo,
-    cumDemandByPart,
-  }));
+  // ── readiness (immediate children only, Cancelled excluded) ───────────────
+  // Computed for all Assembly WOs regardless of status (for hover)
+  const readinessByWo = new Map<number, ReadinessInfo>();
+  const woById = new Map(wos.map((w) => [w.workOrderId, w]));
 
-  // sort by bomOrderKey (string lex — works because keys are zero-padded)
+  for (const wo of wos) {
+    if (wo.part.partType !== "Assembly") continue;
+    const immediateChildren = (childrenByParent.get(wo.workOrderId) ?? [])
+      .map((id) => woById.get(id))
+      .filter((c): c is WORow => c != null && c.status !== "Cancelled");
+    const total = immediateChildren.length;
+    const complete = immediateChildren.filter((c) => c.status === "Complete").length;
+    readinessByWo.set(wo.workOrderId, { complete, total });
+  }
+
+  // ── build rows ─────────────────────────────────────────────────────────────
+  const rows: ProjectViewRow[] = wos.map((wo) =>
+    buildRow(wo, {
+      bomOrderMap,
+      blockedWoIds,
+      hasBlockedDescendantSet,
+      blockerByWoId,
+      blockerByBatchId,
+      dcfWoIds,
+      dcfBatchIds,
+      lastActivityByWo,
+      cumDemandByPart,
+      readinessByWo,
+    })
+  );
+
   rows.sort((a, b) => a.bomOrderKey.localeCompare(b.bomOrderKey));
 
-  return { rows, processTypes };
+  return { rows, projects, processTypes };
 }
 
 // ─── Row builder ──────────────────────────────────────────────────────────────
@@ -284,6 +339,7 @@ type Lookups = {
   dcfBatchIds: Set<number>;
   lastActivityByWo: Map<number, Date>;
   cumDemandByPart: Map<number, Prisma.Decimal>;
+  readinessByWo: Map<number, ReadinessInfo>;
 };
 
 function buildRow(wo: WORow, lookups: Lookups): ProjectViewRow {
@@ -297,6 +353,7 @@ function buildRow(wo: WORow, lookups: Lookups): ProjectViewRow {
     dcfBatchIds,
     lastActivityByWo,
     cumDemandByPart,
+    readinessByWo,
   } = lookups;
 
   const bomEntry = bomOrderMap.get(wo.workOrderId) ?? {
@@ -313,7 +370,8 @@ function buildRow(wo: WORow, lookups: Lookups): ProjectViewRow {
     (wo.batchId != null && dcfBatchIds.has(wo.batchId));
 
   // blocker summary
-  const rawBlocker = blockerByWoId.get(wo.workOrderId) ??
+  const rawBlocker =
+    blockerByWoId.get(wo.workOrderId) ??
     (wo.batchId != null ? blockerByBatchId.get(wo.batchId) : undefined);
   const blockerSummary: BlockerSummary | null = rawBlocker
     ? {
@@ -321,7 +379,6 @@ function buildRow(wo: WORow, lookups: Lookups): ProjectViewRow {
         status: rawBlocker.pendingAt != null ? "PendingResolution" : "Open",
         processCode: rawBlocker.processType.processCode,
         processName: rawBlocker.processType.processName,
-        note: null,
       }
     : null;
 
@@ -329,29 +386,62 @@ function buildRow(wo: WORow, lookups: Lookups): ProjectViewRow {
   const routingGrid: RoutingStepInfo[] = wo.steps.map((s) => ({
     workOrderStepId: s.workOrderStepId,
     stepIndex: s.stepIndex,
+    processTypeId: s.processType.processTypeId,
     processCode: s.processType.processCode,
     processName: s.processType.processName,
     state: s.state,
+    subStatusId: s.subStatus?.processTypeSubStatusId ?? null,
     subStatusName: s.subStatus?.subStatusName ?? null,
   }));
 
-  // sub-status: from the active (Ready/Started) step
-  const activeStep = wo.steps.find((s) => s.state === "Ready" || s.state === "Started");
-  const subStatus = activeStep?.subStatus?.subStatusName ?? null;
+  // active step (lowest stepIndex that is Ready or Started)
+  const rawActiveStep = wo.steps
+    .filter((s) => s.state === "Ready" || s.state === "Started")
+    .sort((a, b) => a.stepIndex - b.stepIndex)[0];
 
-  // materialEta
+  const activeStep: ActiveStepInfo | null = rawActiveStep
+    ? {
+        workOrderStepId: rawActiveStep.workOrderStepId,
+        processTypeId: rawActiveStep.processType.processTypeId,
+        processCode: rawActiveStep.processType.processCode,
+        processName: rawActiveStep.processType.processName,
+        subStatusId: rawActiveStep.subStatus?.processTypeSubStatusId ?? null,
+        subStatusName: rawActiveStep.subStatus?.subStatusName ?? null,
+        subStatusNote: rawActiveStep.subStatusNote,
+      }
+    : null;
+
+  // sub-status: from the active step
+  const subStatus = rawActiveStep?.subStatus?.subStatusName ?? null;
+
+  // materialEta — use allocation with lowest supplyOrderLineAllocationId (first after asc orderBy)
+  if (wo.supplyOrderAllocations.length > 1) {
+    logger.warn(
+      { workOrderId: wo.workOrderId, count: wo.supplyOrderAllocations.length },
+      "ProjectView: WO has multiple SupplyOrderLineAllocations; using lowest id"
+    );
+  }
   const allocation = wo.supplyOrderAllocations[0];
-  const etaDate = allocation?.supplyOrderLine.eta ?? allocation?.supplyOrderLine.supplyOrder.expectedEta ?? null;
+  const etaDate =
+    allocation?.supplyOrderLine.eta ??
+    allocation?.supplyOrderLine.supplyOrder.expectedEta ??
+    null;
   const receiveStep = wo.steps.find((s) => s.processType.processCode === "RECEIVE");
   const materialEta: MaterialEtaInfo = {
     eta: etaDate ? etaDate.toISOString() : null,
     received: receiveStep?.state === "Complete",
   };
 
-  // planned: null for batched WOs
+  // indicators
+  const hasSupplyOrderException = allocation?.supplyOrderLine.hasException ?? false;
+  const hasOpenAssemblerReviewFlag = wo.assemblerReviewFlags.length > 0;
+
+  // planned
+  const plannedIsBatchLevel = wo.batchId != null;
   const planned = wo.batchId != null ? null : (wo.plannedQuantity?.toString() ?? null);
 
-  // vendor
+  // vendor (override wins, then part default)
+  const vendorId = wo.vendorOverrideId ?? wo.part.defaultVendorId ?? null;
   const vendorName = wo.vendorOverride?.vendorName ?? wo.part.defaultVendor?.vendorName ?? null;
 
   // materialSpecName
@@ -364,14 +454,32 @@ function buildRow(wo: WORow, lookups: Lookups): ProjectViewRow {
   // cumulativeDemand
   const cumDemand = cumDemandByPart.get(wo.part.partId) ?? new Prisma.Decimal(0);
 
-  // completedQty
+  // completedQty: highest-stepIndex Complete step (no process preference)
   const completedQty = deriveCompletedQty({
     steps: wo.steps.map((s) => ({
+      stepIndex: s.stepIndex,
       state: s.state,
       completedQty: s.completedQty,
-      processType: { processCode: s.processType.processCode },
     })),
   });
+
+  // readiness
+  const readiness = readinessByWo.get(wo.workOrderId) ?? null;
+
+  // statusSignal
+  const statusSignal = deriveStatusSignal(
+    {
+      status: wo.status,
+      partType: wo.part.partType,
+      steps: wo.steps.map((s) => ({
+        stepIndex: s.stepIndex,
+        state: s.state,
+        processType: { processCode: s.processType.processCode, processName: s.processType.processName },
+      })),
+    },
+    isBlocked,
+    readiness
+  );
 
   return {
     workOrderId: wo.workOrderId,
@@ -385,20 +493,23 @@ function buildRow(wo: WORow, lookups: Lookups): ProjectViewRow {
     partId: wo.part.partId,
     partNumber: wo.part.partNumber,
     partName: wo.part.partName,
+    partType: wo.part.partType,
+    parentWoId: wo.parentWoId,
+    topLevelIndex: wo.topLevelIndex,
     demand: wo.quantity.toString(),
     planned,
+    plannedIsBatchLevel,
     status: wo.status,
-    statusSignal: deriveStatusSignal(
-      { status: wo.status, steps: wo.steps.map((s) => ({ state: s.state, processType: { processCode: s.processType.processCode } })) },
-      isBlocked
-    ),
+    statusSignal,
     routingGrid,
+    activeStep,
     subStatus,
     priority: wo.priority,
     dueDate: wo.dueDate?.toISOString() ?? null,
     lastActivityAt: lat?.toISOString() ?? null,
     materialSpecName,
     stockSize: wo.part.stockSize,
+    vendorId,
     vendorName,
     materialEta,
     cumulativeDemand: cumDemand.toString(),
@@ -407,6 +518,9 @@ function buildRow(wo: WORow, lookups: Lookups): ProjectViewRow {
     isBlocked,
     hasBlockedDescendant,
     hasOpenDcf,
+    hasSupplyOrderException,
+    hasOpenAssemblerReviewFlag,
     blockerSummary,
+    readiness,
   };
 }

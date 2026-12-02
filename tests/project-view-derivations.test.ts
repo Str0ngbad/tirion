@@ -58,7 +58,6 @@ describe("deriveBomOrder", () => {
       makeWO({ workOrderId: 3, projectId: 10, parentWoId: 1, topLevelIndex: null, project: PROJECT_A }),
     ];
     const result = deriveBomOrder(wos);
-    // Parent = key 0; first child (id=3) = key 1; second child (id=5) = key 2
     expect(result.get(1)?.bomOrderKey).toBe("000000.00000000");
     expect(result.get(3)?.bomOrderKey).toBe("000000.00000001");
     expect(result.get(5)?.bomOrderKey).toBe("000000.00000002");
@@ -70,7 +69,6 @@ describe("deriveBomOrder", () => {
       makeWO({ workOrderId: 2, projectId: 10, topLevelIndex: 1, project: PROJECT_A }),
     ];
     const result = deriveBomOrder(wos);
-    // topLevelIndex 1 (wo=2) comes first
     expect(result.get(2)?.bomOrderKey).toBe("000000.00000000");
     expect(result.get(1)?.bomOrderKey).toBe("000000.00000001");
   });
@@ -81,7 +79,6 @@ describe("deriveBomOrder", () => {
       makeWO({ workOrderId: 2, projectId: 10, topLevelIndex: 1, project: PROJECT_A }),
     ];
     const result = deriveBomOrder(wos);
-    // Project A (older) gets rank 0
     expect(result.get(2)?.bomOrderKey.startsWith("000000.")).toBe(true);
     expect(result.get(1)?.bomOrderKey.startsWith("000001.")).toBe(true);
   });
@@ -96,7 +93,6 @@ describe("deriveBomOrder", () => {
     ];
     const result = deriveBomOrder(wos);
     const keys = [1, 2, 4, 3].map((id) => result.get(id)!.bomOrderKey);
-    // DFS order: 1 (0), 2 (1), 4 (2), 3 (3)
     expect(keys[0]! < keys[1]!).toBe(true);
     expect(keys[1]! < keys[2]!).toBe(true);
     expect(keys[2]! < keys[3]!).toBe(true);
@@ -116,7 +112,7 @@ describe("deriveHasBlockedDescendants", () => {
     const children = new Map([[1, [2]]]);
     const result = deriveHasBlockedDescendants([1, 2], children, new Set([2]));
     expect(result.has(1)).toBe(true);
-    expect(result.has(2)).toBe(false); // blocked itself, not a descriptor-of-blocked
+    expect(result.has(2)).toBe(false);
   });
 
   it("grandparent gets marked when grandchild is blocked", () => {
@@ -140,6 +136,7 @@ describe("deriveHasBlockedDescendants", () => {
 function makeSignalWO(overrides: Partial<WOForStatusSignal> = {}): WOForStatusSignal {
   return {
     status: "Open",
+    partType: "Part",
     steps: [],
     ...overrides,
   };
@@ -147,49 +144,105 @@ function makeSignalWO(overrides: Partial<WOForStatusSignal> = {}): WOForStatusSi
 
 describe("deriveStatusSignal", () => {
   it("returns Blocked when isBlocked is true, regardless of steps", () => {
-    const wo = makeSignalWO({ steps: [{ state: "Ready", processType: { processCode: "MACHINE" } }] });
-    expect(deriveStatusSignal(wo, true)).toBe("Blocked");
+    const wo = makeSignalWO({ steps: [{ stepIndex: 1, state: "Ready", processType: { processCode: "MACHINE", processName: "Machine" } }] });
+    expect(deriveStatusSignal(wo, true, null)).toEqual({ kind: "Blocked" });
   });
 
-  it("returns ActiveProcess when a step is Ready", () => {
-    const wo = makeSignalWO({ steps: [{ state: "Ready", processType: { processCode: "MACHINE" } }] });
-    expect(deriveStatusSignal(wo, false)).toBe("ActiveProcess");
-  });
-
-  it("returns ActiveProcess when a step is Started", () => {
-    const wo = makeSignalWO({ steps: [{ state: "Started", processType: { processCode: "MACHINE" } }] });
-    expect(deriveStatusSignal(wo, false)).toBe("ActiveProcess");
-  });
-
-  it("returns AssemblyReadiness when ASSEMBLE step exists and no active step", () => {
+  it("returns Process with lowest-stepIndex active step when a step is Ready", () => {
     const wo = makeSignalWO({
       steps: [
-        { state: "Waiting", processType: { processCode: "PURCHASE" } },
-        { state: "Waiting", processType: { processCode: "ASSEMBLE" } },
+        { stepIndex: 1, state: "Ready", processType: { processCode: "MACHINE", processName: "Machine" } },
+        { stepIndex: 2, state: "Waiting", processType: { processCode: "ASSEMBLE", processName: "Assemble" } },
       ],
     });
-    expect(deriveStatusSignal(wo, false)).toBe("AssemblyReadiness");
+    const result = deriveStatusSignal(wo, false, null);
+    expect(result).toEqual({ kind: "Process", processCode: "MACHINE", processName: "Machine" });
   });
 
-  it("returns State for a WO with no active step and no ASSEMBLE step", () => {
+  it("returns Process when a step is Started", () => {
+    const wo = makeSignalWO({ steps: [{ stepIndex: 1, state: "Started", processType: { processCode: "MACHINE", processName: "Machine" } }] });
+    const result = deriveStatusSignal(wo, false, null);
+    expect(result).toEqual({ kind: "Process", processCode: "MACHINE", processName: "Machine" });
+  });
+
+  it("returns Readiness when partType=Assembly, status=Open, all steps Waiting", () => {
     const wo = makeSignalWO({
-      steps: [{ state: "Complete", processType: { processCode: "MACHINE" } }],
+      status: "Open",
+      partType: "Assembly",
+      steps: [
+        { stepIndex: 1, state: "Waiting", processType: { processCode: "PURCHASE", processName: "Purchase" } },
+        { stepIndex: 2, state: "Waiting", processType: { processCode: "ASSEMBLE", processName: "Assemble" } },
+      ],
     });
-    expect(deriveStatusSignal(wo, false)).toBe("State");
+    const readiness = { complete: 2, total: 3 };
+    const result = deriveStatusSignal(wo, false, readiness);
+    expect(result).toEqual({ kind: "Readiness", complete: 2, total: 3 });
+  });
+
+  it("returns State for Assembly when status=Unreleased (not Open)", () => {
+    const wo = makeSignalWO({
+      status: "Unreleased",
+      partType: "Assembly",
+      steps: [
+        { stepIndex: 1, state: "Waiting", processType: { processCode: "ASSEMBLE", processName: "Assemble" } },
+      ],
+    });
+    const result = deriveStatusSignal(wo, false, { complete: 1, total: 2 });
+    expect(result).toEqual({ kind: "State", status: "Unreleased" });
+  });
+
+  it("returns State for Assembly when all steps are Complete (not all Waiting)", () => {
+    const wo = makeSignalWO({
+      status: "Open",
+      partType: "Assembly",
+      steps: [
+        { stepIndex: 1, state: "Complete", processType: { processCode: "ASSEMBLE", processName: "Assemble" } },
+      ],
+    });
+    const result = deriveStatusSignal(wo, false, { complete: 3, total: 3 });
+    expect(result).toEqual({ kind: "State", status: "Open" });
+  });
+
+  it("returns Readiness for Assembly with no ASSEMBLE step if partType=Assembly, all Waiting, Open", () => {
+    // weldment/kitting — no ASSEMBLE step but partType is Assembly
+    const wo = makeSignalWO({
+      status: "Open",
+      partType: "Assembly",
+      steps: [
+        { stepIndex: 1, state: "Waiting", processType: { processCode: "WELD", processName: "Weld" } },
+      ],
+    });
+    const result = deriveStatusSignal(wo, false, { complete: 0, total: 2 });
+    expect(result).toEqual({ kind: "Readiness", complete: 0, total: 2 });
+  });
+
+  it("returns State for Part with all Waiting steps (no ASSEMBLE step)", () => {
+    const wo = makeSignalWO({
+      status: "Open",
+      partType: "Part",
+      steps: [
+        { stepIndex: 1, state: "Waiting", processType: { processCode: "PURCHASE", processName: "Purchase" } },
+      ],
+    });
+    const result = deriveStatusSignal(wo, false, null);
+    expect(result).toEqual({ kind: "State", status: "Open" });
   });
 
   it("returns State for WO with no steps", () => {
-    expect(deriveStatusSignal(makeSignalWO(), false)).toBe("State");
+    expect(deriveStatusSignal(makeSignalWO(), false, null)).toEqual({ kind: "State", status: "Open" });
   });
 
-  it("ActiveProcess takes priority over AssemblyReadiness", () => {
+  it("Process takes priority over Readiness", () => {
     const wo = makeSignalWO({
+      status: "Open",
+      partType: "Assembly",
       steps: [
-        { state: "Started", processType: { processCode: "PURCHASE" } },
-        { state: "Waiting", processType: { processCode: "ASSEMBLE" } },
+        { stepIndex: 1, state: "Started", processType: { processCode: "PURCHASE", processName: "Purchase" } },
+        { stepIndex: 2, state: "Waiting", processType: { processCode: "ASSEMBLE", processName: "Assemble" } },
       ],
     });
-    expect(deriveStatusSignal(wo, false)).toBe("ActiveProcess");
+    const result = deriveStatusSignal(wo, false, { complete: 1, total: 3 });
+    expect(result).toEqual({ kind: "Process", processCode: "PURCHASE", processName: "Purchase" });
   });
 });
 
@@ -200,29 +253,41 @@ describe("deriveCompletedQty", () => {
     expect(deriveCompletedQty({ steps: [] })).toBeNull();
   });
 
-  it("returns ASSEMBLE step completedQty when complete", () => {
+  it("returns highest-stepIndex Complete step completedQty (not ASSEMBLE preference)", () => {
+    // step 3 Assemble qty=5, step 4 Complete qty=4 → step 4 wins (highest index)
     const wo = {
       steps: [
-        { state: "Complete", completedQty: { toString: () => "5" }, processType: { processCode: "ASSEMBLE" } },
+        { stepIndex: 3, state: "Complete", completedQty: { toString: () => "5" }, processType: { processCode: "ASSEMBLE" } },
+        { stepIndex: 4, state: "Complete", completedQty: { toString: () => "4" }, processType: { processCode: "DISTRIBUTION" } },
       ],
     };
-    expect(deriveCompletedQty(wo)).toBe("5");
+    expect(deriveCompletedQty(wo)).toBe("4");
   });
 
-  it("falls back to last complete step when no ASSEMBLE step", () => {
+  it("falls back to lower-index complete step when highest has null completedQty", () => {
     const wo = {
       steps: [
-        { state: "Complete", completedQty: { toString: () => "10" }, processType: { processCode: "MACHINE" } },
-        { state: "Waiting", completedQty: null, processType: { processCode: "DISTRIBUTION" } },
+        { stepIndex: 1, state: "Complete", completedQty: { toString: () => "10" }, processType: { processCode: "MACHINE" } },
+        { stepIndex: 2, state: "Complete", completedQty: null, processType: { processCode: "DISTRIBUTION" } },
       ],
     };
+    // stepIndex 2 has null completedQty → ignored; stepIndex 1 wins
     expect(deriveCompletedQty(wo)).toBe("10");
   });
 
-  it("returns null when ASSEMBLE step is not Complete", () => {
+  it("skips steps with null completedQty", () => {
     const wo = {
       steps: [
-        { state: "Waiting", completedQty: null, processType: { processCode: "ASSEMBLE" } },
+        { stepIndex: 1, state: "Complete", completedQty: null, processType: { processCode: "MACHINE" } },
+      ],
+    };
+    expect(deriveCompletedQty(wo)).toBeNull();
+  });
+
+  it("returns null when no step is Complete", () => {
+    const wo = {
+      steps: [
+        { stepIndex: 1, state: "Waiting", completedQty: null, processType: { processCode: "ASSEMBLE" } },
       ],
     };
     expect(deriveCompletedQty(wo)).toBeNull();

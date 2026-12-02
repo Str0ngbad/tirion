@@ -4,6 +4,8 @@
  * See spec/project_view_spec.md PV-1 through PV-22.
  */
 
+import type { StatusSignal } from "./types";
+
 // ─── Input shapes ─────────────────────────────────────────────────────────────
 
 export type WOForBomOrder = {
@@ -16,17 +18,19 @@ export type WOForBomOrder = {
 
 export type WOForStatusSignal = {
   status: string;
+  partType: string;
   steps: Array<{
+    stepIndex: number;
     state: string;
-    processType: { processCode: string };
+    processType: { processCode: string; processName: string };
   }>;
 };
 
 export type WOForCompletedQty = {
   steps: Array<{
+    stepIndex: number;
     state: string;
     completedQty: { toString(): string } | null;
-    processType: { processCode: string };
   }>;
 };
 
@@ -162,52 +166,62 @@ export function deriveHasBlockedDescendants(
 // ─── Status signal ────────────────────────────────────────────────────────────
 
 /**
- * PV-5: Blocked > Active Process (Ready/Started) > Assembly Readiness > State.
+ * PV-5: Blocked > Active Process (Ready/Started) > Readiness > State.
  *
- * AssemblyReadiness applies when:
- *   - WO has an ASSEMBLE step
- *   - No step is currently Ready or Started
+ * Readiness (AssemblyReadiness) applies when:
+ *   - part.partType === "Assembly"
+ *   - wo.status === "Open"
+ *   - every step.state === "Waiting"
  *   - WO is not blocked (already handled by Blocked branch)
- *   - Implies the WO is waiting on components
+ *
+ * Active process: returns the step with the lowest stepIndex that is Ready or Started.
  */
 export function deriveStatusSignal(
   wo: WOForStatusSignal,
-  isBlocked: boolean
-): "Blocked" | "ActiveProcess" | "AssemblyReadiness" | "State" {
-  if (isBlocked) return "Blocked";
+  isBlocked: boolean,
+  readiness: { complete: number; total: number } | null
+): StatusSignal {
+  if (isBlocked) return { kind: "Blocked" };
 
-  const hasActiveStep = wo.steps.some(
-    (s) => s.state === "Ready" || s.state === "Started"
-  );
-  if (hasActiveStep) return "ActiveProcess";
+  const activeStep = wo.steps
+    .filter((s) => s.state === "Ready" || s.state === "Started")
+    .sort((a, b) => a.stepIndex - b.stepIndex)[0];
 
-  const hasAssembleStep = wo.steps.some(
-    (s) => s.processType.processCode === "ASSEMBLE"
-  );
-  if (hasAssembleStep) return "AssemblyReadiness";
+  if (activeStep) {
+    return {
+      kind: "Process",
+      processCode: activeStep.processType.processCode,
+      processName: activeStep.processType.processName,
+    };
+  }
 
-  return "State";
+  // Readiness: Assembly, Open, all steps Waiting
+  if (
+    wo.partType === "Assembly" &&
+    wo.status === "Open" &&
+    wo.steps.length > 0 &&
+    wo.steps.every((s) => s.state === "Waiting") &&
+    readiness != null
+  ) {
+    return { kind: "Readiness", complete: readiness.complete, total: readiness.total };
+  }
+
+  return { kind: "State", status: wo.status as import("./types").StatusSignal extends { kind: "State"; status: infer S } ? S : never };
 }
 
 // ─── Completed qty ────────────────────────────────────────────────────────────
 
 /**
- * Returns the completedQty of the ASSEMBLE step if present and complete,
- * otherwise the last complete step's completedQty, otherwise null.
+ * Returns completedQty of the highest-stepIndex step with state Complete.
+ * Returns null if no such step exists or if that step's completedQty is null.
+ * Skipped steps (completedQty = null) are ignored.
+ * See spec project_view_spec.md Columns table, CompletedQty row.
  */
 export function deriveCompletedQty(wo: WOForCompletedQty): string | null {
-  const assembleStep = wo.steps.find(
-    (s) => s.processType.processCode === "ASSEMBLE" && s.state === "Complete"
-  );
-  if (assembleStep?.completedQty != null) {
-    return assembleStep.completedQty.toString();
-  }
+  const completeSteps = wo.steps
+    .filter((s) => s.state === "Complete" && s.completedQty != null)
+    .sort((a, b) => b.stepIndex - a.stepIndex); // descending by stepIndex
 
-  // Fall back to last complete step
-  const completeSteps = wo.steps.filter((s) => s.state === "Complete" && s.completedQty != null);
-  if (completeSteps.length > 0) {
-    return completeSteps[completeSteps.length - 1]!.completedQty!.toString();
-  }
-
-  return null;
+  const highest = completeSteps[0];
+  return highest?.completedQty?.toString() ?? null;
 }
