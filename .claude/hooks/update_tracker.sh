@@ -3,6 +3,10 @@
 # BUILD_ROADMAP.md's Roadmap Status table.
 # Invoked by the PostToolUse hook after every git commit.
 #
+# Atomic write: output is built into a temp file (OUT.tmp.PID), then
+# mv -f'd into place. This prevents truncation if a concurrent or nested
+# dispatch fires mid-write (incident: ac48d26/c519a0f, 2026-12-02).
+#
 # Design: phase list and per-phase status are derived entirely from the
 # "## Roadmap Status" table in BUILD_ROADMAP.md — no hardcoded phase list,
 # no filesystem done-ness heuristics.  "Is phase N done" is a human judgment
@@ -18,6 +22,8 @@ set -uo pipefail
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 ROADMAP="$REPO_ROOT/BUILD_ROADMAP.md"
 OUT="$REPO_ROOT/project_tracker.md"
+TMP="${OUT}.tmp.$$"
+trap 'rm -f "$TMP"' EXIT
 
 # ---------------------------------------------------------------------------
 # Fail loudly: emit a visible parse-error block into the tracker and exit 1.
@@ -39,7 +45,7 @@ emit_parse_error() {
     echo ""
     echo "Fix the roadmap's \`## Roadmap Status\` table (three-column markdown"
     echo "table with Phase / Status / Notes columns), then commit to regenerate."
-  } > "$OUT"
+  } > "$TMP" && mv -f "$TMP" "$OUT"
   echo "update_tracker: PARSE ERROR — ${reason}" >&2
   exit 1
 }
@@ -176,6 +182,6 @@ fi
   fi
   printf '\n'
 
-} > "$OUT"
+} > "$TMP" && mv -f "$TMP" "$OUT"
 
 echo "project_tracker.md updated." >&2
