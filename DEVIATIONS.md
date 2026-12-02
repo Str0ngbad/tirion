@@ -57,6 +57,46 @@ If reverted (the deviation turned out to be wrong), explain.]
 
 ## Deviations
 
+## 2026-12-01 — Project View pre-build clarifications
+
+**Phase:** Phase 9
+**Spec section:** spec/project_view_spec.md
+**Discovered by:** Owner decision, 2026-12-01
+**Status:** Resolved-Spec-Updated
+**Commit:** (populated by commit hook)
+
+### Items reconciled
+
+Eight clarifications made before Phase 9 Project View build begins. Sources
+are owner decisions unless otherwise noted.
+
+| # | Item | Source |
+|---|------|--------|
+| 1 | Anchor section — removed stale claim that Weld/Blacken/Paint/3D Print lack execution lenses | Reconciliation with DEVIATIONS.md 2026-11-29 (all nine ProcessTypes get lenses) |
+| 2 | Inline Edits — Rev 1 set narrowed to Priority, Sub-status (dropdown+note), Vendor override; machine assignment / operator assignment / time estimates removed | Owner decision; DEVIATIONS.md 2026-11-28 (machine-scheduling deferred) |
+| 3 | Columns table — Demand/Planned split, CompletedQty source, Cumulative Demand scope, Material ETA source, Vendor source, Last Activity Date batch scope | Owner decision; DEVIATIONS.md 2026-11-27 (ETA inheritance), 2026-12-01 (planned-per-wo) |
+| 4 | Assembly readiness fraction — immediate children only, Cancelled excluded, Complete-only numerator (not Skipped) | Owner decision; grounded against lib/assembly/service.ts |
+| 5 | Blocked rows — PV-22 added; rows with Open/Pending Resolution blocker bypass every filter | Owner decision |
+| 6 | Project Key — now explicitly non-Archived, non-Draft | Owner decision |
+| 7 | Batches — "Open in Batch Editor" link removed from Project View scope; deferred pending OD-6 | Owner decision; reconciliation with OD-6 |
+| 8 | White Flag indicator + "Open Supply Order Exceptions" filter — confirmed Rev 1 scope (no spec text change required; already present) | Owner decision (OD-1 partial decision) |
+
+### Detail on item 3 (Columns)
+
+- **"WO Quantity" → "Demand"**: renamed; source WorkOrder.quantity for ALL WOs (batched and standalone). Never effectivePlanned on this column.
+- **"Planned" column added** (hidden by default): standalone = WorkOrder.plannedQuantity (blank when null); batched = blank cell with hover text "Planned is set at batch level — see Batch Context." Detail panel continues to show planned for all WOs.
+- **CompletedQty source corrected**: completedQty of the WO's most recent Complete step (highest stepIndex with state=Complete). Blank when no step is Complete. WorkOrder has no completedQty field.
+- **Cumulative Demand**: scope changed from "visible Open WOs" to ALL WOs with status=Open for the PartID, independent of view filters. Excludes Unreleased, Complete, Cancelled.
+- **Material ETA source**: SupplyOrderLine.eta ?? SupplyOrder.expectedEta via SupplyOrderLineAllocation (DEVIATIONS.md 2026-11-27). Never WorkOrder.eta. "Received" = WO's Receive step is Complete.
+- **Vendor**: WorkOrder.vendorOverrideId ?? Part.defaultVendor.
+- **Last Activity Date**: latest AuditLog timestamp across the WO, its steps, and its ProductionBatch when batched (batch actions log batch-scoped only).
+
+### Files affected
+
+- spec/project_view_spec.md
+
+---
+
 ## 2026-11-30 — Children-gate cascade covers WELD-first WOs via generic first-step logic
 
 **Phase:** Phase 6 (Weld Lens — Commit 1)

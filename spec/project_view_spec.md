@@ -59,8 +59,10 @@ Project order stays the same).
 - Complete rows are hidden by default (configurable via "Show Complete" toggle)
 - Unreleased rows are visible by default but visually de-emphasized
 - Cancelled rows are hidden by default (configurable via "Show Cancelled" toggle)
-- Blocked rows are always visible regardless of other filters, with prominent
-  warning treatment
+- Blocked rows with an Open or Pending Resolution blocker bypass EVERY filter
+  (see PV-22): Project Key hiding, search Filter mode, Status filter, flag
+  filters, anchor-relative filters, and all Show toggles. Always visible with
+  prominent warning treatment
 - Row Indicators per `terminology_lock.md` Cluster 9: Red Flag (Blocker),
   Yellow Flag (Definition Change Flag), White Flag (Supply Order Exception).
   Display order: Red → Yellow → White
@@ -83,7 +85,7 @@ with anchor view alignment.
 ## Project Key (Configuration Area)
 
 Above the row list, a configuration area displays a button for every
-non-Archived Project in the system. This serves two purposes:
+non-Archived, non-Draft Project in the system. This serves two purposes:
 
 1. **Visual key** — a glance shows which Projects are currently in flight,
    each with its color and number
@@ -101,15 +103,17 @@ non-Archived Project in the system. This serves two purposes:
 - (No "Hide All" — that would empty the view; not a useful state)
 
 **Visual treatment:**
-- All non-Archived Projects appear identically (no distinction between
-  Active and Complete in the key)
-- Archived Projects do not appear in the key at all
+- All non-Archived, non-Draft Projects appear identically (no distinction
+  between Active and Complete in the key)
+- Archived and Draft Projects do not appear in the key at all
 - Hidden Projects' buttons remain in place (struck-through) so the user
   can see what's been hidden and toggle them back
 
 **Hard rule:** Project filtering via the Project Key affects which Projects'
 WOs appear in the row list. It does not affect which Projects appear in
-the key itself — all non-Archived Projects are always present in the key.
+the key itself — all non-Archived, non-Draft Projects are always present
+in the key. See PV-22: rows with Open or Pending Resolution blockers bypass
+this filtering and always appear in the row list.
 
 ---
 
@@ -132,28 +136,29 @@ default. The complete column set:
 | Project | WorkOrder.project + topLevelIndex | Project Number + Top-Level Reference suffix (e.g., "98324.02"). Cell background shaded with Project Color |
 | Part Number | Part.partNumber | Monospace, links to Part Form |
 | Part Name | Part.partName | |
-| WO Quantity | WorkOrder.quantity | Demand quantity |
+| Demand | WorkOrder.quantity | Demand quantity — always WorkOrder.quantity, for batched and standalone WOs alike. Never effectivePlanned on this column |
+| Planned | WorkOrder.plannedQuantity (standalone) / blank (batched) | Hidden by default. Standalone: WorkOrder.plannedQuantity (blank when null). Batched: blank cell; hover text "Planned is set at batch level — see Batch Context." Detail panel continues to show planned for all WOs |
 | Status | derived | Single-signal column (Blocked > active process > Assembly readiness fraction > state name). See Status Column above |
 | Routing Grid | derived | Compact (icon-pill) or Expanded (color-edge + text + sub-status) per the global routing toggle. With anchor active, becomes pre/anchor/post columns |
 | Sub-Status | active step's subStatus | Operator/manager context for the active step (also surfaces on Status hover) |
 | Priority | WorkOrder.priority | Inline editable |
 | Due Date | Project.dueDate (denormalized) | Project Due Date — denormalized to WorkOrder for query efficiency |
-| Last Activity Date | derived from latest AuditLog | Most recent state change. Surfaces staleness — answers "how long has this been sitting?" |
+| Last Activity Date | derived from latest AuditLog | Latest AuditLog timestamp across the WO, its steps, and its ProductionBatch when batched (batch actions log batch-scoped only). Surfaces staleness — "how long has this been sitting?" |
 | Material | Part.materialSpec.materialName | Supports material-driven queries |
 | Stock Size | Part.materialSpec.stockSize | |
-| Vendor | active Purchase step's vendor or Part.defaultVendor | Vendor-driven queries; shows current step's vendor when relevant, otherwise the Part default |
-| Material ETA | active Supply Order's ETA | Visual treatment differentiates outstanding vs. received items — received items shown struck-through or grayed at-a-glance |
-| Cumulative Demand | derived: sum across visible Open WOs for this PartID | Cross-project demand awareness — surfaces consolidation opportunities outside Batching |
-| CompletedQty | WorkOrder.completedQty | Production-progress awareness |
+| Vendor | WorkOrder.vendorOverrideId ?? Part.defaultVendor | Vendor-driven queries. Shows the WO-level override when set, otherwise the Part's default vendor |
+| Material ETA | SupplyOrderLine.eta ?? SupplyOrder.expectedEta via SupplyOrderLineAllocation | ETA inherited from the WO's supply order line (DEVIATIONS.md 2026-11-27). Never WorkOrder.eta. Visual treatment: "Received" = WO's Receive step is Complete (struck-through/grayed); outstanding ETAs display normally |
+| Cumulative Demand | derived: sum of WorkOrder.quantity across ALL Open WOs for this PartID | Cross-project demand awareness — surfaces consolidation opportunities outside Batching. Computed across ALL WOs with status=Open for the PartID, independent of view filters. Excludes Unreleased, Complete, Cancelled |
+| CompletedQty | completedQty of the WO's most recent Complete step | Highest stepIndex WorkOrderStep with state=Complete. Blank when no step is Complete. WorkOrder has no completedQty field — this is derived from steps |
 | Batch Icon | derived from batchId | Indicator that this WO is a batch member; click navigates to side panel batch context and enables inline batch member expansion |
 
 **Columns visible by default (suggested for Rev 1, refinable during UI mockup):**
-Project, Part Number, Part Name, WO Quantity, Status, Routing Grid, Priority,
+Project, Part Number, Part Name, Demand, Status, Routing Grid, Priority,
 Due Date, Batch Icon
 
 **Columns available but hidden by default (refinable):**
-Sub-Status (surfaces on Status hover anyway), Material, Stock Size, Vendor,
-Material ETA, Cumulative Demand, CompletedQty, Last Activity Date
+Sub-Status (surfaces on Status hover anyway), Planned, Material, Stock Size,
+Vendor, Material ETA, Cumulative Demand, CompletedQty, Last Activity Date
 
 The default visible set is the most commonly-used columns. Less-used but
 operationally valuable columns are available via the Columns control,
@@ -194,7 +199,11 @@ The Status column shows one signal per row, in priority order:
    applies to all Assembly types regardless of which process types are in
    the routing template (welding, kitting, painting, etc. — the gate is
    on the Assembly's routing as a whole, not specifically on an Assemble
-   process step)
+   process step). **Computation:** numerator = count of IMMEDIATE child WOs
+   with status=Complete; denominator = count of all immediate child WOs
+   excluding Cancelled. Grandchildren are not counted. Skipped children do
+   not count toward the numerator (Complete only). This matches the Assembly
+   Lens Dependency Context computation (`lib/assembly/service.ts`).
 4. **State name** — for everything else: "Unreleased", "Complete", etc.
    Note: Parts do not display "Waiting" here in normal operation, because
    their first routing step transitions to Ready quickly once prerequisites
@@ -343,11 +352,12 @@ options:
 
 See `anchor_filter_spec.md` for full filter taxonomy and behavior.
 
-**Anchor + filter for non-lens processes:** Weld, Blacken, Paint, and
-3D Print are anchor-eligible despite lacking dedicated execution lenses.
-This makes Project View (and Operations Lens) the operational coordination
-surface for these processes — managers anchor on Weld to coordinate welding
-work, anchor on Blacken to track outside-vendor blackening status, etc.
+**Anchor + filter for non-lens processes:** All nine ProcessTypes are
+anchor-eligible. Anchoring makes Project View (and Operations Lens) the
+cross-process coordination surface — managers anchor on Weld to coordinate
+welding work, anchor on Blacken to track outside-vendor blackening status,
+etc. This is especially useful for cross-process visibility when no single
+lens captures the full picture of a part's journey.
 
 **Indent interaction:** Anchoring alone does not collapse indents (anchor is
 visual layout, not tree fragmentation). Anchor-relative filters DO collapse
@@ -400,14 +410,16 @@ operation — indents do not collapse.
 
 ## Inline Edits (No Confirmation)
 
-The following edits are made directly inline on a WO row, without
-confirmation:
+The Rev 1 inline edit set:
 
 - **Priority** — direct field edit
-- **Sub-status** — dropdown selection (or free-text overflow per process
-  type) for the active step
-- **Operationally meaningful WO fields** — machine assignment, vendor
-  override, time estimates, operator assignment, free-text notes, etc.
+- **Sub-status** — validated ProcessTypeSubStatus dropdown for the active
+  step, with an optional free-text subStatusNote (≤200 chars)
+- **Vendor override** — WorkOrder.vendorOverrideId; overrides the Part's
+  default vendor for this WO
+
+Machine assignment, operator assignment, and time estimates are Rev 2 per
+DEVIATIONS.md 2026-11-28.
 
 These edits autosave on blur, write AuditLog entries, and do not affect
 WO state. Inline editability matches what's available on the corresponding
@@ -623,7 +635,9 @@ The members continue to occupy their actual positions in the row list.
 
 Project View does not host batch manipulation actions (Split, Merge,
 Create, Remove). These live in Batch Editor. The side panel's Batch
-Context section provides an "Open in Batch Editor" link for navigation.
+Context section shows batch context inline; an "Open in Batch Editor"
+navigation link is deferred pending OD-6 (no Batch Editor surface exists
+in Rev 1 yet — destination TBD).
 
 ---
 
@@ -743,8 +757,8 @@ consolidated reference for what Project View triggers.
 |---|------|
 | PV-1 | Project View shows WOs from Active and Complete (non-Archived) Projects by default |
 | PV-2 | The view is a flat row list — no Project section headers, no Top-Level Item sub-sections. Project context is carried by the Project column |
-| PV-3 | Project Key (configuration area) shows all non-Archived Projects as toggleable buttons. All Projects appear identically regardless of Status |
-| PV-4 | Project Key filtering hides WOs from the row list but does not affect which Projects appear in the Key |
+| PV-3 | Project Key (configuration area) shows all non-Archived, non-Draft Projects as toggleable buttons. All Projects appear identically regardless of Status |
+| PV-4 | Project Key filtering hides WOs from the row list but does not affect which Projects appear in the Key. Exception: PV-22 (blocker bypass) — rows with Open or Pending Resolution blockers appear even when their Project is hidden |
 | PV-5 | Status column shows exactly one signal at a time, by priority: Blocked > Active Process (any step in Ready or Started state) > Assembly Readiness Fraction (Assembly with all routing steps still Waiting) > State name |
 | PV-5a | The Assembly Readiness Fraction applies to all Assembly types regardless of process types in the routing template. The fraction drops when the first routing step transitions Waiting → Ready (no operator action required) |
 | PV-6 | Indents render only when the row list represents complete BOM trees. Project and Top-Level Reference filters preserve trees; sort changes, search Filter mode, and tree-fragmenting filters collapse indents. Search Find mode preserves indents |
@@ -764,6 +778,7 @@ consolidated reference for what Project View triggers.
 | PV-19 | Search has two modes: Filter (default, narrows row list, collapses indents) and Find (highlights matches in existing list, preserves indents). When Filter matches are hidden by other filters, the view surfaces "N results hidden by filters" |
 | PV-20 | Per-column visibility is user-configurable via the Columns control. Default visible set is the most commonly-used columns; less-used operationally valuable columns are available but hidden by default. Preferences persist via localStorage in Rev 1 |
 | PV-21 | Material ETA column visually differentiates outstanding vs. received items. Received items display struck-through or grayed; outstanding ETAs display normally. This communicates outstanding-vs-received at a glance without an additional column |
+| PV-22 | Rows with an Open or Pending Resolution blocker bypass EVERY filter: Project Key hiding, search Filter mode, Status filter, flag filters, anchor-relative filters, and all Show toggles. Blocked rows are always visible. Rationale: blockers must demand management attention; nothing may hide them |
 
 ---
 
