@@ -288,28 +288,55 @@ git pull --ff-only origin main
 git switch -c <type>/<kebab-name>
 ```
 
-**Merge a branch** (all steps run by Claude Code, never the GitHub UI):
+**Merge a branch** via `scripts/merge-branch.sh` — three phases:
 
-1. Full test suite green on the branch.
-2. If the branch adds a migration: apply to the test Neon branch:
-   `DIRECT_URL=<test-direct-url> npx prisma migrate deploy`
-3. `git push -u origin <branch>` — backup; keeps commit hashes cited in
-   DEVIATIONS/DECISION_LOG reachable on origin.
-4. `git switch main; git pull --ff-only origin main`
-5. `git merge --squash <branch>` — then commit with one Conventional Commit
-   whose body lists "Squash of <branch>:" followed by branch commit hashes +
-   subjects.
-6. `git status` — if `project_manifest.md` / `project_tracker.md` changed
-   (hook regeneration), commit them separately:
-   `chore(manifest): regenerate after <branch> merge`
-7. `git push origin main` — production deploy.
-8. `git branch -D <branch>` — local only. Remote branch is retained.
-9. Owner verifies the Vercel deployment succeeded.
+```
+bash scripts/merge-branch.sh prep   <branch> [--test-db-migrated]
+# → Claude Code runs the printed squash commit (hooks + gates fire)
+bash scripts/merge-branch.sh finish <branch>
+# → if STOPPED for regenerated artifacts: Claude Code commits them, re-run finish
+```
+
+**Phase: prep** (run on the feature branch)
+
+1. Verifies branch name and clean working tree.
+2. Runs `npx tsc --noEmit` and `npm test` — any failure stops.
+3. If new migrations exist and `--test-db-migrated` was not passed: stops and
+   prints the migrate command. Apply it, then re-run with `--test-db-migrated`.
+4. `git push -u origin <branch>` and verifies remote sha == local sha — backup;
+   keeps commit hashes cited in DEVIATIONS/DECISION_LOG reachable on origin.
+5. `git switch main; git pull --ff-only origin main; git merge --squash <branch>`.
+6. Writes `.git/MERGE_BODY.txt` ("Squash of <branch>:" + branch commit log).
+7. Prints the exact `git commit` command for Claude Code to run.
+
+**Claude Code makes the squash commit** (never inside a script — hooks must fire):
+
+```bash
+git commit -m "<type(scope): subject>" -m "$(cat .git/MERGE_BODY.txt)"
+```
+
+Add a `Phase-Close: <N>` trailer line in the body only for a phase-close merge.
+
+**Phase: finish** (run on main after the squash commit)
+
+1. Verifies on main and ahead of origin/main by ≥1 commit.
+2. If `project_manifest.md` or `project_tracker.md` are modified (hook
+   regeneration): **stops** with the exact commit command to run. These files are
+   never detritus — `git status` after a squash must be checked before push.
+   After committing them via Claude Code, re-run `finish`.
+3. Verifies remote branch exists and sha matches local (never deletes an
+   unbacked-up branch).
+4. `git push origin main` — production deploy — and verifies origin/main sha.
+5. `git branch -D <branch>` — local only. Remote branch is retained.
+6. Prints: main sha, origin/main sha, remote branch retained, Vercel check reminder.
 
 **Never:**
 - Merge in the GitHub UI (bypasses per-commit hooks; leaves manifest/tracker stale).
-- Push `main` with uncommitted regenerated artifacts.
+- Run the squash commit inside a script — hooks and gates must fire via Claude Code.
+- Push `main` with uncommitted regenerated artifacts (`project_manifest.md` /
+  `project_tracker.md` modified after the squash are never detritus).
 - Delete remote feature branches (hashes cited in DEVIATIONS/DECISION_LOG must stay reachable).
+- Skip a STOPPED message by doing the step manually.
 
 **Recovery:** If a merge ever happens outside Claude Code, run
 `update_manifest.sh` and `update_tracker.sh` manually and commit the result
