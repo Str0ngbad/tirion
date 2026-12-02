@@ -57,3 +57,16 @@ portfolio document is built from this retrospectively.
 - `8df2537` — `fix(purchasing): batch vendor override cascade — write all members, delete uniform read rule` — establishes member-level storage with atomic cascade; adds `schema.prisma` comment on `WorkOrder.vendorOverrideId` explaining the level-of-meaning principle ("Contrast with plannedQuantity/priority/dueDate, which are batch aggregates with no meaningful per-member share and live on ProductionBatch accordingly")
 - `dd2e6b0` — `feat(purchasing): add wo-level vendor override — schema, service, route, tests` — initial vendor override added to `WorkOrder`, not `ProductionBatch` (the placement decision made at schema introduction)
 - `prisma/schema.prisma` — `WorkOrder.vendorOverrideId` field comment (lines ~225–228) — authoritative inline statement of the level-of-meaning principle
+
+---
+
+## Entry 5 — OD-1 partial decision: White Flag / Supply Order Exception in Project View is Rev 1
+
+**Decision:** White Flag indicator and "Open Supply Order Exceptions" filter are confirmed in Rev 1 scope for Project View. Surfacing in Purchasing, Receiving, and Operations Lens is deferred to the Phase 9 close patch-back pass.
+
+**Reasoning:** The Project View build is the first management surface and the natural place to confirm the value of Supply Order Exception visibility before committing the full surfacing effort across all lenses. The backend (`setLineException`, `clearLineException`, `app/api/v1/receiving/lines/[id]/exception`) and terminology (`hasException` field, White Flag indicator, `terminology_lock.md` Cluster 9) are already built. Project View wiring is a UI-only task. The remaining lenses (Purchasing, Receiving, Operations) are grouped into the Phase 9 close patch-back pass that pushes all cross-cutting capabilities back into execution lenses at once — deferring them together avoids piecemeal wiring across the phase.
+
+**Receipt:**
+- `OPEN_DECISIONS.md` OD-1 partial-decision note added (2026-12-01, Phase 9 orientation)
+- `spec/project_view_spec.md` — White Flag indicator and "Open Supply Order Exceptions" filter already present; no text change required
+- Full surfacing to remaining lenses tracked in OD-1 remaining portion (Phase 9 close patch-back pass)

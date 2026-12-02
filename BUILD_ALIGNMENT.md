@@ -101,8 +101,11 @@ artifact match the decision.
 
 ## effectivePlanned — Project View and Operations Lens surfacing *(owed)*
 
-- **Owed:** `effectivePlanned()` is now wired into all eight built execution lenses. The two remaining surfaces that show per-WO quantity — Project View WIP rows and the Operations Lens — are not yet built (deferred to Phase 9). When they land: surface `effectivePlanned(wo, wo.batch)` wherever a production-row quantity is displayed, consistent with every other lens. The helper and its semantics are stable; no schema or service work is needed — it is a UI-only wire-up.
-- **Provenance:** feat/planned-per-wo (Phases A/B/C, squash 967dd2a, 2026-12-01). See `handoff_brief_2026-12-01_phase9.md` for full Phase 9 handoff context.
+- **Owed:** `effectivePlanned()` is now wired into all eight built execution lenses. The two remaining surfaces that show per-WO quantity — Project View WIP rows and the Operations Lens — are not yet built (deferred to Phase 9). When they land:
+  - **Project View:** the Demand column shows `WorkOrder.quantity` (always, for all WOs — batched and standalone). The Planned column (hidden by default) shows `WorkOrder.plannedQuantity` for standalone WOs (blank when null); batched WOs show a blank Planned cell with hover text. `effectivePlanned()` is NOT surfaced on the Demand column in Project View — Demand is always raw demand, never planned. The detail panel continues to show effectivePlanned for all WOs.
+  - **Operations Lens:** surface `effectivePlanned(wo, wo.batch)` wherever a production-row quantity is displayed, consistent with every other execution lens.
+  - No schema or service work is needed for either surface — it is a UI-only wire-up.
+- **Provenance:** feat/planned-per-wo (Phases A/B/C, squash 967dd2a, 2026-12-01); Project View column split clarified in DEVIATIONS.md 2026-12-01 (item 3). See `handoff_brief_2026-12-01_phase9.md` for full Phase 9 handoff context.
 - **Status:** Owed — wire when Project View and Operations Lens land in Phase 9.
 
 ---

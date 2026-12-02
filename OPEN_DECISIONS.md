@@ -23,10 +23,13 @@ marked resolved and removed.
   resolution is UI-surfacing only — not a backend build. White Flag terminology was
   deliberately left intact during the receiving fold, not stripped — so folding it into
   Rev 1 is a wiring task, not a re-spec.
-- **Why deferred:** By close of Phase 9 the user will have full management-view context
-  (Project View built) to judge whether the visibility gap justifies the wiring — a judgment
-  that can't be made well before the management surfaces exist. If the need forces itself
-  earlier during the build, decide then.
+- **Partial decision (2026-12-01):** Project View portion DECIDED — implement White Flag
+  indicator and "Open Supply Order Exceptions" filter in Project View as part of Phase 9
+  workstream 1. Surfacing in Purchasing, Receiving, and Operations Lens is deferred to the
+  Phase 9 close patch-back pass (workstream 3 / 6).
+- **Why remaining portion deferred:** Purchasing/Receiving/Operations Lens surfacing is
+  naturally part of the Phase 9 close patch-back pass that pushes all cross-cutting
+  capabilities back into execution lenses at once.
 - **Roadmap anchor:** BUILD_ROADMAP.md Phase 9 (reciprocal note added there).
 
 ---
@@ -75,3 +78,25 @@ marked resolved and removed.
 - **What's already true:** The Receiving-lens detail panel is **read-only**; the grid is its sole control surface. Rationale at time of decision (2026-11-28): "Receiving is light enough operationally that the grid adequately provides for all management at this stage. Elsewhere the panel is more functional; here its purpose is largely limited to cross-functional context visibility."
 - **Why deferred:** The management views (Project View, Operations) do not exist yet. Whether receipt should be editable when surfaced in those cross-functional contexts — where a user may not be in the Receiving lens — cannot be judged until those surfaces exist and their operational patterns are understood.
 - **Roadmap anchor:** BUILD_ROADMAP.md Phase 9.
+
+---
+
+## OD-5 — Batching Open Row Case 3 re-derivation
+
+- **Trigger:** Start of the Phase 9 Batching Open Row validation workstream (workstream 4 of 6 per BUILD_ROADMAP.md Phase 9). Must be resolved before that build begins — do NOT start the workstream before this decision is made.
+- **What's being decided:** Whether Open Production Row Case 3 ("activity started, CompletedQty null") still exists as a valid production state under the current HR9-removed, uniform CompletedQty model; and if not, whether Case 2 headroom on purchased rows is effectively ~0 under the 1:1 SO-line constraint.
+- **Context:** Case 3 was written before HR9 removal (DEVIATIONS.md 2026-07-08). Under uniform CompletedQty, Purchase completion writes `completedQty` = ordered quantity as coverage. This means:
+  - A row that was "activity started, CompletedQty null" (Case 3) may no longer exist — Purchase completion always writes a non-null CompletedQty.
+  - Case 2 headroom on purchased rows may be ~0 under the 1:1 SO-line constraint (each line maps to exactly one standalone WO or one batch, so there is no headroom from multiple partial allocations).
+  - The batching_lens_spec Case 1/2/3 logic must be re-derived against the current schema and service behavior before the headroom-enforcement code is written.
+- **What's already true:** The UI renders Open rows and shows headroom, but chip-drop acceptance onto Open rows is not yet enforced. The `effectivePlanned()` helper and `plannedQuantity` are stable.
+- **Why deferred to its trigger:** Re-deriving requires examining the actual production state data (or tracing service code) against the current HR9-removed state model. This work must precede the build, not happen during it.
+
+---
+
+## OD-6 — "Open in Batch Editor" / active-batch editing destination
+
+- **Trigger:** Phase 9 close patch-back pass (workstream 6 per BUILD_ROADMAP.md Phase 9).
+- **What's being decided:** Where the "Open in Batch Editor" navigation link from Project View's Batch Context panel should route — no Batch Editor surface exists in Rev 1, and the link was removed from Project View scope pending this decision. The underlying intent is editing or creating active batches (distinct from initial production planning in the Batching Lens).
+- **Context:** The Batching Lens handles initial batch creation and planning (pre-Confirm). After batches are open/active (post-Confirm), there is no dedicated management surface for batch-level edits (priority, planned qty, member additions/removals). Whether this requires a separate Batch Editor surface, an expansion of the Batching Lens "Open Row" editing model, or a panel-only editing surface in Project View is TBD.
+- **Why deferred:** No Phase 9 workstream builds a Batch Editor surface. The link was removed from Project View rather than pointing nowhere. Decide at close of Phase 9 when the full management surface picture is clear.

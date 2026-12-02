@@ -116,6 +116,24 @@ Phase 9 wires a checklist rather than re-deriving each lens cold.
 
 ---
 
+## Weld (Phase 8)
+
+- **blockWeld, operator-initiated** (assembly defect / weld failure / mid-run stop — note +
+  Local/Escalated; preBlockerState=Started): must transition Started → Blocked and create a
+  standard blocker record. Currently throws the guarded seam error.
+  Seam: `lib/weld/service.ts`, `WeldBlockerCreationNotAvailableError` via `blockWeld`.
+- **completeWeld, standalone WO under-demand** (goodQty < demand → complete-with-shortfall +
+  under-production blocker): must write a partial completion and create the standard
+  under-production blocker. Currently throws the guarded seam error without writing any state.
+  Seam: `lib/weld/service.ts`, `WeldBlockerCreationNotAvailableError` via `completeWeld` under-demand branch.
+- **Phase 9 wiring:** `Blocked` state is already included in `getWeldViewData` candidacy
+  filter (`state: { in: ["Waiting", "Ready", "Started", "Blocked"] }`), so blocked weld steps
+  will appear in the grid once the blocker subsystem lands. (Same pattern as Assembly.)
+- **Trigger:** Phase 9 blocker subsystem lands. Replace `blockWeld` body and
+  `WeldBlockerCreationNotAvailableError` throw in `completeWeld` with real blocker creation.
+
+---
+
 ## Assembly (Phase 8)
 
 - **blockAssembly, operator-initiated** (assembly defect / missing component / rework — note +
