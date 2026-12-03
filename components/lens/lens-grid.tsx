@@ -50,7 +50,8 @@ export type LensGroup<TRow> = {
 
 type FlatHeader<TRow> = { kind: "header"; group: LensGroup<TRow> };
 type FlatRow<TRow> = { kind: "row"; row: TRow };
-type FlatItem<TRow> = FlatHeader<TRow> | FlatRow<TRow>;
+type FlatExpansion<TRow> = { kind: "expansion"; row: TRow };
+type FlatItem<TRow> = FlatHeader<TRow> | FlatRow<TRow> | FlatExpansion<TRow>;
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 
@@ -88,6 +89,9 @@ export type LensGridProps<TRow> = {
     existingFilter: FilterObject | null,
     onClose: () => void
   ) => React.ReactNode;
+  /** When both props are provided, renders an expansion below each row where isRowExpanded returns true. */
+  isRowExpanded?: (row: TRow) => boolean;
+  renderExpansion?: (row: TRow) => React.ReactNode | null;
 };
 
 // ─── Sortable column header ────────────────────────────────────────────────────
@@ -228,6 +232,8 @@ export function LensGrid<TRow>({
   onClearThisSort,
   onHideColumn,
   getFilterContent,
+  isRowExpanded,
+  renderExpansion,
 }: LensGridProps<TRow>) {
   const isGrouped = !!groups;
 
@@ -245,10 +251,18 @@ export function LensGrid<TRow>({
     });
   };
 
-  // Flatten groups into virtual items (headers + rows) or use rows directly.
+  // Flatten groups into virtual items (headers + rows + optional expansions) or use rows directly.
   const flatItems = useMemo<FlatItem<TRow>[]>(() => {
+    const hasExpansion = !!(isRowExpanded && renderExpansion);
     if (!isGrouped) {
-      return rows.map((row): FlatItem<TRow> => ({ kind: "row", row }));
+      const result: FlatItem<TRow>[] = [];
+      for (const row of rows) {
+        result.push({ kind: "row", row });
+        if (hasExpansion && isRowExpanded!(row)) {
+          result.push({ kind: "expansion", row });
+        }
+      }
+      return result;
     }
     const result: FlatItem<TRow>[] = [];
     for (const group of groups!) {
@@ -259,11 +273,14 @@ export function LensGrid<TRow>({
       if (isExpanded) {
         for (const row of group.rows) {
           result.push({ kind: "row", row });
+          if (hasExpansion && isRowExpanded!(row)) {
+            result.push({ kind: "expansion", row });
+          }
         }
       }
     }
     return result;
-  }, [isGrouped, rows, groups, expandedGroups]);
+  }, [isGrouped, rows, groups, expandedGroups, isRowExpanded, renderExpansion]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } })
@@ -299,7 +316,12 @@ export function LensGrid<TRow>({
   const virtualizer = useVirtualizer({
     count: flatItems.length,
     getScrollElement: () => scrollContainerRef.current,
-    estimateSize: (index) => (flatItems[index]?.kind === "header" ? 36 : 33),
+    estimateSize: (index) => {
+      const kind = flatItems[index]?.kind;
+      if (kind === "header") return 36;
+      if (kind === "expansion") return 120;
+      return 33;
+    },
     overscan: 10,
   });
 
@@ -373,6 +395,28 @@ export function LensGrid<TRow>({
                 }}
               >
                 {group.renderHeader(group.rows, expanded, onToggle)}
+              </div>
+            );
+          }
+
+          if (item.kind === "expansion") {
+            const { row } = item;
+            const key = getRowKey(row);
+            return (
+              <div
+                key={`expansion-${key}`}
+                data-expansion-for={key}
+                ref={virtualizer.measureElement}
+                data-index={virtualRow.index}
+                style={{
+                  position: "absolute",
+                  top: 0,
+                  left: 0,
+                  width: "100%",
+                  transform: `translateY(${virtualRow.start}px)`,
+                }}
+              >
+                {renderExpansion?.(row)}
               </div>
             );
           }
