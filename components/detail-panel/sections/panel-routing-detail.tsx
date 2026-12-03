@@ -3,6 +3,8 @@
 import { CollapsibleSection } from "./collapsible-section";
 import type { DetailRoutingStep } from "@/lib/detail/types";
 import { PROCESS_TYPE_META, type ProcessTypeKey } from "@/lib/process-types";
+import { stepVisual } from "@/lib/routing/step-visual";
+import type { StepState } from "@/lib/types/step-state";
 
 type Props = {
   routingSteps: DetailRoutingStep[];
@@ -13,28 +15,22 @@ type Props = {
   onStepSelect?: (stepId: number) => void;
 };
 
-// A step is "de-emphasized" (complete/done, not active or future)
-function isDeemphasized(state: string) {
-  return state === "Complete" || state === "Skipped";
-}
-
-// The active chip is the first non-de-emphasized step
+// The active chip is the first non-de-emphasized (non-Complete, non-Skipped) step
 function findActiveChipIndex(steps: DetailRoutingStep[]): number | null {
-  const idx = steps.findIndex((s) => !isDeemphasized(s.state));
+  const idx = steps.findIndex((s) => !stepVisual(s.state as StepState).isDeemph);
   return idx === -1 ? null : idx;
 }
 
 function RoutingChip({
   step,
   isActive,
-  isDeemph,
 }: {
   step: DetailRoutingStep;
   isActive: boolean;
-  isDeemph: boolean;
 }) {
   const meta = PROCESS_TYPE_META[step.processName as ProcessTypeKey];
   const cssVar = meta ? `var(${meta.cssVar})` : "#6b7280";
+  const { isDeemph } = stepVisual(step.state as StepState);
 
   const textCls = isDeemph
     ? step.state === "Skipped"
@@ -86,7 +82,6 @@ export function PanelRoutingDetail({
       <div className="flex flex-wrap gap-1">
         {routingSteps.map((step, i) => {
           const isActive = i === activeChipIndex;
-          const isDeemph = isDeemphasized(step.state);
           const isSelected = !!isManagement && step.workOrderStepId === selectedStepId;
 
           if (isManagement && onStepSelect) {
@@ -105,7 +100,7 @@ export function PanelRoutingDetail({
                     isSelected ? "ring-2 ring-foreground/40" : "opacity-80 hover:opacity-100",
                   ].join(" ")}
                 >
-                  <RoutingChip step={step} isActive={isSelected} isDeemph={isDeemph} />
+                  <RoutingChip step={step} isActive={isSelected} />
                 </button>
               </div>
             );
@@ -113,13 +108,13 @@ export function PanelRoutingDetail({
 
           return (
             <div key={step.workOrderStepId} className="flex flex-col items-center gap-0.5">
-              {/* Caret slot — always reserves space; label removed (Status section above covers it) */}
+              {/* Caret slot — always reserves space */}
               <div className="h-5 flex items-end justify-center w-full">
                 {isActive && (
                   <span className="text-[8px] text-foreground/50 leading-none">▼</span>
                 )}
               </div>
-              <RoutingChip step={step} isActive={isActive} isDeemph={isDeemph} />
+              <RoutingChip step={step} isActive={isActive} />
             </div>
           );
         })}

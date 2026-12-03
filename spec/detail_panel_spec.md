@@ -183,6 +183,14 @@ Shows the full routing sequence for the WO:
 - Sub-status displayed per step where set
 - Click to navigate to the relevant process lens for that step
 
+**Step visual treatment** is derived from a shared helper (`lib/routing/step-visual.ts`)
+used across the routing column compact pills, expanded chips, and these detail panel
+chips. The helper maps `StepState` → `{ isActive, isDeemph, compactPillClass }`:
+- Complete / Skipped → `isDeemph: true` (greyed / strikethrough treatment)
+- Ready / Started → `isActive: true` (highlighted, ring treatment)
+- Waiting → standard weight, reduced opacity pill in compact mode
+- Blocked → destructive ring in compact mode
+
 For Assembly WOs: dependencies on child WOs are surfaced under Dependency
 Context, not here.
 

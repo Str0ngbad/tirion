@@ -13,8 +13,10 @@ export type ViewShapingState = {
   showCancelled: boolean;
 };
 
+export type ShapedRow = ProjectViewRow & { indentDepth: number };
+
 export type ShapeRowsResult = {
-  visibleRows: ProjectViewRow[];
+  visibleRows: ShapedRow[];
   hiddenCount: number;
   indentsEnabled: boolean;
 };
@@ -38,13 +40,17 @@ export function shapeRows(
 ): ShapeRowsResult {
   const sorted = [...rows].sort((a, b) => a.bomOrderKey.localeCompare(b.bomOrderKey));
 
+  // Build lookup over all rows (needed for ancestor traversal)
+  const allRowById = new Map<number, ProjectViewRow>();
+  for (const row of rows) allRowById.set(row.workOrderId, row);
+
   let hiddenCount = 0;
-  const visibleRows: ProjectViewRow[] = [];
+  const rawVisible: ProjectViewRow[] = [];
 
   for (const row of sorted) {
     // PV-22: blocked rows always visible regardless of all state fields
     if (row.isBlocked) {
-      visibleRows.push(row);
+      rawVisible.push(row);
       continue;
     }
 
@@ -68,8 +74,20 @@ export function shapeRows(
       continue;
     }
 
-    visibleRows.push(row);
+    rawVisible.push(row);
   }
+
+  // Compute indentDepth = count of visible ancestors in the ancestor chain
+  const visibleIds = new Set(rawVisible.map((r) => r.workOrderId));
+  const visibleRows: ShapedRow[] = rawVisible.map((row) => {
+    let depth = 0;
+    let cur: ProjectViewRow | undefined = allRowById.get(row.workOrderId);
+    while (cur?.parentWoId != null) {
+      if (visibleIds.has(cur.parentWoId)) depth++;
+      cur = allRowById.get(cur.parentWoId);
+    }
+    return { ...row, indentDepth: depth };
+  });
 
   return { visibleRows, hiddenCount, indentsEnabled: true };
 }
@@ -77,6 +95,6 @@ export function shapeRows(
 export const DEFAULT_VIEW_SHAPING_STATE: ViewShapingState = {
   hiddenProjectIds: new Set(),
   showComplete: false,
-  showUnreleased: true,
+  showUnreleased: false,
   showCancelled: false,
 };

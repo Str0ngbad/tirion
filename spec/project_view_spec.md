@@ -43,10 +43,11 @@ Project context, with edit affordances appropriate to a management surface.
 ## Scope and Default View
 
 **Default scope:** all WOs from Active and Complete Projects (excluding
-Archived). Open, Complete, and Unreleased WOs are shown by default.
-**Cancelled WOs are excluded by default**, accessible via "Show Cancelled"
-toggle. Unreleased WOs are visible (de-emphasized) so the planner sees the
-complete project picture including planning state.
+Archived). Open WOs are shown by default. **Cancelled WOs are excluded by
+default**, accessible via "Show Cancelled" toggle. **Unreleased WOs are
+hidden by default**, accessible via "Show Unreleased" toggle; when shown
+they are visually de-emphasized so the planner can see the complete project
+picture including planning state.
 
 **Default sort:** by Project (compile date, earliest first), then by
 Top-Level Reference suffix (.01, .02, .03), then by BOM hierarchy within
@@ -57,7 +58,7 @@ Project order stays the same).
 
 **Default visibility rules:**
 - Complete rows are hidden by default (configurable via "Show Complete" toggle)
-- Unreleased rows are visible by default but visually de-emphasized
+- Unreleased rows are hidden by default (configurable via "Show Unreleased" toggle); when shown they are visually de-emphasized
 - Cancelled rows are hidden by default (configurable via "Show Cancelled" toggle)
 - Blocked rows with an Open or Pending Resolution blocker bypass every filter
   and visibility control in this view, current or future (see PV-22). This
@@ -153,13 +154,19 @@ default. The complete column set:
 | CompletedQty | completedQty of the WO's most recent Complete step | Highest stepIndex WorkOrderStep with state=Complete. Blank when no step is Complete. WorkOrder has no completedQty field — this is derived from steps |
 | Batch Icon | derived from batchId | Indicator that this WO is a batch member; click navigates to side panel batch context and enables inline batch member expansion |
 
-**Columns visible by default (suggested for Rev 1, refinable during UI mockup):**
-Project, Part Number, Part Name, Demand, Status, Routing Grid, Priority,
-Due Date, Batch Icon
+**Columns visible by default:**
+Project, Part Number, Part Name, Demand, Routing Grid, Priority, Due Date
 
-**Columns available but hidden by default (refinable):**
-Sub-Status (surfaces on Status hover anyway), Planned, Material, Stock Size,
-Vendor, Material ETA, Cumulative Demand, CompletedQty, Last Activity Date
+**Columns available but hidden by default:**
+Status, Sub-Status, Planned, Material, Stock Size, Vendor, Material ETA,
+Cumulative Demand, CompletedQty, Last Activity Date
+
+Note: Status and Sub-Status are hidden by default because the Routing Grid
+already communicates step-level state inline; they remain available via the
+Columns control for users who want explicit status columns. The Batch column
+has been removed — batch membership is communicated by a compact **B** marker
+button in the Part Number cell (visible when `batchId` is set), which opens
+the batch context in the side panel on click.
 
 The default visible set is the most commonly-used columns. Less-used but
 operationally valuable columns are available via the Columns control,
@@ -169,9 +176,18 @@ scroll for everyone.
 **Visual conventions:**
 
 - **Tree indentation** on the Part Number column communicates BOM hierarchy
-  when the row list represents complete BOM trees (see Indent Rule below)
-- **Row shading** distinguishes Part from Assembly (consistent with Parts
-  Master spec)
+  when the row list represents complete BOM trees (see Indent Rule below).
+  Indent depth equals the count of **visible ancestors** in the row's ancestor
+  chain — not raw `bomDepth`. When a parent is hidden (filtered out or project
+  hidden), it does not contribute to a child's indent depth. This keeps
+  indentation honest: a blocked row surfaced via PV-22 whose project is
+  hidden appears at depth 0, not at its full BOM depth
+- **Row shading** distinguishes Part from Assembly: Assembly rows use a dark
+  grey background with white text (light theme: `bg-zinc-700 text-white`;
+  dark theme: `bg-zinc-600 font-semibold`) plus a 4 px teal left edge
+  (`border-l-4 border-l-teal-500`). When an Assembly row is blocked, the red
+  blocked indicator overrides the teal edge. Part rows use the standard
+  alternating row treatment
 - **Project color** appears as cell background on the Project column,
   reinforcing visual Project grouping when sorted by Project
 - **Material ETA visual treatment:** outstanding ETAs display normally;
@@ -234,9 +250,10 @@ the column immediately without operator action.
 
 ### Visual State Treatment
 
-- **Unreleased rows:** visually de-emphasized (lighter text, slightly
-  desaturated). They are real WOs, not yet operational. Their visibility
-  here lets managers see the complete project picture
+- **Unreleased rows:** hidden by default. When "Show Unreleased" is toggled
+  on, they appear visually de-emphasized (lighter text, slightly desaturated).
+  They are real WOs, not yet operational. Surfacing them lets managers see the
+  complete project picture including planning state
 - **Open rows:** standard visual weight. Sub-state communicated via routing
   pills, step state, and sub-status
 - **Complete rows:** retired (greyed/struck). Hidden by default; surfaced
@@ -292,10 +309,13 @@ When indents collapse, the Project column (with its Top-Level Reference
 suffix) carries the structural context the user needs to know which branch
 of which Project a row belongs to.
 
-**Hard rule:** Indent rendering follows the single rule above. The system
-does not selectively render indents per-row based on visibility of a row's
-parent. The choice is binary at the view level: either all rows show indents
-(when the rule permits), or none do.
+**Hard rule:** Whether indents render at all is binary at the view level
+(either all rows show indents, or none do). Within an indented view, each
+row's `indentDepth` equals the count of **visible ancestors** in its ancestor
+chain — not raw `bomDepth`. Hidden rows (filtered out, project hidden, etc.)
+do not contribute depth. This means a blocked row surfaced via PV-22 within
+a hidden project is rendered at the indent depth its visible context implies,
+not at its structural BOM depth.
 
 ---
 
@@ -322,6 +342,12 @@ in the view-shaping controls.
 
 **Hard rule:** Routing Grid mode is a view-level toggle, not per-row. All
 visible routing displays use the same mode at any given time.
+
+**Dynamic column width:** the Routing Grid column width is computed from the
+maximum step count across all visible rows and the current mode (Compact:
+`max(60, maxSteps * 16 + 4)` px; Expanded: `max(80, maxSteps * 72 + 4)` px).
+This avoids a fixed wide column when most WOs have few steps, and ensures
+all steps are always visible — there is no "+N overflow" truncation.
 
 ---
 
@@ -678,8 +704,8 @@ holds the shape-of-view controls:
   custom (where applicable). Sorting by Readiness Deficiency lives in
   Operations Lens where the question is more naturally asked
 - **Show Complete rows toggle** — on / off (default off)
-- **Show Unreleased rows toggle** — on (default, displayed de-emphasized)
-  / off (hidden entirely)
+- **Show Unreleased rows toggle** — on (displayed de-emphasized) / off
+  (hidden entirely, **default**)
 - **Show Cancelled rows toggle** — on / off (default off). When on, Cancelled
   WOs appear in the row list with heavy visual de-emphasis (greyed/strikethrough)
   to preserve BOM tree position context while clearly signaling terminal state
@@ -774,7 +800,7 @@ consolidated reference for what Project View triggers.
 | PV-12 | Return to Stock (Primitive 3) on an Assembly that was Stock-Fulfilled with cascade triggers atomic cascade reverse — descendants un-Skip and return to Open + Purchase Waiting (Path D) |
 | PV-13 | Skip-and-Fulfill is a manager recovery action available only in Project View, not in execution lenses |
 | PV-13a | Skip-and-Fulfill on an Assembly is blocked if any descendant WO in the same Project is in Complete state (via any path). Error message lists blocking descendant WO IDs and references the Return-to-Stock recovery path |
-| PV-14 | Project View does not host batch manipulation. Batch Icon click reveals batch context (side panel + inline expansion); structural batch changes navigate to Batch Editor |
+| PV-14 | Project View does not host batch manipulation. The **B** marker button in the Part Number cell (visible when a WO has `batchId` set) click reveals batch context (side panel + inline expansion); structural batch changes navigate to Batch Editor. There is no separate Batch column |
 | PV-15 | Inline batch member expansion shows context only; member rows continue to occupy their actual positions in the BOM-organized row list |
 | PV-16 | Project metadata edits (Name, Customer, Notes, Due Date) are NOT made in Project View. They live in Project Creation View |
 | PV-17 | Project archival is NOT initiated from Project View. It lives in Project Creation View |
