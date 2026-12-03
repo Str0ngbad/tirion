@@ -123,3 +123,20 @@ artifact match the decision.
 
 - Assembly indicators are Red=Blocker / Amber=Review / Yellow=DCF, extending spec §71's Red/Yellow enumeration. Amber is distinguished from Red by shape (Flag icon vs. AlertCircle) — shape distinction confirmed sufficient; no additional color was needed.
 - **Provenance:** feat/assembly-lens presentation cycle — 2026-11-30.
+
+---
+
+## Detail panel — no WELD process section *(gap affecting Weld lens and Project View)*
+
+- **Gap:** The detail panel's `SURFACE_PROCESS` map includes `weld: "WELD"` and the `PanelProcessSection` renders a process-specific block when `activeProcessCode` matches a built process type. However, no `WeldContent` component exists and `lib/detail/types.ts` has no `WELD` process data key — the process section silently renders nothing for Weld WOs.
+- **Impact:** Weld lens detail panel shows routing/status/batch context but no Weld-specific data block. Project View management surface step-selection will navigate to a Weld step but show an empty process section.
+- **Fix plan:** Phase 9 close patch-back pass — add `WeldProcessData` type, fetch weld step data in `wo-detail-service.ts`, and build a `WeldContent` component matching the spec's Weld process block. Same pattern as `MachineContent`, `AssemblyContent`, etc.
+- **Status:** Owed — Phase 9 patch-back.
+
+---
+
+## Project page "Open in Project View" button *(owed — Cycle 2c)*
+
+- **Owed:** The Projects list page (`/projects`) shows individual project cards. The design anticipates an "Open in Project View" button that navigates to `/project-view?projectId=<id>` (or equivalent URL param), opening Project View filtered to that single project.
+- **Implementation needed:** Add `projectId` URL param support to the Project View page (filter `rawRows` by `projectId` before `shapeRows`; pre-hide all other projects in `shapingState.hiddenProjectIds`). Add the button on the Projects page once the param is wired.
+- **Status:** Owed — Cycle 2c.

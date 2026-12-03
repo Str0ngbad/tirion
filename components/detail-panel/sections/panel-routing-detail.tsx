@@ -7,6 +7,10 @@ import { PROCESS_TYPE_META, type ProcessTypeKey } from "@/lib/process-types";
 type Props = {
   routingSteps: DetailRoutingStep[];
   activeStepIndex: number | null;
+  isManagement?: boolean;
+  selectedStepId?: number | null;
+  activeStepId?: number | null;
+  onStepSelect?: (stepId: number) => void;
 };
 
 // A step is "de-emphasized" (complete/done, not active or future)
@@ -60,8 +64,21 @@ function RoutingChip({
   );
 }
 
-export function PanelRoutingDetail({ routingSteps }: Props) {
+export function PanelRoutingDetail({
+  routingSteps,
+  isManagement,
+  selectedStepId,
+  activeStepId,
+  onStepSelect,
+}: Props) {
   const activeChipIndex = findActiveChipIndex(routingSteps);
+  const showResetButton =
+    isManagement &&
+    selectedStepId !== null &&
+    selectedStepId !== undefined &&
+    activeStepId !== null &&
+    activeStepId !== undefined &&
+    selectedStepId !== activeStepId;
 
   return (
     <CollapsibleSection id="section-routing" title="Routing" defaultExpanded={true}>
@@ -70,6 +87,30 @@ export function PanelRoutingDetail({ routingSteps }: Props) {
         {routingSteps.map((step, i) => {
           const isActive = i === activeChipIndex;
           const isDeemph = isDeemphasized(step.state);
+          const isSelected = !!isManagement && step.workOrderStepId === selectedStepId;
+
+          if (isManagement && onStepSelect) {
+            return (
+              <div key={step.workOrderStepId} className="flex flex-col items-center gap-0.5">
+                <div className="h-5 flex items-end justify-center w-full">
+                  {isSelected && (
+                    <span className="text-[8px] text-foreground/50 leading-none">▼</span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onStepSelect(step.workOrderStepId)}
+                  className={[
+                    "rounded-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    isSelected ? "ring-2 ring-foreground/40" : "opacity-80 hover:opacity-100",
+                  ].join(" ")}
+                >
+                  <RoutingChip step={step} isActive={isSelected} isDeemph={isDeemph} />
+                </button>
+              </div>
+            );
+          }
+
           return (
             <div key={step.workOrderStepId} className="flex flex-col items-center gap-0.5">
               {/* Caret slot — always reserves space; label removed (Status section above covers it) */}
@@ -83,6 +124,15 @@ export function PanelRoutingDetail({ routingSteps }: Props) {
           );
         })}
       </div>
+      {showResetButton && (
+        <button
+          type="button"
+          onClick={() => activeStepId != null && onStepSelect && onStepSelect(activeStepId)}
+          className="mt-2 text-xs text-muted-foreground hover:text-foreground transition-colors underline-offset-2 hover:underline"
+        >
+          Reset to Active Step
+        </button>
+      )}
     </CollapsibleSection>
   );
 }

@@ -5,6 +5,7 @@
  */
 
 import type { WOStatus } from "@prisma/client";
+import type { StepState } from "@/lib/types/step-state";
 import type { StatusSignal } from "./types";
 
 // ─── Input shapes ─────────────────────────────────────────────────────────────
@@ -22,7 +23,7 @@ export type WOForStatusSignal = {
   partType: string;
   steps: Array<{
     stepIndex: number;
-    state: string;
+    state: StepState;
     processType: { processCode: string; processName: string };
   }>;
 };
@@ -30,7 +31,7 @@ export type WOForStatusSignal = {
 export type WOForCompletedQty = {
   steps: Array<{
     stepIndex: number;
-    state: string;
+    state: StepState;
     completedQty: { toString(): string } | null;
   }>;
 };

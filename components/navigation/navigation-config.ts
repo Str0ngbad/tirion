@@ -8,7 +8,7 @@ export interface NavSurface {
 
 export interface NavCategory {
   type: "category";
-  id: "production" | "configuration";
+  id: "production" | "configuration" | "management";
   label: string;
   surfaces: NavSurface[];
   hiddenForRoles?: UserRole[];
@@ -61,6 +61,15 @@ export const NAV_ITEMS: NavItem[] = [
       { slug: "distribution", label: "Distribution", href: "/distribution" },
       { slug: "assembly",     label: "Assembly",     href: "/assembly"     },
       { slug: "weld",         label: "Weld",         href: "/weld"         },
+    ],
+  },
+  {
+    type: "category",
+    id: "management",
+    label: "Management Views",
+    hiddenForRoles: ["Operator"],
+    surfaces: [
+      { slug: "project-view", label: "Project View", href: "/project-view" },
     ],
   },
   {

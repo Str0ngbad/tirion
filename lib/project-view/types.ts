@@ -1,4 +1,5 @@
-import type { WOStatus, PartType } from "@prisma/client";
+import type { WOStatus, PartType, ProjectStatus } from "@prisma/client";
+import type { StepState } from "@/lib/types/step-state";
 
 export type StatusSignal =
   | { kind: "Blocked" }
@@ -12,7 +13,7 @@ export type RoutingStepInfo = {
   processTypeId: number;
   processCode: string;
   processName: string;
-  state: string;
+  state: StepState;
   subStatusId: number | null;
   subStatusName: string | null;
 };
@@ -55,7 +56,7 @@ export type ProjectInfo = {
   projectNumber: string;
   projectName: string;
   color: string | null;
-  status: string;
+  status: ProjectStatus;
   dueDate: string | null;
   createdAt: string;
 };

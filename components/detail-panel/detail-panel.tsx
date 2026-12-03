@@ -1,5 +1,6 @@
 "use client";
 
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useWorkOrderDetail, useBatchDetail } from "@/lib/api/detail-panel";
 import { PanelHeader } from "./sections/panel-header";
 import { PanelStatus } from "./sections/panel-status";
@@ -36,6 +37,7 @@ type Props = {
   entity: DetailPanelEntity;
   surface: DetailPanelSurface;
   onClose?: () => void;
+  initialSectionId?: string;
 };
 
 const SURFACE_PROCESS: Partial<Record<DetailPanelSurface, string>> = {
@@ -103,14 +105,60 @@ function WOPanel({
   id,
   surface,
   onClose,
+  initialSectionId,
 }: {
   id: number;
   surface: DetailPanelSurface;
   onClose?: () => void;
+  initialSectionId?: string;
 }) {
   const { data, isLoading, isError } = useWorkOrderDetail(id);
   const layers = layersFor(surface);
-  const activeProcessCode = SURFACE_PROCESS[surface] ?? "";
+  const isManagement = surface === "management";
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+
+  // Management: derive the WO's "active" step (default selection target)
+  const activeStepId = useMemo(() => {
+    if (!isManagement || !data) return null;
+    const steps = data.wo.routingSteps;
+    const active = steps
+      .filter((s) => s.state === "Ready" || s.state === "Started")
+      .sort((a, b) => a.stepIndex - b.stepIndex)[0];
+    if (active) return active.workOrderStepId;
+    const firstOpen = steps
+      .filter((s) => s.state !== "Complete" && s.state !== "Skipped")
+      .sort((a, b) => a.stepIndex - b.stepIndex)[0];
+    if (firstOpen) return firstOpen.workOrderStepId;
+    const last = [...steps].sort((a, b) => a.stepIndex - b.stepIndex).at(-1);
+    return last?.workOrderStepId ?? null;
+  }, [isManagement, data]);
+
+  const [selectedStepId, setSelectedStepId] = useState<number | null>(null);
+  // Track which WO id the selection was set for — only reset when WO id changes, never on refetch
+  const [selectedForWoId, setSelectedForWoId] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (activeStepId === null) return;
+    if (selectedForWoId === id) return;
+    setSelectedForWoId(id);
+    setSelectedStepId(activeStepId);
+  }, [id, activeStepId, selectedForWoId]);
+
+  // Scroll to initialSectionId when data loads
+  useEffect(() => {
+    if (!initialSectionId || !scrollContainerRef.current || !data) return;
+    const target = scrollContainerRef.current.querySelector(`#${initialSectionId}`);
+    if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [initialSectionId, data]);
+
+  // For management surface, activeProcessCode comes from selected step
+  const activeProcessCode = useMemo(() => {
+    if (isManagement && data) {
+      const step = data.wo.routingSteps.find((s) => s.workOrderStepId === selectedStepId);
+      return step?.processCode ?? "";
+    }
+    return SURFACE_PROCESS[surface] ?? "";
+  }, [isManagement, surface, data, selectedStepId]);
 
   if (isLoading) return <PanelSkeleton />;
   if (isError || !data) return <PanelError />;
@@ -163,7 +211,7 @@ function WOPanel({
         />
       )}
 
-      <div className="flex-1 overflow-y-auto">
+      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto">
         {layers.wo && (
           <>
             <PanelStatus
@@ -176,6 +224,10 @@ function WOPanel({
             <PanelRoutingDetail
               routingSteps={wo.routingSteps}
               activeStepIndex={wo.activeStepIndex}
+              isManagement={isManagement}
+              selectedStepId={isManagement ? selectedStepId : undefined}
+              activeStepId={isManagement ? activeStepId : undefined}
+              onStepSelect={isManagement ? setSelectedStepId : undefined}
             />
           </>
         )}
@@ -373,9 +425,16 @@ function BatchPanel({
 
 // ─── Main export ──────────────────────────────────────────────────────────────
 
-export function DetailPanel({ entity, surface, onClose }: Props) {
+export function DetailPanel({ entity, surface, onClose, initialSectionId }: Props) {
   if (entity.type === "workOrder") {
-    return <WOPanel id={entity.id} surface={surface} onClose={onClose} />;
+    return (
+      <WOPanel
+        id={entity.id}
+        surface={surface}
+        onClose={onClose}
+        initialSectionId={initialSectionId}
+      />
+    );
   }
   return <BatchPanel id={entity.id} surface={surface} onClose={onClose} />;
 }
