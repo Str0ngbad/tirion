@@ -55,6 +55,24 @@ Derivation functions that do not touch the database live in a co-located
   With the spec as the source of truth and derivations in a dedicated module,
   this is acceptable maintenance cost.
 
+## Response envelope
+
+View endpoints return a bare object with `data` as the primary row array and any
+supporting lookup tables as sibling keys at the same level:
+
+```json
+{
+  "data": [...rows],
+  "projects": [...projectInfo],
+  "processTypes": [...processTypeInfo]
+}
+```
+
+This matches the Assembly lens GET pattern and allows the client to access reference
+data without additional requests. The `data` key always holds the primary display rows;
+sibling keys hold stable lookup tables the client needs to render cells (project colors,
+process labels, etc.).
+
 ## Alternatives considered
 
 - **Multiple granular endpoints with client-side assembly:** Standard REST

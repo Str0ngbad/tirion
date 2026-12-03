@@ -1,5 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
+
+const RECEIVE_CODE = "RECEIVE";
 import { logger } from "@/lib/logger";
 import {
   deriveBomOrder,
@@ -426,7 +428,7 @@ function buildRow(wo: WORow, lookups: Lookups): ProjectViewRow {
     allocation?.supplyOrderLine.eta ??
     allocation?.supplyOrderLine.supplyOrder.expectedEta ??
     null;
-  const receiveStep = wo.steps.find((s) => s.processType.processCode === "RECEIVE");
+  const receiveStep = wo.steps.find((s) => s.processType.processCode === RECEIVE_CODE);
   const materialEta: MaterialEtaInfo = {
     eta: etaDate ? etaDate.toISOString() : null,
     received: receiveStep?.state === "Complete",
