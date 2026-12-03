@@ -6,7 +6,9 @@ import {
   deriveCompletedQty,
   type WOForBomOrder,
   type WOForStatusSignal,
+  type WOForCompletedQty,
 } from "@/lib/project-view/derivations";
+import type { StepState } from "@/lib/types/step-state";
 
 // ─── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -255,20 +257,20 @@ describe("deriveCompletedQty", () => {
 
   it("returns highest-stepIndex Complete step completedQty (not ASSEMBLE preference)", () => {
     // step 3 Assemble qty=5, step 4 Complete qty=4 → step 4 wins (highest index)
-    const wo = {
+    const wo: WOForCompletedQty = {
       steps: [
-        { stepIndex: 3, state: "Complete", completedQty: { toString: () => "5" }, processType: { processCode: "ASSEMBLE" } },
-        { stepIndex: 4, state: "Complete", completedQty: { toString: () => "4" }, processType: { processCode: "DISTRIBUTION" } },
+        { stepIndex: 3, state: "Complete", completedQty: { toString: () => "5" } },
+        { stepIndex: 4, state: "Complete", completedQty: { toString: () => "4" } },
       ],
     };
     expect(deriveCompletedQty(wo)).toBe("4");
   });
 
   it("falls back to lower-index complete step when highest has null completedQty", () => {
-    const wo = {
+    const wo: WOForCompletedQty = {
       steps: [
-        { stepIndex: 1, state: "Complete", completedQty: { toString: () => "10" }, processType: { processCode: "MACHINE" } },
-        { stepIndex: 2, state: "Complete", completedQty: null, processType: { processCode: "DISTRIBUTION" } },
+        { stepIndex: 1, state: "Complete", completedQty: { toString: () => "10" } },
+        { stepIndex: 2, state: "Complete", completedQty: null },
       ],
     };
     // stepIndex 2 has null completedQty → ignored; stepIndex 1 wins
@@ -276,18 +278,18 @@ describe("deriveCompletedQty", () => {
   });
 
   it("skips steps with null completedQty", () => {
-    const wo = {
+    const wo: WOForCompletedQty = {
       steps: [
-        { stepIndex: 1, state: "Complete", completedQty: null, processType: { processCode: "MACHINE" } },
+        { stepIndex: 1, state: "Complete", completedQty: null },
       ],
     };
     expect(deriveCompletedQty(wo)).toBeNull();
   });
 
   it("returns null when no step is Complete", () => {
-    const wo = {
+    const wo: WOForCompletedQty = {
       steps: [
-        { stepIndex: 1, state: "Waiting", completedQty: null, processType: { processCode: "ASSEMBLE" } },
+        { stepIndex: 1, state: "Waiting", completedQty: null },
       ],
     };
     expect(deriveCompletedQty(wo)).toBeNull();
