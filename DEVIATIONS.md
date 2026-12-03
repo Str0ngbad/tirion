@@ -3383,7 +3383,7 @@ invariant. Full suite: 354 tests pass.
 **Spec section:** spec/project_view_spec.md, spec/detail_panel_spec.md
 **Discovered by:** User (walkthrough review)
 **Status:** Resolved-Spec-Updated
-**Commit:** (pending — feat/project-view-refinements)
+**Commit:** 236082ce
 
 ### What the spec says
 
