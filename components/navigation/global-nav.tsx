@@ -11,8 +11,8 @@ import { useCurrentUser } from '@/lib/hooks/use-current-user';
 export function GlobalNav() {
   const pathname = usePathname();
   const { user } = useCurrentUser();
-  const [openCategory, setOpenCategory] = useState<'production' | 'configuration' | null>(null);
-  const [pinnedCategory, setPinnedCategory] = useState<'production' | 'configuration' | null>(null);
+  const [openCategory, setOpenCategory] = useState<NavCategory['id'] | null>(null);
+  const [pinnedCategory, setPinnedCategory] = useState<NavCategory['id'] | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const categories = NAV_ITEMS.filter((i): i is NavCategory => i.type === 'category');
@@ -41,19 +41,19 @@ export function GlobalNav() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [pinnedCategory]);
 
-  const handleContainerMouseEnter = (categoryId: 'production' | 'configuration') => {
+  const handleContainerMouseEnter = (categoryId: NavCategory['id']) => {
     if (pinnedCategory && pinnedCategory !== categoryId) {
       setPinnedCategory(null);
     }
     setOpenCategory(categoryId);
   };
 
-  const handleContainerMouseLeave = (categoryId: 'production' | 'configuration') => {
+  const handleContainerMouseLeave = (categoryId: NavCategory['id']) => {
     if (pinnedCategory) return;
     setOpenCategory((current) => (current === categoryId ? null : current));
   };
 
-  const handleButtonClick = (categoryId: 'production' | 'configuration') => {
+  const handleButtonClick = (categoryId: NavCategory['id']) => {
     if (pinnedCategory === categoryId) {
       setPinnedCategory(null);
       setOpenCategory(null);

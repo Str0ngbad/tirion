@@ -1,0 +1,614 @@
+"use client";
+
+import React, { useState, useMemo, useCallback, useRef } from "react";
+import { useProjectViewData } from "@/lib/api/project-view";
+import {
+  shapeRows,
+  DEFAULT_VIEW_SHAPING_STATE,
+  type ViewShapingState,
+} from "@/lib/project-view/view-shaping";
+import {
+  DetailPanel,
+  type DetailPanelEntity,
+} from "@/components/detail-panel/detail-panel";
+import { ProjectBadge } from "@/components/lens/project-badge";
+import { IndicatorCell } from "@/components/lens/indicator-cell";
+import { formatDate } from "@/lib/lens/date-utils";
+import { LensGrid, type LensGroup } from "@/components/lens/lens-grid";
+import type { LensColumnMeta } from "@/lib/lens/types";
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Columns3, Eye, EyeOff, LayoutGrid, Maximize2 } from "lucide-react";
+import type { ProjectViewRow, ProjectInfo, StatusSignal, RoutingStepInfo } from "@/lib/project-view/types";
+import { PROCESS_TYPE_META, type ProcessTypeKey } from "@/lib/process-types";
+import { PROJECT_COLOR_MAP } from "@/components/batching/project-chip";
+
+// ─── Column definitions ───────────────────────────────────────────────────────
+
+const PV_COLUMNS: LensColumnMeta[] = [
+  { id: "project",          label: "Project",         width: 90,  align: "left",   sortable: false, filterable: false, dataType: "text"    },
+  { id: "partNumber",       label: "Part #",           width: 110, align: "left",   sortable: false, filterable: false, dataType: "text"    },
+  { id: "partName",         label: "Part Name",        width: 200, align: "left",   sortable: false, filterable: false, dataType: "text"    },
+  { id: "type",             label: "Type",             width: 70,  align: "left",   sortable: false, filterable: false, dataType: "text"    },
+  { id: "demand",           label: "Demand",           width: 70,  align: "right",  sortable: false, filterable: false, dataType: "numeric" },
+  { id: "planned",          label: "Planned",          width: 70,  align: "right",  sortable: false, filterable: false, dataType: "numeric" },
+  { id: "status",           label: "Status",           width: 160, align: "left",   sortable: false, filterable: false, dataType: "text"    },
+  { id: "routing",          label: "Routing",          width: 220, align: "left",   sortable: false, filterable: false, dataType: "text",    noMenu: true },
+  { id: "subStatus",        label: "Sub-Status",       width: 130, align: "left",   sortable: false, filterable: false, dataType: "text"    },
+  { id: "priority",         label: "Priority",         width: 65,  align: "center", sortable: false, filterable: false, dataType: "numeric" },
+  { id: "dueDate",          label: "Due Date",         width: 90,  align: "left",   sortable: false, filterable: false, dataType: "text"    },
+  { id: "materialSpec",     label: "Material Spec",    width: 150, align: "left",   sortable: false, filterable: false, dataType: "text"    },
+  { id: "stockSize",        label: "Stock Size",       width: 100, align: "left",   sortable: false, filterable: false, dataType: "text"    },
+  { id: "vendor",           label: "Vendor",           width: 130, align: "left",   sortable: false, filterable: false, dataType: "text"    },
+  { id: "materialEta",      label: "Material ETA",     width: 100, align: "left",   sortable: false, filterable: false, dataType: "text"    },
+  { id: "cumulativeDemand", label: "Cumul. Demand",    width: 100, align: "right",  sortable: false, filterable: false, dataType: "numeric" },
+  { id: "completedQty",     label: "Completed Qty",    width: 100, align: "right",  sortable: false, filterable: false, dataType: "numeric" },
+  { id: "lastActivity",     label: "Last Activity",    width: 100, align: "left",   sortable: false, filterable: false, dataType: "text"    },
+  { id: "batch",            label: "Batch",            width: 60,  align: "center", sortable: false, filterable: false, dataType: "text"    },
+  { id: "indicators",       label: "",                 width: 44,  align: "left",   sortable: false, filterable: false, dataType: "text",    noDrag: true, noMenu: true },
+];
+
+const HIDDEN_BY_DEFAULT = new Set([
+  "materialSpec", "stockSize", "vendor", "materialEta",
+  "cumulativeDemand", "completedQty", "lastActivity",
+]);
+
+const PICKER_EXCLUDED = new Set(["indicators"]);
+
+const DEFAULT_VISIBLE = new Set<string>(
+  PV_COLUMNS.filter((c) => !HIDDEN_BY_DEFAULT.has(c.id)).map((c) => c.id)
+);
+
+// ─── Status signal cell ───────────────────────────────────────────────────────
+
+function StatusSignalCell({ signal }: { signal: StatusSignal }) {
+  switch (signal.kind) {
+    case "Blocked":
+      return <span className="text-xs font-medium text-destructive">Blocked</span>;
+    case "Process": {
+      const meta = PROCESS_TYPE_META[signal.processName as ProcessTypeKey];
+      const cssVar = meta ? `var(${meta.cssVar})` : "#6b7280";
+      return (
+        <span className="inline-flex items-center gap-1 text-xs">
+          <span className="h-2 w-2 rounded-sm shrink-0" style={{ backgroundColor: cssVar }} />
+          {signal.processName}
+        </span>
+      );
+    }
+    case "Readiness":
+      return (
+        <span className="text-xs tabular-nums text-muted-foreground">
+          {signal.complete}/{signal.total}
+        </span>
+      );
+    case "State":
+      return <span className="text-xs text-muted-foreground">{signal.status}</span>;
+  }
+}
+
+// ─── Compact routing cell ─────────────────────────────────────────────────────
+
+function RoutingCompact({ steps }: { steps: RoutingStepInfo[] }) {
+  return (
+    <div className="flex gap-0.5 flex-wrap">
+      {steps.map((s) => {
+        const meta = PROCESS_TYPE_META[s.processName as ProcessTypeKey];
+        const cssVar = meta ? `var(${meta.cssVar})` : "#9ca3af";
+        const opacity =
+          s.state === "Complete" || s.state === "Skipped" ? "opacity-30" : "";
+        const ring =
+          s.state === "Ready" || s.state === "Started" ? "ring-1 ring-foreground/40" : "";
+        return (
+          <span
+            key={s.workOrderStepId}
+            title={`${s.processName} — ${s.state}`}
+            className={["h-3.5 w-3.5 rounded-sm shrink-0", opacity, ring].join(" ")}
+            style={{ backgroundColor: cssVar }}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
+// ─── Expanded routing cell ────────────────────────────────────────────────────
+
+function RoutingExpanded({ steps }: { steps: RoutingStepInfo[] }) {
+  return (
+    <div className="flex gap-0.5 flex-wrap">
+      {steps.map((s) => {
+        const meta = PROCESS_TYPE_META[s.processName as ProcessTypeKey];
+        const cssVar = meta ? `var(${meta.cssVar})` : "#9ca3af";
+        const isDeemph = s.state === "Complete" || s.state === "Skipped";
+        const isActive = s.state === "Ready" || s.state === "Started";
+        return (
+          <span
+            key={s.workOrderStepId}
+            title={`${s.processName} — ${s.state}${s.subStatusName ? ` · ${s.subStatusName}` : ""}`}
+            className={[
+              "relative inline-flex shrink-0 items-center overflow-hidden rounded-sm border text-[10px] font-medium",
+              isDeemph ? "opacity-30" : "",
+              isActive ? "border-foreground/40" : "border-border/50",
+            ].join(" ")}
+          >
+            <span className="absolute inset-0" style={{ backgroundColor: cssVar }} />
+            <span className="absolute inset-0 left-[4px] rounded-l-sm bg-card" />
+            <span className="relative pl-2 pr-1 py-0.5">{s.processName}</span>
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+// ─── Material ETA cell ────────────────────────────────────────────────────────
+
+function MaterialEtaCell({ eta, received }: { eta: string | null; received: boolean }) {
+  if (!eta) return <span className="text-muted-foreground/40 text-xs">—</span>;
+  return (
+    <span className={["text-xs tabular-nums", received ? "line-through text-muted-foreground/40" : ""].join(" ")}>
+      {formatDate(eta)}
+    </span>
+  );
+}
+
+// ─── Project Key ──────────────────────────────────────────────────────────────
+
+function ProjectKey({
+  projects,
+  state,
+  onToggleProject,
+  onShowAll,
+}: {
+  projects: ProjectInfo[];
+  state: ViewShapingState;
+  onToggleProject: (id: number) => void;
+  onShowAll: () => void;
+}) {
+  const anyHidden = state.hiddenProjectIds.size > 0;
+
+  return (
+    <div className="flex items-center gap-1.5 flex-wrap">
+      <span className="text-xs text-muted-foreground shrink-0 mr-0.5">Projects:</span>
+      {projects.map((p) => {
+        const isHidden = state.hiddenProjectIds.has(p.projectId);
+        const colorEntry = p.color ? PROJECT_COLOR_MAP[p.color as keyof typeof PROJECT_COLOR_MAP] : undefined;
+        const bg = colorEntry?.hex ?? "#6b7280";
+        const textColor = colorEntry?.text === "black" ? "#000" : "#fff";
+        return (
+          <button
+            key={p.projectId}
+            type="button"
+            title={`${p.projectName}${isHidden ? " (hidden)" : ""}`}
+            onClick={() => onToggleProject(p.projectId)}
+            className={[
+              "inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-medium transition-opacity",
+              isHidden ? "opacity-30" : "opacity-100",
+            ].join(" ")}
+            style={{ backgroundColor: bg, color: textColor }}
+          >
+            {isHidden ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+            {p.projectNumber}
+          </button>
+        );
+      })}
+      {anyHidden && (
+        <button
+          type="button"
+          onClick={onShowAll}
+          className="text-xs text-muted-foreground hover:text-foreground underline-offset-2 hover:underline"
+        >
+          Show All
+        </button>
+      )}
+    </div>
+  );
+}
+
+// ─── Column picker ────────────────────────────────────────────────────────────
+
+function ColumnPicker({ visibleCols, onToggle }: { visibleCols: Set<string>; onToggle: (id: string) => void }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs">
+          <Columns3 className="h-3.5 w-3.5" />
+          Columns
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-48">
+        {PV_COLUMNS.filter((c) => !PICKER_EXCLUDED.has(c.id)).map((col) => (
+          <DropdownMenuItem
+            key={col.id}
+            onSelect={(e) => { e.preventDefault(); onToggle(col.id); }}
+            className="flex items-center gap-2 text-xs cursor-pointer"
+          >
+            <span
+              className={`h-3.5 w-3.5 rounded border flex items-center justify-center shrink-0 ${
+                visibleCols.has(col.id) ? "bg-primary border-primary" : "border-border"
+              }`}
+            >
+              {visibleCols.has(col.id) && (
+                <span className="text-primary-foreground text-[9px]">✓</span>
+              )}
+            </span>
+            {col.label || col.id}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+// ─── Main page ────────────────────────────────────────────────────────────────
+
+type RoutingMode = "Compact" | "Expanded";
+
+export default function ProjectViewPage() {
+  const { data, isLoading, isError } = useProjectViewData();
+
+  const [openEntity, setOpenEntity] = useState<DetailPanelEntity | null>(null);
+  const [shapingState, setShapingState] = useState<ViewShapingState>(DEFAULT_VIEW_SHAPING_STATE);
+  const [routingMode, setRoutingMode] = useState<RoutingMode>("Compact");
+  const [visibleCols, setVisibleCols] = useState<Set<string>>(DEFAULT_VISIBLE);
+  const [columnOrder, setColumnOrder] = useState<string[]>(() => PV_COLUMNS.map((c) => c.id));
+
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+
+  const rawRows = useMemo(() => data?.data ?? [], [data]);
+
+  const { visibleRows, hiddenCount } = useMemo(
+    () => shapeRows(rawRows, shapingState),
+    [rawRows, shapingState]
+  );
+
+  const projects = useMemo(() => data?.projects ?? [], [data]);
+
+  const visibleColumns = useMemo(() => {
+    const visible = PV_COLUMNS.filter((c) => visibleCols.has(c.id));
+    return [...visible].sort((a, b) => columnOrder.indexOf(a.id) - columnOrder.indexOf(b.id));
+  }, [visibleCols, columnOrder]);
+
+  const lensGroups = useMemo<LensGroup<ProjectViewRow>[]>(
+    () => [{ key: "all", rows: visibleRows, expanded: true, renderHeader: () => null }],
+    [visibleRows]
+  );
+
+  const handleRowClick = useCallback((row: ProjectViewRow) => {
+    const entity: DetailPanelEntity = { type: "workOrder", id: row.workOrderId };
+    setOpenEntity((prev) =>
+      prev?.type === "workOrder" && prev.id === row.workOrderId ? null : entity
+    );
+  }, []);
+
+  const handleToggleProject = useCallback((projectId: number) => {
+    setShapingState((prev) => {
+      const next = new Set(prev.hiddenProjectIds);
+      next.has(projectId) ? next.delete(projectId) : next.add(projectId);
+      return { ...prev, hiddenProjectIds: next };
+    });
+  }, []);
+
+  const handleShowAll = useCallback(() => {
+    setShapingState((prev) => ({ ...prev, hiddenProjectIds: new Set() }));
+  }, []);
+
+  const toggleCol = useCallback((id: string) => {
+    setVisibleCols((prev) => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+  }, []);
+
+  function renderCell(row: ProjectViewRow, columnId: string): React.ReactNode {
+    switch (columnId) {
+      case "project": {
+        return (
+          <ProjectBadge
+            projectNumbers={[row.projectNumber]}
+            projectColors={{ [row.projectNumber]: row.projectColor }}
+          />
+        );
+      }
+      case "partNumber": {
+        const indent = shapingState.hiddenProjectIds.size === 0 ? row.bomDepth : 0;
+        return (
+          <span
+            className="font-mono text-xs"
+            style={{ paddingLeft: indent > 0 ? `${indent * 12}px` : undefined }}
+          >
+            {row.partNumber}
+          </span>
+        );
+      }
+      case "partName":
+        return (
+          <span className="truncate max-w-[200px] inline-block text-xs">
+            {row.partName}
+          </span>
+        );
+      case "type":
+        return (
+          <span className={`text-xs ${row.partType === "Assembly" ? "text-muted-foreground" : ""}`}>
+            {row.partType}
+          </span>
+        );
+      case "demand":
+        return <span className="tabular-nums text-xs">{parseFloat(row.demand)}</span>;
+      case "planned":
+        return row.planned ? (
+          <span className="tabular-nums text-xs">{parseFloat(row.planned)}</span>
+        ) : (
+          <span className="text-muted-foreground/40 text-xs">—</span>
+        );
+      case "status":
+        return <StatusSignalCell signal={row.statusSignal} />;
+      case "routing":
+        return routingMode === "Compact"
+          ? <RoutingCompact steps={row.routingGrid} />
+          : <RoutingExpanded steps={row.routingGrid} />;
+      case "subStatus":
+        return row.subStatus ? (
+          <span className="text-xs text-muted-foreground">{row.subStatus}</span>
+        ) : (
+          <span className="text-muted-foreground/40 text-xs">—</span>
+        );
+      case "priority":
+        return row.priority !== null ? (
+          <span className="tabular-nums text-xs">P{row.priority}</span>
+        ) : (
+          <span className="text-muted-foreground/40 text-xs">—</span>
+        );
+      case "dueDate":
+        return row.dueDate ? (
+          <span className="text-xs">{formatDate(row.dueDate)}</span>
+        ) : (
+          <span className="text-muted-foreground/40 text-xs">—</span>
+        );
+      case "materialSpec":
+        return row.materialSpecName ? (
+          <span className="text-xs truncate">{row.materialSpecName}</span>
+        ) : (
+          <span className="text-muted-foreground/40 text-xs">—</span>
+        );
+      case "stockSize":
+        return row.stockSize ? (
+          <span className="text-xs font-mono">{row.stockSize}</span>
+        ) : (
+          <span className="text-muted-foreground/40 text-xs">—</span>
+        );
+      case "vendor":
+        return row.vendorName ? (
+          <span className="text-xs truncate">{row.vendorName}</span>
+        ) : (
+          <span className="text-muted-foreground/40 text-xs">—</span>
+        );
+      case "materialEta":
+        return <MaterialEtaCell eta={row.materialEta.eta} received={row.materialEta.received} />;
+      case "cumulativeDemand":
+        return <span className="tabular-nums text-xs">{parseFloat(row.cumulativeDemand)}</span>;
+      case "completedQty":
+        return row.completedQty ? (
+          <span className="tabular-nums text-xs">{parseFloat(row.completedQty)}</span>
+        ) : (
+          <span className="text-muted-foreground/40 text-xs">—</span>
+        );
+      case "lastActivity":
+        return row.lastActivityAt ? (
+          <span className="text-xs">{formatDate(row.lastActivityAt)}</span>
+        ) : (
+          <span className="text-muted-foreground/40 text-xs">—</span>
+        );
+      case "batch":
+        return row.batchId ? (
+          <ProjectBadge
+            projectNumbers={[row.projectNumber]}
+            projectColors={{ [row.projectNumber]: row.projectColor }}
+            batchId={row.batchId}
+          />
+        ) : (
+          <span className="text-muted-foreground/40 text-xs">—</span>
+        );
+      case "indicators": {
+        const indicators: { type: "red" | "yellow" | "amber" | "white"; label: string }[] = [];
+        if (row.isBlocked) indicators.push({ type: "red", label: "Blocked" });
+        if (row.hasOpenDcf) indicators.push({ type: "yellow", label: "Definition Change" });
+        if (row.hasSupplyOrderException) indicators.push({ type: "white", label: "Supply Order Exception" });
+        if (row.hasOpenAssemblerReviewFlag) indicators.push({ type: "amber", label: "Assembler Review Flag" });
+        return indicators.length > 0 ? <IndicatorCell indicators={indicators} /> : null;
+      }
+      default:
+        return null;
+    }
+  }
+
+  function getRowClassName(row: ProjectViewRow): string {
+    const classes: string[] = [];
+    if (row.partType === "Assembly") classes.push("bg-muted/30");
+    if (row.isBlocked) classes.push("border-l-2 border-l-destructive");
+    if (row.status === "Cancelled") classes.push("opacity-40");
+    if (row.status === "Complete") classes.push("opacity-60");
+    return classes.join(" ");
+  }
+
+  return (
+    <div
+      className="flex h-screen overflow-hidden bg-background"
+      onClick={() => setOpenEntity(null)}
+    >
+      <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
+        {/* Toolbar */}
+        <div
+          className="flex flex-col gap-2 px-4 py-2.5 border-b border-border shrink-0"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {/* Top row: title + Project Key */}
+          <div className="flex items-center gap-3 flex-wrap">
+            <h1 className="text-sm font-semibold shrink-0">Project View</h1>
+            <div className="flex-1 min-w-0">
+              {projects.length > 0 && (
+                <ProjectKey
+                  projects={projects}
+                  state={shapingState}
+                  onToggleProject={handleToggleProject}
+                  onShowAll={handleShowAll}
+                />
+              )}
+            </div>
+          </div>
+
+          {/* Second row: view-shaping controls */}
+          <div className="flex items-center gap-3 flex-wrap">
+            {/* Routing mode toggle */}
+            <div className="flex items-center rounded-md border border-border overflow-hidden shrink-0">
+              <button
+                type="button"
+                title="Compact routing"
+                onClick={() => setRoutingMode("Compact")}
+                className={[
+                  "flex items-center gap-1 px-2 py-1 text-xs transition-colors",
+                  routingMode === "Compact"
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-background text-muted-foreground hover:text-foreground",
+                ].join(" ")}
+              >
+                <LayoutGrid className="h-3 w-3" />
+                Compact
+              </button>
+              <button
+                type="button"
+                title="Expanded routing"
+                onClick={() => setRoutingMode("Expanded")}
+                className={[
+                  "flex items-center gap-1 px-2 py-1 text-xs transition-colors border-l border-border",
+                  routingMode === "Expanded"
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-background text-muted-foreground hover:text-foreground",
+                ].join(" ")}
+              >
+                <Maximize2 className="h-3 w-3" />
+                Expanded
+              </button>
+            </div>
+
+            {/* Show Complete */}
+            <div className="flex items-center gap-1.5">
+              <Switch
+                id="show-complete"
+                checked={shapingState.showComplete}
+                onCheckedChange={(v) => setShapingState((p) => ({ ...p, showComplete: v }))}
+                className="scale-75"
+              />
+              <Label htmlFor="show-complete" className="text-xs text-muted-foreground cursor-pointer select-none">
+                Show Complete
+              </Label>
+            </div>
+
+            {/* Show Unreleased */}
+            <div className="flex items-center gap-1.5">
+              <Switch
+                id="show-unreleased"
+                checked={shapingState.showUnreleased}
+                onCheckedChange={(v) => setShapingState((p) => ({ ...p, showUnreleased: v }))}
+                className="scale-75"
+              />
+              <Label htmlFor="show-unreleased" className="text-xs text-muted-foreground cursor-pointer select-none">
+                Show Unreleased
+              </Label>
+            </div>
+
+            {/* Show Cancelled */}
+            <div className="flex items-center gap-1.5">
+              <Switch
+                id="show-cancelled"
+                checked={shapingState.showCancelled}
+                onCheckedChange={(v) => setShapingState((p) => ({ ...p, showCancelled: v }))}
+                className="scale-75"
+              />
+              <Label htmlFor="show-cancelled" className="text-xs text-muted-foreground cursor-pointer select-none">
+                Show Cancelled
+              </Label>
+            </div>
+
+            <div className="flex-1" />
+
+            {hiddenCount > 0 && (
+              <span className="text-xs text-muted-foreground shrink-0">
+                {hiddenCount} row{hiddenCount !== 1 ? "s" : ""} hidden
+              </span>
+            )}
+
+            <ColumnPicker visibleCols={visibleCols} onToggle={toggleCol} />
+          </div>
+        </div>
+
+        {/* Grid */}
+        <div
+          ref={scrollContainerRef}
+          className="flex-1 overflow-auto"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {isLoading && (
+            <div className="flex items-center justify-center h-32 text-sm text-muted-foreground">
+              Loading…
+            </div>
+          )}
+          {isError && (
+            <div className="flex items-center justify-center h-32 text-sm text-destructive">
+              Failed to load project view data.
+            </div>
+          )}
+          {!isLoading && !isError && visibleRows.length === 0 && rawRows.length > 0 && (
+            <div className="flex items-center justify-center h-32 text-sm text-muted-foreground">
+              All rows hidden by current filters.
+            </div>
+          )}
+          {!isLoading && !isError && rawRows.length === 0 && (
+            <div className="flex items-center justify-center h-32 text-sm text-muted-foreground">
+              No active work orders found.
+            </div>
+          )}
+          {!isLoading && !isError && visibleRows.length > 0 && (
+            <LensGrid
+              groups={lensGroups}
+              columns={visibleColumns}
+              sorts={[]}
+              filters={[]}
+              scrollContainerRef={scrollContainerRef}
+              renderCell={renderCell}
+              getRowKey={(row) => String(row.workOrderId)}
+              isRowSelected={(row) =>
+                openEntity?.type === "workOrder" && openEntity.id === row.workOrderId
+              }
+              onRowClick={handleRowClick}
+              getRowClassName={getRowClassName}
+              onColumnReorder={setColumnOrder}
+            />
+          )}
+        </div>
+      </div>
+
+      {/* Side panel */}
+      {openEntity && (
+        <div
+          className="shrink-0 w-[380px] border-l border-border overflow-hidden"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <DetailPanel
+            entity={openEntity}
+            surface="management"
+            onClose={() => setOpenEntity(null)}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
