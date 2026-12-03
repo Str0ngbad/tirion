@@ -14,11 +14,11 @@ import {
 import { ProjectBadge } from "@/components/lens/project-badge";
 import { IndicatorCell } from "@/components/lens/indicator-cell";
 import { formatDate } from "@/lib/lens/date-utils";
-import { LensGrid, type LensGroup } from "@/components/lens/lens-grid";
+import { LensGrid } from "@/components/lens/lens-grid";
 import type { LensColumnMeta } from "@/lib/lens/types";
-import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
+import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Columns3, Eye, EyeOff, LayoutGrid, Maximize2 } from "lucide-react";
 import type { ProjectViewRow, ProjectInfo, StatusSignal, RoutingStepInfo } from "@/lib/project-view/types";
+import type { StepState } from "@/lib/types/step-state";
 import { PROCESS_TYPE_META, type ProcessTypeKey } from "@/lib/process-types";
 import { PROJECT_COLOR_MAP } from "@/components/batching/project-chip";
 
@@ -55,7 +56,9 @@ const PV_COLUMNS: LensColumnMeta[] = [
   { id: "indicators",       label: "",                 width: 44,  align: "left",   sortable: false, filterable: false, dataType: "text",    noDrag: true, noMenu: true },
 ];
 
+// planned and type hidden by default (fix 5); plus the originally-hidden cols
 const HIDDEN_BY_DEFAULT = new Set([
+  "type", "planned",
   "materialSpec", "stockSize", "vendor", "materialEta",
   "cumulativeDemand", "completedQty", "lastActivity",
 ]);
@@ -94,22 +97,35 @@ function StatusSignalCell({ signal }: { signal: StatusSignal }) {
 }
 
 // ─── Compact routing cell ─────────────────────────────────────────────────────
+// State → class mapping (fix 4):
+//   Complete  = filled process color (no opacity reduction)
+//   Ready/Started = emphasized ring (outlined + prominent)
+//   Waiting   = faint (opacity-25)
+//   Skipped   = faint + dashed outline
+//   Blocked   = red ring
+
+function getCompactPillClass(state: StepState): string {
+  switch (state) {
+    case "Complete":  return "";
+    case "Ready":
+    case "Started":   return "ring-2 ring-primary/60 ring-offset-1 ring-offset-background";
+    case "Waiting":   return "opacity-25";
+    case "Skipped":   return "opacity-20 outline outline-1 outline-dashed outline-muted-foreground/40";
+    case "Blocked":   return "ring-1 ring-destructive ring-offset-1 ring-offset-background";
+  }
+}
 
 function RoutingCompact({ steps }: { steps: RoutingStepInfo[] }) {
   return (
-    <div className="flex gap-0.5 flex-wrap">
+    <div className="flex gap-0.5 items-center">
       {steps.map((s) => {
         const meta = PROCESS_TYPE_META[s.processName as ProcessTypeKey];
         const cssVar = meta ? `var(${meta.cssVar})` : "#9ca3af";
-        const opacity =
-          s.state === "Complete" || s.state === "Skipped" ? "opacity-30" : "";
-        const ring =
-          s.state === "Ready" || s.state === "Started" ? "ring-1 ring-foreground/40" : "";
         return (
           <span
             key={s.workOrderStepId}
             title={`${s.processName} — ${s.state}`}
-            className={["h-3.5 w-3.5 rounded-sm shrink-0", opacity, ring].join(" ")}
+            className={["h-3.5 w-3.5 rounded-sm shrink-0", getCompactPillClass(s.state)].join(" ")}
             style={{ backgroundColor: cssVar }}
           />
         );
@@ -119,11 +135,17 @@ function RoutingCompact({ steps }: { steps: RoutingStepInfo[] }) {
 }
 
 // ─── Expanded routing cell ────────────────────────────────────────────────────
+// Single line, no wrap; show first SHOW_MAX chips + "+N" tail (fix 1)
+
+const EXPANDED_SHOW_MAX = 3;
 
 function RoutingExpanded({ steps }: { steps: RoutingStepInfo[] }) {
+  const overflow = steps.length > EXPANDED_SHOW_MAX ? steps.length - EXPANDED_SHOW_MAX : 0;
+  const visible = overflow > 0 ? steps.slice(0, EXPANDED_SHOW_MAX) : steps;
+
   return (
-    <div className="flex gap-0.5 flex-wrap">
-      {steps.map((s) => {
+    <div className="flex gap-0.5 items-center overflow-hidden flex-nowrap">
+      {visible.map((s) => {
         const meta = PROCESS_TYPE_META[s.processName as ProcessTypeKey];
         const cssVar = meta ? `var(${meta.cssVar})` : "#9ca3af";
         const isDeemph = s.state === "Complete" || s.state === "Skipped";
@@ -144,6 +166,9 @@ function RoutingExpanded({ steps }: { steps: RoutingStepInfo[] }) {
           </span>
         );
       })}
+      {overflow > 0 && (
+        <span className="text-[9px] text-muted-foreground shrink-0 ml-0.5">+{overflow}</span>
+      )}
     </div>
   );
 }
@@ -247,6 +272,38 @@ function ColumnPicker({ visibleCols, onToggle }: { visibleCols: Set<string>; onT
   );
 }
 
+// ─── Batch member expansion ───────────────────────────────────────────────────
+
+function BatchMemberExpansion({ row, allRows }: { row: ProjectViewRow; allRows: ProjectViewRow[] }) {
+  const woById = useMemo(() => new Map(allRows.map((r) => [r.workOrderId, r])), [allRows]);
+  const members = useMemo(
+    () => allRows.filter((r) => r.batchId === row.batchId && r.workOrderId !== row.workOrderId),
+    [allRows, row.batchId, row.workOrderId]
+  );
+
+  if (members.length === 0) return null;
+
+  return (
+    <div className="px-6 py-2 bg-muted/10 border-b border-border text-xs">
+      <div className="text-muted-foreground font-medium mb-1.5">Other batch members</div>
+      <div className="flex flex-col gap-0.5">
+        {members.map((m) => {
+          const parent = m.parentWoId ? woById.get(m.parentWoId) : null;
+          return (
+            <div key={m.workOrderId} className="flex items-center gap-4 text-muted-foreground">
+              <span className="font-mono w-16 shrink-0">WO-{m.workOrderId}</span>
+              <span className="font-mono w-28 shrink-0">{m.partNumber}</span>
+              <span className="tabular-nums w-10 shrink-0">{parseFloat(m.demand)}</span>
+              <span className="w-20 shrink-0">{m.topLevelRef}</span>
+              {parent && <span className="text-muted-foreground/60">↳ {parent.partNumber}</span>}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 // ─── Main page ────────────────────────────────────────────────────────────────
 
 type RoutingMode = "Compact" | "Expanded";
@@ -255,10 +312,12 @@ export default function ProjectViewPage() {
   const { data, isLoading, isError } = useProjectViewData();
 
   const [openEntity, setOpenEntity] = useState<DetailPanelEntity | null>(null);
+  const [openEntityInitialSection, setOpenEntityInitialSection] = useState<string | undefined>(undefined);
   const [shapingState, setShapingState] = useState<ViewShapingState>(DEFAULT_VIEW_SHAPING_STATE);
   const [routingMode, setRoutingMode] = useState<RoutingMode>("Compact");
   const [visibleCols, setVisibleCols] = useState<Set<string>>(DEFAULT_VISIBLE);
   const [columnOrder, setColumnOrder] = useState<string[]>(() => PV_COLUMNS.map((c) => c.id));
+  const [expandedBatchRows, setExpandedBatchRows] = useState<Set<number>>(new Set());
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
@@ -276,16 +335,12 @@ export default function ProjectViewPage() {
     return [...visible].sort((a, b) => columnOrder.indexOf(a.id) - columnOrder.indexOf(b.id));
   }, [visibleCols, columnOrder]);
 
-  const lensGroups = useMemo<LensGroup<ProjectViewRow>[]>(
-    () => [{ key: "all", rows: visibleRows, expanded: true, renderHeader: () => null }],
-    [visibleRows]
-  );
-
   const handleRowClick = useCallback((row: ProjectViewRow) => {
     const entity: DetailPanelEntity = { type: "workOrder", id: row.workOrderId };
     setOpenEntity((prev) =>
       prev?.type === "workOrder" && prev.id === row.workOrderId ? null : entity
     );
+    setOpenEntityInitialSection(undefined);
   }, []);
 
   const handleToggleProject = useCallback((projectId: number) => {
@@ -308,18 +363,53 @@ export default function ProjectViewPage() {
     });
   }, []);
 
+  const handleBatchBadgeClick = useCallback((e: React.MouseEvent, row: ProjectViewRow) => {
+    e.stopPropagation();
+    // Toggle inline expansion
+    setExpandedBatchRows((prev) => {
+      const next = new Set(prev);
+      next.has(row.workOrderId) ? next.delete(row.workOrderId) : next.add(row.workOrderId);
+      return next;
+    });
+    // Open panel at Batch Context
+    setOpenEntity({ type: "workOrder", id: row.workOrderId });
+    setOpenEntityInitialSection("section-batch");
+  }, []);
+
+  const isRowExpanded = useCallback(
+    (row: ProjectViewRow) => row.batchId !== null && expandedBatchRows.has(row.workOrderId),
+    [expandedBatchRows]
+  );
+
+  const renderExpansion = useCallback(
+    (row: ProjectViewRow): React.ReactNode | null => {
+      if (!row.batchId) return null;
+      return <BatchMemberExpansion row={row} allRows={rawRows} />;
+    },
+    [rawRows]
+  );
+
   function renderCell(row: ProjectViewRow, columnId: string): React.ReactNode {
     switch (columnId) {
       case "project": {
+        // Show topLevelRef (e.g. "12470.01") with the project color (fix 3)
+        const colorEntry = row.projectColor
+          ? PROJECT_COLOR_MAP[row.projectColor as keyof typeof PROJECT_COLOR_MAP]
+          : undefined;
+        const bg = colorEntry?.hex ?? "#6b7280";
+        const textColor = colorEntry?.text === "black" ? "#000" : "#fff";
         return (
-          <ProjectBadge
-            projectNumbers={[row.projectNumber]}
-            projectColors={{ [row.projectNumber]: row.projectColor }}
-          />
+          <span
+            className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium shrink-0 font-mono"
+            style={{ backgroundColor: bg, color: textColor }}
+          >
+            {row.topLevelRef}
+          </span>
         );
       }
       case "partNumber": {
-        const indent = shapingState.hiddenProjectIds.size === 0 ? row.bomDepth : 0;
+        // Always indent by bomDepth regardless of project visibility (fix 8)
+        const indent = row.bomDepth;
         return (
           <span
             className="font-mono text-xs"
@@ -409,11 +499,18 @@ export default function ProjectViewPage() {
         );
       case "batch":
         return row.batchId ? (
-          <ProjectBadge
-            projectNumbers={[row.projectNumber]}
-            projectColors={{ [row.projectNumber]: row.projectColor }}
-            batchId={row.batchId}
-          />
+          <button
+            type="button"
+            onClick={(e) => handleBatchBadgeClick(e, row)}
+            className="cursor-pointer hover:opacity-80 transition-opacity"
+            title="Toggle batch members"
+          >
+            <ProjectBadge
+              projectNumbers={[row.projectNumber]}
+              projectColors={{ [row.projectNumber]: row.projectColor }}
+              batchId={row.batchId}
+            />
+          </button>
         ) : (
           <span className="text-muted-foreground/40 text-xs">—</span>
         );
@@ -432,10 +529,13 @@ export default function ProjectViewPage() {
 
   function getRowClassName(row: ProjectViewRow): string {
     const classes: string[] = [];
+    // Assembly rows get a subtle background (fix 6)
     if (row.partType === "Assembly") classes.push("bg-muted/30");
     if (row.isBlocked) classes.push("border-l-2 border-l-destructive");
     if (row.status === "Cancelled") classes.push("opacity-40");
     if (row.status === "Complete") classes.push("opacity-60");
+    // Unreleased rows: muted text across the entire row to de-emphasize vs Open (fix 7)
+    if (row.status === "Unreleased") classes.push("text-muted-foreground/70");
     return classes.join(" ");
   }
 
@@ -578,7 +678,7 @@ export default function ProjectViewPage() {
           )}
           {!isLoading && !isError && visibleRows.length > 0 && (
             <LensGrid
-              groups={lensGroups}
+              rows={visibleRows}
               columns={visibleColumns}
               sorts={[]}
               filters={[]}
@@ -591,6 +691,8 @@ export default function ProjectViewPage() {
               onRowClick={handleRowClick}
               getRowClassName={getRowClassName}
               onColumnReorder={setColumnOrder}
+              isRowExpanded={isRowExpanded}
+              renderExpansion={renderExpansion}
             />
           )}
         </div>
@@ -606,6 +708,7 @@ export default function ProjectViewPage() {
             entity={openEntity}
             surface="management"
             onClose={() => setOpenEntity(null)}
+            initialSectionId={openEntityInitialSection}
           />
         </div>
       )}

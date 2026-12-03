@@ -134,11 +134,15 @@ function WOPanel({
   }, [isManagement, data]);
 
   const [selectedStepId, setSelectedStepId] = useState<number | null>(null);
+  // Track which WO id the selection was set for — only reset when WO id changes, never on refetch
+  const [selectedForWoId, setSelectedForWoId] = useState<number | null>(null);
 
-  // Sync selection to activeStepId when it first becomes available
   useEffect(() => {
-    if (activeStepId !== null) setSelectedStepId(activeStepId);
-  }, [activeStepId]);
+    if (activeStepId === null) return;
+    if (selectedForWoId === id) return;
+    setSelectedForWoId(id);
+    setSelectedStepId(activeStepId);
+  }, [id, activeStepId, selectedForWoId]);
 
   // Scroll to initialSectionId when data loads
   useEffect(() => {
