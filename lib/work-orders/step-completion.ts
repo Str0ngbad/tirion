@@ -1,4 +1,8 @@
 import { Prisma } from "@prisma/client";
+import {
+  StepStateNotActionableError,
+  StepOrderViolationError,
+} from "@/lib/errors/step-completion-errors";
 
 export type StepSnapshot = {
   workOrderStepId: number;
@@ -156,19 +160,7 @@ export class NotImplementedError extends Error {
   }
 }
 
-export class StepStateNotActionableError extends Error {
-  constructor(stepId: number, state: string) {
-    super(`Step ${stepId} is in state "${state}" — must be Ready or Started to complete`);
-    this.name = "StepStateNotActionableError";
-  }
-}
-
-export class StepOrderViolationError extends Error {
-  constructor(stepId: number, blockingStepId: number) {
-    super(`Step ${stepId} cannot be completed: step ${blockingStepId} is a lower-index step that is not yet terminal`);
-    this.name = "StepOrderViolationError";
-  }
-}
+export { StepStateNotActionableError, StepOrderViolationError } from "@/lib/errors/step-completion-errors";
 
 // completeStepAndAdvance completes a single step, derives Ready on newly
 // eligible Waiting steps, and transitions the WO to Complete if all steps

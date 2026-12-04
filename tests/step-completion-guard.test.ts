@@ -10,6 +10,7 @@ import {
   StepStateNotActionableError,
   StepOrderViolationError,
 } from "@/lib/work-orders/step-completion";
+import { handleApiError } from "@/lib/api/errors";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -176,5 +177,25 @@ describe("completeStepAndAdvance — normal path", () => {
     await expect(
       completeStepAndAdvance(tx, { workOrderStepId: 3, actingUserId: 1 })
     ).resolves.toBeDefined();
+  });
+});
+
+// ─── HTTP envelope mapping ─────────────────────────────────────────────────────
+
+describe("handleApiError — guard errors map to 409", () => {
+  it("StepStateNotActionableError → 409 STEP_NOT_ACTIONABLE", async () => {
+    const err = new StepStateNotActionableError(99, "Waiting");
+    const response = handleApiError(err);
+    expect(response.status).toBe(409);
+    const body = await response.json() as { error: { code: string } };
+    expect(body.error.code).toBe("STEP_NOT_ACTIONABLE");
+  });
+
+  it("StepOrderViolationError → 409 STEP_ORDER_VIOLATION", async () => {
+    const err = new StepOrderViolationError(99, 98);
+    const response = handleApiError(err);
+    expect(response.status).toBe(409);
+    const body = await response.json() as { error: { code: string } };
+    expect(body.error.code).toBe("STEP_ORDER_VIOLATION");
   });
 });

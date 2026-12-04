@@ -1,7 +1,290 @@
-# Findings Log
+# FINDINGS_LOG
 
-Tracks post-mortem investigations of data anomalies, bugs, and root-cause analyses.
-Entries are append-only. Reference this log in AuditLog notes and DEVIATIONS.md stubs.
+Persistent log of bugs, friction, and findings surfaced during manual or workflow
+testing. Entries survive across sessions and context turnover.
+
+**Distinct from:**
+- `TESTS_BACKLOG.md` — deferred test *ideas*
+- `DEVIATIONS.md` — spec-divergence discoveries
+
+**Severity tags:** `[BUG]` `[FINDING]` `[PERF]` `[POLISH]` `[UX]`
+**Status:** `Open` | `Fixed-this-session` | `Deferred`
+
+---
+
+## 2026-11-29 — Distribution UX cleanup
+
+- **[FINDING] keepPreviousData / persistent-panel pattern not shared across lenses** — Machining required the same fix (keepPreviousData + isFetching guard + advance-on-action) that Distribution later needed independently; each lens currently owns its own query hook and page state, so there is no shared abstraction to inherit the pattern. Future lenses (Assembly, Operations) will recur unless a shared `useLensQuery` wrapper is introduced. Deferred — not now. — Open
+
+---
+
+## 2026-07-06 — Purchasing SO processing + Receiving surface verification
+
+### Purchasing surface — friction found while processing SOs
+
+- **[BUG, data-loss] Cost field clears qty on SO line item — Open**
+  Editing the cost field on an SO line item silently resets the preset qty in
+  its qty field. Correctness issue — someone edits cost, qty resets unnoticed,
+  SO is created with wrong quantities. SO draft panel. Priority: highest of this
+  batch.
+
+- **[BUG, small] Cost field allows 3+ decimal places — Open**
+  Currency should be constrained to 2 decimal places. SO draft panel cost input.
+  Bundle with the cost-wipes-qty fix (same field).
+
+- **[PERF] Multi-WO / batch SO create takes >10s — Open**
+  Single-WO SO creation is 1–2s; batch SO creation scales to >10s with WO/line
+  count. Likely an N+1 query or a per-line write loop in the SO create
+  transaction. Candidate fix: batched write / `createMany` instead of per-item
+  loop. Purchasing SO create path.
+
+- **[POLISH] Draft SO panel line-item order differs from card/grid view — Open**
+  Draft panel lists line items in a different order than the card/grid view.
+  Likely different sort keys (draft = insertion/ID order; grid = grouping sort).
+  Align draft panel sort to the grid. Low priority.
+
+---
+
+### Receiving surface verification — bugs fixed this session
+
+- **[FIXED] `useRecordPartialReceipt` sent `receivedQty` as a string**
+  Route schema requires `z.number()`; hook was passing the raw string value.
+  Fixed with `parseFloat` before `JSON.stringify`. `lib/api/receiving.ts`.
+
+- **[FIXED] `useSetException` / `useClearException` used POST; route exports PATCH**
+  Both hooks called `method: "POST"` but the route handler only exports `PATCH`,
+  returning 405. Changed both to `method: "PATCH"`. `lib/api/receiving.ts`.
+
+- **[FIXED] `useSetException` sent `{ note }`; route schema expects `{ exceptionNote }`**
+  Field name mismatch caused 400 validation error. Renamed to `exceptionNote: note`.
+  `lib/api/receiving.ts`.
+
+---
+
+### Receiving surface verification — findings to investigate
+
+- **[FINDING, critical — data integrity] Prisma interactive transaction partial commit — Resolved**
+  During the Distribute test (before `StepDistributed` AuditAction was seeded),
+  `prisma.$transaction` committed the `workOrderStep.update` (stamping `distributedAt`)
+  but did NOT roll back when a later `findUniqueOrThrow` threw
+  `PrismaClientKnownRequestError` — leaving `distributedAt` set with no
+  corresponding AuditLog entry. Steps 441/872 confirmed via 409
+  `STEP_ALREADY_DISTRIBUTED` on retry. This should not happen — an interactive
+  transaction must roll back fully on throw. **Investigate Prisma v7.8.0
+  interactive-transaction rollback semantics. HIGH priority** — if transactions
+  aren't rolling back atomically, this affects every multi-write transaction in
+  the codebase, not just distribute. `lib/detail/wo-detail-service.ts`,
+  `markDistributed` in distribution service.
+  **Resolution (2026-07-09):** Verified atomic post-seed-fix. The current
+  `markDistributed` code places both `workOrderStep.update` and `auditLog.create`
+  inside a single `prisma.$transaction` interactive callback with no intervening
+  try/catch that could swallow audit failures. The original partial-commit symptom
+  was caused solely by the missing `StepDistributed` AuditAction seed (now present).
+  Regression test added in `tests/step-distribution.test.ts` — forces `auditLog.create`
+  to throw after the update and asserts `markDistributed` rejects, confirming no
+  silent error-swallowing exists that would allow a partial commit.
+
+- **[FINDING] `clearLineException` may not null `exceptionNote` on the SO line — Open**
+  After clearing an exception, `hasException` is correctly `false` but the GET
+  response still returns the original `exceptionNote` text. Confirm intent: we
+  decided clear *preserves* the original note for audit context. If so, the real
+  question is whether the GET response should surface a preserved-but-inactive
+  note. Verify intent vs. bug. `lib/receiving/service.ts` `clearLineException`.
+
+- **[UX, minor] Exception "Clear" popover textarea is unlabeled — Open**
+  The resolution note textarea in the clear-exception popover has no visible label.
+  Add a "Resolution note" label. Minor friction.
+
+---
+
+## 2026-07-07 — Stage 2b: Receiving migrated onto shared LensGrid
+
+### Column reorder deferred (disableColumnReorder flag)
+
+- **[RESOLVED] Column reorder is disabled on the Receiving grid
+  (`disableColumnReorder` flag) because Receiving has no column-order state wired yet —
+  dragging a column would snap back. Column reorder is a general grid-view capability
+  (not card-view) that BOTH Purchasing and Receiving grids should have, like Parts.
+  Deferred to a dedicated pass AFTER Stage 2c (Purchasing's extraction), so
+  column-order state can be wired into both execution-lens grids in one consistent
+  pass and the flag removed from both. NOT a permanent design decision — the flag
+  masks missing state, it doesn't express fixed columns.**
+  **RESOLVED:** In-memory `columnOrder` state wired into both Purchasing and Receiving
+  pages. `disableColumnReorder` removed from both grids. Column reorder is in-session
+  only (resets on reload); persistence deferred to the future saved-views pass.
+
+---
+
+## 2026-07-07 — Stage 2c-card / 2d: group-expansion state audit
+
+### Group-expansion consistency cleanup + latent card bug — deferred to one pass
+
+- **[RESOLVED] Group-expansion state is modeled
+  multiple ways across the shared lens components; one carries a latent bug.**
+  Four expansion paths now exist across LensGrid and LensCardView:
+
+  1. **Grid caller-controlled** (Purchasing vendor: omit-from-array when collapsed):
+     OK — no internal state involved.
+  2. **Grid internal-toggle** (`gridExpandedVendors`, 2c-grid): expanded-set seeded
+     at mount + return-prev guarded effect to auto-add new vendors. Works, but
+     the guarded-effect pattern.
+  3. **Card caller-controlled** (Purchasing material subgroups, `expanded: true`):
+     OK — no internal state involved.
+  4. **Card internal-toggle** (Receiving SO groups, 2d): `expandedGroups` in
+     LensCardView, seeded ONCE at mount from initial groups. **LATENT BUG** —
+     SO groups appearing after mount (e.g. a filter clears and reveals groups
+     absent from the initial seed) start COLLAPSED. Same class as the 2c-grid
+     new-key problem; milder symptom (collapsed-not-hidden), narrower trigger.
+     Do NOT fix with a sync-useEffect (the rejected anti-pattern).
+
+  **RESOLVED:** Both internal-toggle paths converted to the inverted collapsed-set
+  model (empty = all expanded; new keys auto-expand by absence; no mount-seed,
+  no guarded effect, no sync-effect):
+  - `LensCardView`: `expandedGroups` → `collapsedGroups` (Set, empty default).
+    Latent bug fixed — post-mount groups now start expanded by absence.
+  - Purchasing grid: `gridExpandedVendors` + guarded `useEffect` →
+    `collapsedGridVendors` (Set, empty default). Effect removed entirely.
+  Caller-controlled paths (Purchasing card subgroups, Purchasing grid vendor
+  omit-from-array) are unchanged.
+
+---
+
+### Process / prerequisite notes
+
+- **Dev server must be restarted after `prisma generate` following a migration.**
+  The Receiving surface hit `PrismaClientValidationError: Unknown argument 'distributedAt'`
+  because the running dev server (Turbopack) had a stale Prisma WASM client from
+  before the migration. `npx prisma generate` alone does not update the in-process
+  engine; a full server restart is required. Recurring gotcha — worth a `CLAUDE.md`
+  note if not already present.
+
+- **AuditAction rows must be in the DB before service code that references them runs.**
+  `StepDistributed` existed in `prisma/seed.ts` but the dev DB hadn't been re-seeded
+  after the entry was added, causing distribute 500s until `npx prisma db seed` ran.
+  Prod deployment checklist should verify seed is current before deploying code that
+  references new AuditAction names.
+
+---
+
+## 2026-07-07 — Stage 2c-grid: Purchasing grid migrated onto shared LensGrid
+
+### Vendor override batch cascade — data gap
+
+- **[UNVERIFIED — data gap] Purchasing vendor-override BATCH CASCADE could not be verified
+  on the migrated grid because the dev dataset currently has no batch rows (all 44 rows
+  are standalone WOs, `batchId: null`). The cascade SERVICE logic is unchanged by the
+  grid migration and was verified when built (batch-scoped audit, all-members write);
+  only the grid-render-of-a-moved-batch-row is unverified against real data. Seed a
+  batch row and confirm the override cascades correctly AND the batch row renders and
+  shows the amber `(ov)` indicator post-migration when convenient. Low risk (unchanged
+  service path). `lib/purchasing/service.ts` `setVendorOverride`.**
+
+---
+
+## 2026-07-08 — State-model reconciliation session: findings + process-hygiene inventory
+
+### Test-surfaced findings
+
+- **[BUG] Stock-fulfillment test failing — Resolved 2026-07-10**
+  A test in the stock-fulfillment suite was flagged as failing (pre-existing before the On
+  Hand cycle; 2026-07-08 log entry). Diagnosed 2026-07-10: **all 21 tests pass green**.
+  Original red cause is UNDETERMINED — could be a transient env/import issue at the time of
+  logging, or silently fixed by the state-model reconciliation commits (750387d, e27090f,
+  f277d7d, 2bf8320, bd0db4d) that landed after the entry was written. Not confirmed which.
+  False-green check passed: 21 `it()` blocks, no `.skip`/`.todo`/`.only`, no gutted
+  assertions. Suite is substantively testing mocked-Prisma business logic. Gate is clear.
+
+- **[FINDING] On Hand audit convention diverges from Stock Fulfillment — Open**
+  `markOnHand` writes per-step `StepStateChanged(Skipped)` + keeps `PurchaseOnHand` action;
+  Stock Fulfillment skips via bulk `updateMany` with no per-step audit. Two skip paths audit
+  differently. Reconcile when the audit surface gets attention. `lib/purchasing/service.ts`.
+
+---
+
+### Process-hygiene defects (pending focused pass — post stock-fulfillment)
+
+Root cause across all of these: hooks GENERATE and STUB but nothing ENFORCES closure or
+cross-doc reconciliation. Automation opens loops; humans are meant to close them; closure
+is unenforced — so everything drifts the same direction (auto-created, manually-corrected,
+correction skipped). The hygiene pass should fix the loop-closure, not just the symptoms.
+
+- **[BUG] project_tracker.md desynced AND mis-numbered vs BUILD_ROADMAP.md — Open**
+  Tracker shows Not Started for phases that are Done (1A, 1C, 1D, 3, 4, 5). Worse, it uses a
+  DIFFERENT phase decomposition than the roadmap: tracker Phase 7 = Operations Lens, Phase 8
+  = Project View, Phase 9 = Blocker Workflows; roadmap Phase 7 = Receiving, Phase 8 =
+  Machining + remaining lenses incl Operations, Phase 9 = Project View + Blockers. The
+  tracker appears generated from an older/divergent phase plan. Auto-generated by
+  `update_tracker.sh` — this is a hook-correctness defect, not a stale hand-edit. High priority
+  for hygiene pass: the phase-boundary signal the OPEN_DECISIONS mechanism relies on is
+  currently unreliable.
+
+- **[FINDING] BUILD_ROADMAP.md Roadmap Status table stale — Open**
+  Status table shows Phase 6 as Next and Phase 7 (Receiving) Not Started, but Receiving
+  backend is built and this session did Receiving surface design. Hand-maintained table not
+  updated at phase transitions. No enforced update-on-phase-close.
+
+- **[FINDING] Cross-doc spec staleness — Open**
+  This session repeatedly found locked specs lagging each other (state_model ahead of
+  terminology ahead of lens specs; each fold corrected one file, siblings left stale — e.g.
+  CompletedQty nullable language, sub-status dropdown, White Flag). No cross-doc consistency
+  check exists. See BUILD_ALIGNMENT.md doc-owed items.
+
+- **[FINDING] Unfilled DEVIATIONS stubs since May — Open**
+  `project_tracker.md` lists 5 deviation stubs "rationale TBD" dating to 2026-05-28 through
+  2026-07-03. Hook creates stubs; nothing forces the fill. Evidence the stub-closure step is
+  routinely skipped. (This session filled its own stubs; prior sessions did not.)
+
+- **[FINDING] No automatic session-open onboarding — Open**
+  No ritual loads standing context (roadmap, tracker, open decisions) at session start.
+  This session ran without the roadmap loaded until the user asked. Highest-leverage fix:
+  a session-open checklist would have caught the roadmap staleness immediately.
+
+- **[FINDING] Self-review hook non-functional from day one — Resolved 2026-07-09**
+  Two independent failure walls found and fixed. (a) OAuth token expiry 2026-06-19: the
+  hook's non-interactive `-p` subprocess can't refresh; requires terminal re-login every
+  ~30 days (`claude auth login`). reviewer-status.md now signals FAIL when re-login is
+  needed. (b) Sandbox write-block: Claude Code hard-classifies `.claude/**` as sensitive;
+  Bash allow-rules do not override it. Fixed (42588b1) by routing the write through the
+  shell — sub-agent writes to `.review-pending.md` (project root), `run_review.sh` appends
+  and deletes. Persistence-aware health signal added (c43ab72): reviewer-status.md writes OK
+  only when a review actually lands in log.md, not merely on sub-agent exit 0; both paths
+  verified. Corrected understanding: the write-block predated the auth expiry and was known
+  since 2026-05-19. The single May 18 successful write was a session-level approval artifact.
+  The reviewer was never functional in unattended operation prior to this repair.
+
+- **[PROCESS] Known defect logged then rotted 7 weeks — Open (feeds hygiene pass)**
+  The `.claude/**` sandbox write-block that made the self-review hook non-functional was
+  first logged 2026-05-19 (TESTS_BACKLOG.md: "Self-review hook log.md write is
+  sandbox-blocked") and reproduced on every commit. It went un-acted-on until 2026-07-09,
+  surfacing only because unrelated auth work happened to reach it. Not a visibility failure
+  — the item was captured — but a CLOSURE failure: a finding with no reopen-trigger rotted
+  for 7 weeks despite being documented. Direct evidence for why the loop-closure machinery
+  (SOP §5) must pair every logged finding with an enforced reopen-trigger. Feeds the hygiene
+  pass.
+
+---
+
+## distribute() batch demand vs. completion skew (f77c80a)
+
+**Surfaced:** 2026-11-29
+**Severity:** Inert under Rev 1 lockstep batches; guard required before Phase 9 enables batch splitting.
+
+`distribute()` computes `totalDemand = Σ all non-cancelled batch-member quantities`, but the
+completion loop skips members whose DISTRIBUTION step is already in a terminal state
+(`TERMINAL_STEP_STATES`). If a batch is later split in Phase 9 and some members are individually
+completed before the batch distribute action fires, `totalDemand` will include the quantity of
+those already-terminal members but `completeStepAndAdvance` will not be called for them —
+producing a `remainder` that is too small by those members' quantities, and under-crediting
+`Part.stockCount`.
+
+**Rev 1 impact:** None. Batches in Rev 1 are lockstep; all members share a single step state.
+No member can reach a terminal DISTRIBUTION state independently before the batch distribute action.
+
+**Reopen trigger:** Phase 9 batch-splitting lands. Before wiring split-aware completion, guard
+`totalDemand` to sum only over members whose DISTRIBUTION step will actually be completed in the
+current action (i.e., non-terminal at the moment of dispatch).
+
+**Location:** `lib/distribution/service.ts` — `distribute()`, batch path.
 
 ---
 

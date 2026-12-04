@@ -121,6 +121,8 @@ export async function buildPartLayer(
   };
 }
 
+const AUDIT_LOG_TAKE = 5;
+
 export async function buildWOAuditLog(
   workOrderId: number
 ): Promise<DetailAuditEntry[]> {
@@ -134,9 +136,12 @@ export async function buildWOAuditLog(
   );
   const stepIds = steps.map((s) => s.workOrderStepId);
 
+  // Fetch the N most recent from each scope, merge, sort, return top N.
   const [woEntries, stepEntries] = await Promise.all([
     prisma.auditLog.findMany({
       where: { entityType: "WorkOrder", entityId: workOrderId },
+      orderBy: { timestamp: "desc" },
+      take: AUDIT_LOG_TAKE,
       include: {
         action: { select: { actionName: true } },
         changedBy: { select: { displayName: true } },
@@ -145,6 +150,8 @@ export async function buildWOAuditLog(
     stepIds.length > 0
       ? prisma.auditLog.findMany({
           where: { entityType: "WorkOrderStep", entityId: { in: stepIds } },
+          orderBy: { timestamp: "desc" },
+          take: AUDIT_LOG_TAKE,
           include: {
             action: { select: { actionName: true } },
             changedBy: { select: { displayName: true } },
@@ -170,7 +177,7 @@ export async function buildWOAuditLog(
     ...stepEntries.map((e) => toEntry(e, stepIdToProcess.get(e.entityId) ?? "Step")),
   ];
   all.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
-  return all;
+  return all.slice(0, AUDIT_LOG_TAKE);
 }
 
 export async function buildWONotes(workOrderId: number): Promise<WONoteEntry[]> {
