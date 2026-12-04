@@ -3376,3 +3376,109 @@ New unit tests added in `tests/planned-quantity.test.ts` covering all four seman
 invariant. Full suite: 354 tests pass.
 
 ---
+
+## 2026-12-03 — Project View walkthrough refinements (Cycle 2c-0)
+
+**Phase:** Phase 9
+**Spec section:** spec/project_view_spec.md, spec/detail_panel_spec.md
+**Discovered by:** User (walkthrough review)
+**Status:** Resolved-Spec-Updated
+**Commit:** 236082ce
+
+### What the spec says
+
+The Project View spec describes BOM indent depth as `bomDepth` (actual depth in
+the BOM hierarchy). The detail panel spec does not describe the step-state visual
+helper as a shared module. The Project View column defaults, assembly row
+treatment, and routing column sizing are described at a high level without exact
+Tailwind values.
+
+### What was discovered
+
+During walkthrough of the built Project View, the following refinements were
+identified:
+
+1. **Indent-by-visible-ancestors**: `bomDepth` (true BOM depth) is wrong when
+   ancestors are hidden by the project filter. The correct metric is `indentDepth`
+   = count of visible ancestors in the current row set. These can differ when a
+   project is hidden but a blocked descendant remains visible (PV-22).
+
+2. **Default showUnreleased=false**: The default of `showUnreleased: true` clutters
+   the grid for typical users who work on Open WOs. Changed to `false`.
+
+3. **Status and Sub-Status hidden by default**: These columns add noise for the
+   default view. Hidden by default; can be shown via the column picker.
+
+4. **Batch column removed**: The "B" marker in the Part # cell replaces the
+   dedicated Batch column. Same batch expansion and panel-open behavior but no
+   wasted column width.
+
+5. **Assembly row treatment**: `bg-muted/30` from Cycle 2b was too subtle.
+   Replaced with dark grey background + white text (light) / lighter grey + bold
+   (dark), plus a 4px teal left edge. Blocked red edge takes priority.
+
+6. **Step-state shared helper**: `getCompactPillClass` in page.tsx was duplicating
+   logic present in the expanded chip and detail panel. Extracted to
+   `lib/routing/step-visual.ts` with an exhaustive switch and never-guard.
+
+7. **Dynamic routing column width**: Static 220px was under-fitting long routings
+   and over-fitting short ones. Now computed as `maxSteps × chipWidth + gaps`,
+   recomputed when mode or visible rows change.
+
+### Resolution
+
+All items resolved in Cycle 2c-0 on branch `feat/project-view-refinements`:
+- `lib/project-view/view-shaping.ts`: `indentDepth` per visible row, `showUnreleased: false`
+- `lib/routing/step-visual.ts`: new shared helper
+- `app/(project-view)/project-view/page.tsx`: columns, row styling, B marker, dynamic width
+- `components/detail-panel/sections/panel-routing-detail.tsx`: uses shared helper
+- `spec/project_view_spec.md`: updated defaults, column notes, assembly treatment
+- `spec/detail_panel_spec.md`: added step-state helper reference
+- `tests/project-view-view-shaping.test.ts`: 5 new indentDepth tests + updated default test
+
+### Files affected
+
+- lib/project-view/view-shaping.ts
+- lib/routing/step-visual.ts (new)
+- app/(project-view)/project-view/page.tsx
+- components/detail-panel/sections/panel-routing-detail.tsx
+- spec/project_view_spec.md
+- spec/detail_panel_spec.md
+- tests/project-view-view-shaping.test.ts
+
+---
+
+## 2026-12-04 — Compact pills: circles, not rounded rectangles
+
+**Phase:** Phase 9
+**Spec section:** spec/project_view_spec.md (Routing Grid, Compact mode)
+**Discovered by:** Owner visual review
+**Status:** Resolved-Spec-Updated
+**Commit:** (see fix(project-view): compact routing pills back to circles)
+
+### What the spec says
+
+The Routing Grid compact mode described "icon-sized colored pills" without
+specifying shape. Prior implementation used rounded rectangles (h-3.5 w-5
+rounded-sm, 14×20px) with a stripe design from the Parts Master surface.
+
+### What was discovered
+
+Owner review identified that compact pills should be circles (round, solid
+process-color fill) — not rounded rectangles. The shape difference between
+Project View and Parts surfaces is intentional: Parts surfaces render routing
+*templates* as rounded rectangles; Project View renders live, state-bearing
+steps as circles.
+
+### Resolution
+
+Compact pills changed to `h-3.5 w-3.5 rounded-full` (14px diameter circles),
+`gap-0.5`, solid fill. Active emphasis ring (ring-2 ring-foreground) and Blocked
+red ring (ring-2 ring-destructive) retained from the prior sizing pass.
+
+spec/project_view_spec.md updated with: "Compact pills are circles. Parts
+surfaces render routing templates as rounded rectangles; Project View renders
+live, state-bearing steps as circles — the shape difference is intentional
+(owner decision 2026-12-04)."
+
+---

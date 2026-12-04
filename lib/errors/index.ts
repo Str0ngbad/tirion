@@ -111,3 +111,7 @@ export {
   StepNotCompleteError,
   StepAlreadyDistributedError,
 } from "@/lib/errors/step-distribution";
+export {
+  StepStateNotActionableError,
+  StepOrderViolationError,
+} from "@/lib/errors/step-completion-errors";

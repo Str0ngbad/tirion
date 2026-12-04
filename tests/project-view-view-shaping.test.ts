@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { shapeRows, DEFAULT_VIEW_SHAPING_STATE } from "@/lib/project-view/view-shaping";
 import type { ProjectViewRow } from "@/lib/project-view/types";
-import type { ViewShapingState } from "@/lib/project-view/view-shaping";
+import type { ViewShapingState, ShapedRow } from "@/lib/project-view/view-shaping";
 
 function makeRow(overrides: Partial<ProjectViewRow> & { workOrderId: number }): ProjectViewRow {
   return {
@@ -82,7 +82,7 @@ describe("shapeRows", () => {
     expect(hiddenCount).toBe(1);
   });
 
-  it("default state hides Complete and Cancelled, shows Unreleased and Open", () => {
+  it("default state hides Complete, Cancelled, and Unreleased; shows only Open", () => {
     const rows = [
       makeRow({ workOrderId: 1, status: "Open", bomOrderKey: "000000.00000000" }),
       makeRow({ workOrderId: 2, status: "Complete", bomOrderKey: "000000.00000001" }),
@@ -91,11 +91,11 @@ describe("shapeRows", () => {
     ];
     const { visibleRows, hiddenCount } = shapeRows(rows, DEFAULT_VIEW_SHAPING_STATE);
     const ids = visibleRows.map((r) => r.workOrderId);
-    expect(ids).toContain(1);   // Open visible
-    expect(ids).toContain(4);   // Unreleased visible
+    expect(ids).toContain(1);     // Open visible
     expect(ids).not.toContain(2); // Complete hidden
     expect(ids).not.toContain(3); // Cancelled hidden
-    expect(hiddenCount).toBe(2);
+    expect(ids).not.toContain(4); // Unreleased hidden (default showUnreleased=false)
+    expect(hiddenCount).toBe(3);
   });
 
   it("hiddenCount reflects all hidden rows correctly", () => {
@@ -152,5 +152,72 @@ describe("shapeRows", () => {
     ];
     const { visibleRows } = shapeRows(rows, DEFAULT_VIEW_SHAPING_STATE);
     expect(visibleRows.map((r) => r.workOrderId)).toEqual([1, 2, 3]);
+  });
+
+  // ── indentDepth tests (B2) ──────────────────────────────────────────────────
+
+  it("indentDepth: top-level row with no visible ancestor → 0", () => {
+    const rows = [
+      makeRow({ workOrderId: 1, parentWoId: null, bomOrderKey: "000000.00000000" }),
+    ];
+    const { visibleRows } = shapeRows(rows, DEFAULT_VIEW_SHAPING_STATE);
+    expect(visibleRows[0]?.indentDepth).toBe(0);
+  });
+
+  it("indentDepth: child whose parent is visible → 1", () => {
+    const rows = [
+      makeRow({ workOrderId: 1, parentWoId: null, bomDepth: 0, bomOrderKey: "000000.00000000" }),
+      makeRow({ workOrderId: 2, parentWoId: 1, bomDepth: 1, bomOrderKey: "000000.00000001" }),
+    ];
+    const { visibleRows } = shapeRows(rows, DEFAULT_VIEW_SHAPING_STATE);
+    const child = visibleRows.find((r) => r.workOrderId === 2)!;
+    expect(child.indentDepth).toBe(1);
+  });
+
+  it("indentDepth: child whose parent is hidden (project hidden) → 0", () => {
+    const rows = [
+      makeRow({ workOrderId: 1, projectId: 99, parentWoId: null, bomDepth: 0, bomOrderKey: "000000.00000000" }),
+      makeRow({ workOrderId: 2, projectId: 99, parentWoId: 1,  bomDepth: 1, bomOrderKey: "000000.00000001", isBlocked: true }),
+    ];
+    const state: ViewShapingState = {
+      ...DEFAULT_VIEW_SHAPING_STATE,
+      hiddenProjectIds: new Set([99]),
+    };
+    const { visibleRows } = shapeRows(rows, state);
+    // parent (1) is hidden; child (2) is blocked so visible via PV-22
+    const child = visibleRows.find((r) => r.workOrderId === 2)!;
+    expect(child.indentDepth).toBe(0);
+  });
+
+  it("indentDepth: grandchild whose parent is visible but grandparent is hidden → 1", () => {
+    const rows = [
+      makeRow({ workOrderId: 1, projectId: 99, parentWoId: null, bomDepth: 0, bomOrderKey: "000000.00000000" }),
+      makeRow({ workOrderId: 2, projectId: 99, parentWoId: 1, bomDepth: 1, bomOrderKey: "000000.00000001", isBlocked: true }),
+      makeRow({ workOrderId: 3, projectId: 99, parentWoId: 2, bomDepth: 2, bomOrderKey: "000000.00000002", isBlocked: true }),
+    ];
+    const state: ViewShapingState = {
+      ...DEFAULT_VIEW_SHAPING_STATE,
+      hiddenProjectIds: new Set([99]),
+    };
+    // WO 1: hidden (project hidden, not blocked)
+    // WO 2: visible via PV-22 (blocked) — parent (1) hidden → indentDepth = 0
+    // WO 3: visible via PV-22 (blocked) — parent (2) visible, grandparent (1) hidden → indentDepth = 1
+    const { visibleRows } = shapeRows(rows, state);
+    const mid = visibleRows.find((r) => r.workOrderId === 2)!;
+    const grand = visibleRows.find((r) => r.workOrderId === 3)!;
+    expect(mid.indentDepth).toBe(0);
+    expect(grand.indentDepth).toBe(1);
+  });
+
+  it("indentDepth: 3-level chain all visible → depths 0, 1, 2", () => {
+    const rows = [
+      makeRow({ workOrderId: 1, parentWoId: null, bomDepth: 0, bomOrderKey: "000000.00000000" }),
+      makeRow({ workOrderId: 2, parentWoId: 1, bomDepth: 1, bomOrderKey: "000000.00000001" }),
+      makeRow({ workOrderId: 3, parentWoId: 2, bomDepth: 2, bomOrderKey: "000000.00000002" }),
+    ];
+    const { visibleRows } = shapeRows(rows, DEFAULT_VIEW_SHAPING_STATE);
+    expect(visibleRows.find((r) => r.workOrderId === 1)?.indentDepth).toBe(0);
+    expect(visibleRows.find((r) => r.workOrderId === 2)?.indentDepth).toBe(1);
+    expect(visibleRows.find((r) => r.workOrderId === 3)?.indentDepth).toBe(2);
   });
 });

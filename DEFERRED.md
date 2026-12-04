@@ -69,3 +69,21 @@ re-run validation or re-check the list. Notes are the workaround. This is
 suboptimal but not a blocker.
 
 ---
+
+## Process Type Creation
+
+**Deferred from:** Rev 1 scope (removed)
+**Future scope:** Rev 2+
+
+Process type creation (removed from Rev 1 scope). When re-added, a
+ProcessType gets a color palette key chosen from ~10 curated colors (same
+mechanism as Project.color / PROJECT_COLOR_MAP); colors currently live as CSS
+variables keyed by the nine seeded process names. The palette must keep chips
+distinguishable within one routing and legible across Compact/Expanded states
+and assembly rows in both themes. Beyond ~10 process types, supplement color
+with a per-process symbol or letter glyph stored alongside the color — this
+also covers color-vision accessibility in Compact mode (e.g. the red/green
+Machine/Distribution pair). Routing column width already sizes new process
+names at runtime.
+
+---

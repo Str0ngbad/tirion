@@ -27,18 +27,23 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Columns3, Eye, EyeOff, LayoutGrid, Maximize2 } from "lucide-react";
 import type { ProjectViewRow, ProjectInfo, StatusSignal, RoutingStepInfo } from "@/lib/project-view/types";
-import type { StepState } from "@/lib/types/step-state";
+import type { ShapedRow } from "@/lib/project-view/view-shaping";
 import { PROCESS_TYPE_META, type ProcessTypeKey } from "@/lib/process-types";
+import { stepVisual } from "@/lib/routing/step-visual";
+import {
+  computeCompactRoutingColWidth,
+  computeExpandedRoutingColWidth,
+} from "@/lib/routing/routing-column-width";
 import { PROJECT_COLOR_MAP } from "@/components/batching/project-chip";
 
 // ─── Column definitions ───────────────────────────────────────────────────────
 
 const PV_COLUMNS: LensColumnMeta[] = [
   { id: "project",          label: "Project",         width: 90,  align: "left",   sortable: false, filterable: false, dataType: "text"    },
-  { id: "partNumber",       label: "Part #",           width: 110, align: "left",   sortable: false, filterable: false, dataType: "text"    },
+  { id: "partNumber",       label: "Part #",           width: 140, align: "left",   sortable: false, filterable: false, dataType: "text"    },
   { id: "partName",         label: "Part Name",        width: 200, align: "left",   sortable: false, filterable: false, dataType: "text"    },
   { id: "type",             label: "Type",             width: 70,  align: "left",   sortable: false, filterable: false, dataType: "text"    },
-  { id: "demand",           label: "Demand",           width: 70,  align: "right",  sortable: false, filterable: false, dataType: "numeric" },
+  { id: "demand",           label: "Demand",           width: 80,  align: "right",  sortable: false, filterable: false, dataType: "numeric" },
   { id: "planned",          label: "Planned",          width: 70,  align: "right",  sortable: false, filterable: false, dataType: "numeric" },
   { id: "status",           label: "Status",           width: 160, align: "left",   sortable: false, filterable: false, dataType: "text"    },
   { id: "routing",          label: "Routing",          width: 220, align: "left",   sortable: false, filterable: false, dataType: "text",    noMenu: true },
@@ -52,13 +57,11 @@ const PV_COLUMNS: LensColumnMeta[] = [
   { id: "cumulativeDemand", label: "Cumul. Demand",    width: 100, align: "right",  sortable: false, filterable: false, dataType: "numeric" },
   { id: "completedQty",     label: "Completed Qty",    width: 100, align: "right",  sortable: false, filterable: false, dataType: "numeric" },
   { id: "lastActivity",     label: "Last Activity",    width: 100, align: "left",   sortable: false, filterable: false, dataType: "text"    },
-  { id: "batch",            label: "Batch",            width: 60,  align: "center", sortable: false, filterable: false, dataType: "text"    },
   { id: "indicators",       label: "",                 width: 44,  align: "left",   sortable: false, filterable: false, dataType: "text",    noDrag: true, noMenu: true },
 ];
 
-// planned and type hidden by default (fix 5); plus the originally-hidden cols
 const HIDDEN_BY_DEFAULT = new Set([
-  "type", "planned",
+  "type", "planned", "status", "subStatus",
   "materialSpec", "stockSize", "vendor", "materialEta",
   "cumulativeDemand", "completedQty", "lastActivity",
 ]);
@@ -96,37 +99,25 @@ function StatusSignalCell({ signal }: { signal: StatusSignal }) {
   }
 }
 
-// ─── Compact routing cell ─────────────────────────────────────────────────────
-// State → class mapping (fix 4):
-//   Complete  = filled process color (no opacity reduction)
-//   Ready/Started = emphasized ring (outlined + prominent)
-//   Waiting   = faint (opacity-25)
-//   Skipped   = faint + dashed outline
-//   Blocked   = red ring
-
-function getCompactPillClass(state: StepState): string {
-  switch (state) {
-    case "Complete":  return "";
-    case "Ready":
-    case "Started":   return "ring-2 ring-primary/60 ring-offset-1 ring-offset-background";
-    case "Waiting":   return "opacity-25";
-    case "Skipped":   return "opacity-20 outline outline-1 outline-dashed outline-muted-foreground/40";
-    case "Blocked":   return "ring-1 ring-destructive ring-offset-1 ring-offset-background";
-  }
-}
-
 function RoutingCompact({ steps }: { steps: RoutingStepInfo[] }) {
   return (
-    <div className="flex gap-0.5 items-center">
+    <div className="flex items-center gap-0.5 flex-nowrap">
       {steps.map((s) => {
         const meta = PROCESS_TYPE_META[s.processName as ProcessTypeKey];
         const cssVar = meta ? `var(${meta.cssVar})` : "#9ca3af";
+        const visual = stepVisual(s.state);
         return (
+          // Circle: h-3.5 w-3.5 (14px diameter). Solid process-color fill.
+          // Skipped: noFill=true, dashed border via compactPillClass, no background.
+          // Active/Blocked emphasis rings come from compactPillClass (see step-visual.ts).
           <span
             key={s.workOrderStepId}
             title={`${s.processName} — ${s.state}`}
-            className={["h-3.5 w-3.5 rounded-sm shrink-0", getCompactPillClass(s.state)].join(" ")}
-            style={{ backgroundColor: cssVar }}
+            className={[
+              "inline-block h-3.5 w-3.5 shrink-0 rounded-full",
+              visual.compactPillClass,
+            ].join(" ")}
+            style={visual.noFill ? undefined : { backgroundColor: cssVar }}
           />
         );
       })}
@@ -135,21 +126,14 @@ function RoutingCompact({ steps }: { steps: RoutingStepInfo[] }) {
 }
 
 // ─── Expanded routing cell ────────────────────────────────────────────────────
-// Single line, no wrap; show first SHOW_MAX chips + "+N" tail (fix 1)
-
-const EXPANDED_SHOW_MAX = 3;
 
 function RoutingExpanded({ steps }: { steps: RoutingStepInfo[] }) {
-  const overflow = steps.length > EXPANDED_SHOW_MAX ? steps.length - EXPANDED_SHOW_MAX : 0;
-  const visible = overflow > 0 ? steps.slice(0, EXPANDED_SHOW_MAX) : steps;
-
   return (
-    <div className="flex gap-0.5 items-center overflow-hidden flex-nowrap">
-      {visible.map((s) => {
+    <div className="flex gap-0.5 items-center flex-nowrap">
+      {steps.map((s) => {
         const meta = PROCESS_TYPE_META[s.processName as ProcessTypeKey];
         const cssVar = meta ? `var(${meta.cssVar})` : "#9ca3af";
-        const isDeemph = s.state === "Complete" || s.state === "Skipped";
-        const isActive = s.state === "Ready" || s.state === "Started";
+        const { isDeemph, isActive } = stepVisual(s.state);
         return (
           <span
             key={s.workOrderStepId}
@@ -162,13 +146,11 @@ function RoutingExpanded({ steps }: { steps: RoutingStepInfo[] }) {
           >
             <span className="absolute inset-0" style={{ backgroundColor: cssVar }} />
             <span className="absolute inset-0 left-[4px] rounded-l-sm bg-card" />
-            <span className="relative pl-2 pr-1 py-0.5">{s.processName}</span>
+            {/* text-foreground prevents inheriting white text from assembly rows in light mode */}
+            <span className="relative pl-2 pr-1 py-0.5 text-foreground">{s.processName}</span>
           </span>
         );
       })}
-      {overflow > 0 && (
-        <span className="text-[9px] text-muted-foreground shrink-0 ml-0.5">+{overflow}</span>
-      )}
     </div>
   );
 }
@@ -330,10 +312,30 @@ export default function ProjectViewPage() {
 
   const projects = useMemo(() => data?.projects ?? [], [data]);
 
+  // Routing column width — deterministic, no DOM measurement while scrolling.
+  // Compact: constants from pill geometry (w-5 h-3.5, gap-0.5, ring outset, px-3 cell pad).
+  // Expanded: canvas measureText per process name, cached by name so a newly added
+  //   ProcessType is handled automatically; no hardcoded process list.
+  const routingColWidth = useMemo(() => {
+    if (routingMode === "Compact") {
+      const maxSteps = visibleRows.reduce((m, r) => Math.max(m, r.routingGrid.length), 0);
+      return computeCompactRoutingColWidth(maxSteps);
+    }
+    // Expanded: measure each distinct process name once via canvas.
+    // canvas.getContext only runs client-side; this useMemo is in a "use client" component.
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return 120; // fallback if canvas unavailable
+    ctx.font = "500 10px ui-sans-serif, system-ui, sans-serif";
+    return computeExpandedRoutingColWidth(visibleRows, (name) => ctx.measureText(name).width);
+  }, [visibleRows, routingMode]);
+
   const visibleColumns = useMemo(() => {
-    const visible = PV_COLUMNS.filter((c) => visibleCols.has(c.id));
+    const visible = PV_COLUMNS.map((c) =>
+      c.id === "routing" ? { ...c, width: routingColWidth } : c
+    ).filter((c) => visibleCols.has(c.id));
     return [...visible].sort((a, b) => columnOrder.indexOf(a.id) - columnOrder.indexOf(b.id));
-  }, [visibleCols, columnOrder]);
+  }, [visibleCols, columnOrder, routingColWidth]);
 
   const handleRowClick = useCallback((row: ProjectViewRow) => {
     const entity: DetailPanelEntity = { type: "workOrder", id: row.workOrderId };
@@ -389,7 +391,7 @@ export default function ProjectViewPage() {
     [rawRows]
   );
 
-  function renderCell(row: ProjectViewRow, columnId: string): React.ReactNode {
+  function renderCell(row: ShapedRow, columnId: string): React.ReactNode {
     switch (columnId) {
       case "project": {
         // Show topLevelRef (e.g. "12470.01") with the project color (fix 3)
@@ -399,20 +401,30 @@ export default function ProjectViewPage() {
         const bg = colorEntry?.hex ?? "#6b7280";
         const textColor = colorEntry?.text === "black" ? "#000" : "#fff";
         return (
-          <span
-            className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium shrink-0 font-mono"
-            style={{ backgroundColor: bg, color: textColor }}
-          >
-            {row.topLevelRef}
+          <span className="inline-flex items-center gap-1">
+            <span
+              className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium shrink-0 font-mono"
+              style={{ backgroundColor: bg, color: textColor }}
+            >
+              {row.topLevelRef}
+            </span>
+            {row.batchId != null && (
+              <button
+                title={`Batch ${row.batchId}`}
+                onClick={(e) => handleBatchBadgeClick(e, row)}
+                className="h-3.5 min-w-[1rem] rounded-sm bg-muted px-0.5 text-[9px] font-semibold text-muted-foreground hover:bg-accent hover:text-accent-foreground leading-none"
+              >
+                B
+              </button>
+            )}
           </span>
         );
       }
       case "partNumber": {
-        // Always indent by bomDepth regardless of project visibility (fix 8)
-        const indent = row.bomDepth;
+        const indent = row.indentDepth;
         return (
           <span
-            className="font-mono text-xs"
+            className="inline-flex items-center gap-1 font-mono text-xs"
             style={{ paddingLeft: indent > 0 ? `${indent * 12}px` : undefined }}
           >
             {row.partNumber}
@@ -420,11 +432,9 @@ export default function ProjectViewPage() {
         );
       }
       case "partName":
-        return (
-          <span className="truncate max-w-[200px] inline-block text-xs">
-            {row.partName}
-          </span>
-        );
+        // block (not inline-block) truncates correctly within the cell's fixed width
+        // without the baseline-shift that inline-block causes in a non-flex cell.
+        return <span className="block truncate text-xs">{row.partName}</span>;
       case "type":
         return (
           <span className={`text-xs ${row.partType === "Assembly" ? "text-muted-foreground" : ""}`}>
@@ -497,23 +507,6 @@ export default function ProjectViewPage() {
         ) : (
           <span className="text-muted-foreground/40 text-xs">—</span>
         );
-      case "batch":
-        return row.batchId ? (
-          <button
-            type="button"
-            onClick={(e) => handleBatchBadgeClick(e, row)}
-            className="cursor-pointer hover:opacity-80 transition-opacity"
-            title="Toggle batch members"
-          >
-            <ProjectBadge
-              projectNumbers={[row.projectNumber]}
-              projectColors={{ [row.projectNumber]: row.projectColor }}
-              batchId={row.batchId}
-            />
-          </button>
-        ) : (
-          <span className="text-muted-foreground/40 text-xs">—</span>
-        );
       case "indicators": {
         const indicators: { type: "red" | "yellow" | "amber" | "white"; label: string }[] = [];
         if (row.isBlocked) indicators.push({ type: "red", label: "Blocked" });
@@ -529,12 +522,14 @@ export default function ProjectViewPage() {
 
   function getRowClassName(row: ProjectViewRow): string {
     const classes: string[] = [];
-    // Assembly rows get a subtle background (fix 6)
-    if (row.partType === "Assembly") classes.push("bg-muted/30");
-    if (row.isBlocked) classes.push("border-l-2 border-l-destructive");
+    if (row.partType === "Assembly") {
+      classes.push("bg-zinc-700 text-white dark:bg-zinc-600 dark:font-semibold");
+      // 4px teal left edge; blocked red edge wins (applied below)
+      if (!row.isBlocked) classes.push("border-l-4 border-l-teal-500");
+    }
+    if (row.isBlocked) classes.push("border-l-4 border-l-destructive");
     if (row.status === "Cancelled") classes.push("opacity-40");
     if (row.status === "Complete") classes.push("opacity-60");
-    // Unreleased rows: muted text across the entire row to de-emphasize vs Open (fix 7)
     if (row.status === "Unreleased") classes.push("text-muted-foreground/70");
     return classes.join(" ");
   }
