@@ -107,13 +107,14 @@ function RoutingCompact({ steps }: { steps: RoutingStepInfo[] }) {
         const cssVar = meta ? `var(${meta.cssVar})` : "#9ca3af";
         const visual = stepVisual(s.state);
         return (
-          // Solid-fill square pill matching ProcessTypeChip compact (h-5 w-[16px] rounded-sm).
+          // Square pill sized to match Expanded chip height (16px = text-[10px]+py-0.5+border).
+          // Width scaled proportionally: 16/20 × 16px ≈ 13px.
           // Skipped: noFill=true, dashed border via compactPillClass, no background color.
           <span
             key={s.workOrderStepId}
             title={`${s.processName} — ${s.state}`}
             className={[
-              "inline-block h-5 w-[16px] shrink-0 rounded-sm",
+              "inline-block h-[16px] w-[13px] shrink-0 rounded-sm",
               visual.compactPillClass,
             ].join(" ")}
             style={visual.noFill ? undefined : { backgroundColor: cssVar }}

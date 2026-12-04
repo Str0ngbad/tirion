@@ -34,7 +34,7 @@ export function stepVisual(state: StepState): StepVisual {
       return {
         isActive: true,
         isDeemph: false,
-        compactPillClass: "ring-2 ring-primary/60 ring-offset-1 ring-offset-background",
+        compactPillClass: "ring-2 ring-foreground ring-offset-1 ring-offset-background",
         noFill: false,
       };
     case "Waiting":
@@ -55,7 +55,7 @@ export function stepVisual(state: StepState): StepVisual {
       return {
         isActive: false,
         isDeemph: false,
-        compactPillClass: "ring-1 ring-destructive ring-offset-1 ring-offset-background",
+        compactPillClass: "ring-2 ring-destructive ring-offset-1 ring-offset-background",
         noFill: false,
       };
     default: {
