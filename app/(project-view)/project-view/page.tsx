@@ -101,24 +101,23 @@ function StatusSignalCell({ signal }: { signal: StatusSignal }) {
 
 function RoutingCompact({ steps }: { steps: RoutingStepInfo[] }) {
   return (
-    <div className="flex gap-0.5 items-center">
+    <div className="flex items-center gap-1 flex-nowrap">
       {steps.map((s) => {
         const meta = PROCESS_TYPE_META[s.processName as ProcessTypeKey];
         const cssVar = meta ? `var(${meta.cssVar})` : "#9ca3af";
+        const visual = stepVisual(s.state);
         return (
-          // Rounded-rectangle pill: same 3-layer design as RoutingPills/RoutingChip but no text.
-          // h-3.5 w-5 gives a clear 14×20px rectangle (wider than tall).
+          // Solid-fill square pill matching ProcessTypeChip compact (h-5 w-[16px] rounded-sm).
+          // Skipped: noFill=true, dashed border via compactPillClass, no background color.
           <span
             key={s.workOrderStepId}
             title={`${s.processName} — ${s.state}`}
             className={[
-              "relative inline-flex shrink-0 overflow-hidden rounded-sm border h-3.5 w-5",
-              stepVisual(s.state).compactPillClass,
+              "inline-block h-5 w-[16px] shrink-0 rounded-sm",
+              visual.compactPillClass,
             ].join(" ")}
-          >
-            <span className="absolute inset-0" style={{ backgroundColor: cssVar }} />
-            <span className="absolute inset-0 left-[4px] rounded-l-sm bg-card" />
-          </span>
+            style={visual.noFill ? undefined : { backgroundColor: cssVar }}
+          />
         );
       })}
     </div>
@@ -401,11 +400,22 @@ export default function ProjectViewPage() {
         const bg = colorEntry?.hex ?? "#6b7280";
         const textColor = colorEntry?.text === "black" ? "#000" : "#fff";
         return (
-          <span
-            className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium shrink-0 font-mono"
-            style={{ backgroundColor: bg, color: textColor }}
-          >
-            {row.topLevelRef}
+          <span className="inline-flex items-center gap-1">
+            <span
+              className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium shrink-0 font-mono"
+              style={{ backgroundColor: bg, color: textColor }}
+            >
+              {row.topLevelRef}
+            </span>
+            {row.batchId != null && (
+              <button
+                title={`Batch ${row.batchId}`}
+                onClick={(e) => handleBatchBadgeClick(e, row)}
+                className="h-3.5 min-w-[1rem] rounded-sm bg-muted px-0.5 text-[9px] font-semibold text-muted-foreground hover:bg-accent hover:text-accent-foreground leading-none"
+              >
+                B
+              </button>
+            )}
           </span>
         );
       }
@@ -417,15 +427,6 @@ export default function ProjectViewPage() {
             style={{ paddingLeft: indent > 0 ? `${indent * 12}px` : undefined }}
           >
             {row.partNumber}
-            {row.batchId != null && (
-              <button
-                title={`Batch ${row.batchId}`}
-                onClick={(e) => handleBatchBadgeClick(e, row)}
-                className="ml-1 h-3.5 min-w-[1rem] rounded-sm bg-muted px-0.5 text-[9px] font-semibold text-muted-foreground hover:bg-accent hover:text-accent-foreground leading-none"
-              >
-                B
-              </button>
-            )}
           </span>
         );
       }

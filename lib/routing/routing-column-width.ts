@@ -9,8 +9,8 @@
 
 // ── Compact pill geometry ─────────────────────────────────────────────────────
 
-export const COMPACT_PILL_W = 20;      // w-5 (border-box)
-export const COMPACT_GAP = 2;          // gap-0.5 between pills
+export const COMPACT_PILL_W = 16;      // w-[16px] (border-box) — matches ProcessTypeChip compact
+export const COMPACT_GAP = 4;          // gap-1 between pills
 export const COMPACT_RING_OUTSET = 8;  // safety for ring-2 ring-offset-1 on active pill + right edge
 export const CELL_PAD = 24;            // px-3 on both sides of the LensGrid cell
 

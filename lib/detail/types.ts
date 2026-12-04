@@ -1,6 +1,7 @@
 // All types for detail endpoint payloads
 
 import type { Prisma } from "@prisma/client";
+import type { StepState } from "@/lib/types/step-state";
 type Decimal = Prisma.Decimal;
 
 export type DetailRoutingStep = {
@@ -8,7 +9,7 @@ export type DetailRoutingStep = {
   stepIndex: number;
   processCode: string;
   processName: string;
-  state: string;
+  state: StepState;
   subStatusName: string | null;
   completedQty: Decimal | null;
   startedAt: Date | null;

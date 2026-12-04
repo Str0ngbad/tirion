@@ -4,7 +4,6 @@ import { CollapsibleSection } from "./collapsible-section";
 import type { DetailRoutingStep } from "@/lib/detail/types";
 import { PROCESS_TYPE_META, type ProcessTypeKey } from "@/lib/process-types";
 import { stepVisual } from "@/lib/routing/step-visual";
-import type { StepState } from "@/lib/types/step-state";
 
 type Props = {
   routingSteps: DetailRoutingStep[];
@@ -17,7 +16,7 @@ type Props = {
 
 // The active chip is the first non-de-emphasized (non-Complete, non-Skipped) step
 function findActiveChipIndex(steps: DetailRoutingStep[]): number | null {
-  const idx = steps.findIndex((s) => !stepVisual(s.state as StepState).isDeemph);
+  const idx = steps.findIndex((s) => !stepVisual(s.state).isDeemph);
   return idx === -1 ? null : idx;
 }
 
@@ -30,7 +29,7 @@ function RoutingChip({
 }) {
   const meta = PROCESS_TYPE_META[step.processName as ProcessTypeKey];
   const cssVar = meta ? `var(${meta.cssVar})` : "#6b7280";
-  const { isDeemph } = stepVisual(step.state as StepState);
+  const { isDeemph } = stepVisual(step.state);
 
   const textCls = isDeemph
     ? step.state === "Skipped"

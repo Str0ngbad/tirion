@@ -13,6 +13,11 @@ export type StepVisual = {
   isDeemph: boolean;
   /** Tailwind classes for compact square pill in the routing column. */
   compactPillClass: string;
+  /**
+   * When true the compact pill should not receive the process color background.
+   * Used for Skipped: renders as a dashed outline with no fill instead.
+   */
+  noFill: boolean;
 };
 
 export function stepVisual(state: StepState): StepVisual {
@@ -21,7 +26,8 @@ export function stepVisual(state: StepState): StepVisual {
       return {
         isActive: false,
         isDeemph: true,
-        compactPillClass: "",
+        compactPillClass: "opacity-40",
+        noFill: false,
       };
     case "Ready":
     case "Started":
@@ -29,24 +35,28 @@ export function stepVisual(state: StepState): StepVisual {
         isActive: true,
         isDeemph: false,
         compactPillClass: "ring-2 ring-primary/60 ring-offset-1 ring-offset-background",
+        noFill: false,
       };
     case "Waiting":
       return {
         isActive: false,
         isDeemph: false,
-        compactPillClass: "opacity-25",
+        compactPillClass: "",
+        noFill: false,
       };
     case "Skipped":
       return {
         isActive: false,
         isDeemph: true,
-        compactPillClass: "opacity-20 outline outline-1 outline-dashed outline-muted-foreground/40",
+        compactPillClass: "border-2 border-dashed border-muted-foreground/40",
+        noFill: true,
       };
     case "Blocked":
       return {
         isActive: false,
         isDeemph: false,
         compactPillClass: "ring-1 ring-destructive ring-offset-1 ring-offset-background",
+        noFill: false,
       };
     default: {
       const _never: never = state;
