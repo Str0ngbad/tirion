@@ -40,6 +40,7 @@ export type DetailAuditEntry = {
   changedByDisplayName: string;
   timestamp: Date;
   note: string | null;
+  label?: string; // process name label for WorkOrderStep entries
 };
 
 export type DetailSupplyOrderRef = {

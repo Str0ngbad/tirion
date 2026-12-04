@@ -156,6 +156,20 @@ export class NotImplementedError extends Error {
   }
 }
 
+export class StepStateNotActionableError extends Error {
+  constructor(stepId: number, state: string) {
+    super(`Step ${stepId} is in state "${state}" — must be Ready or Started to complete`);
+    this.name = "StepStateNotActionableError";
+  }
+}
+
+export class StepOrderViolationError extends Error {
+  constructor(stepId: number, blockingStepId: number) {
+    super(`Step ${stepId} cannot be completed: step ${blockingStepId} is a lower-index step that is not yet terminal`);
+    this.name = "StepOrderViolationError";
+  }
+}
+
 // completeStepAndAdvance completes a single step, derives Ready on newly
 // eligible Waiting steps, and transitions the WO to Complete if all steps
 // are now terminal. Caller is responsible for wrapping this in a transaction.
@@ -192,6 +206,18 @@ export async function completeStepAndAdvance(
   });
 
   const siblings: StepSnapshot[] = wo.steps;
+
+  // Guard: step must be Ready or Started, and all lower-index steps must be terminal.
+  // See state_model.md: a step can only be worked in stepIndex order.
+  if (step.state !== "Ready" && step.state !== "Started") {
+    throw new StepStateNotActionableError(step.workOrderStepId, step.state);
+  }
+  const blockingLower = siblings.find(
+    (s) => s.stepIndex < step.stepIndex && !TERMINAL.has(s.state)
+  );
+  if (blockingLower) {
+    throw new StepOrderViolationError(step.workOrderStepId, blockingLower.workOrderStepId);
+  }
 
   // 2. Complete the step.
   await tx.workOrderStep.update({

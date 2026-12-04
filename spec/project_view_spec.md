@@ -165,8 +165,8 @@ Note: Status and Sub-Status are hidden by default because the Routing Grid
 already communicates step-level state inline; they remain available via the
 Columns control for users who want explicit status columns. The Batch column
 has been removed — batch membership is communicated by a compact **B** marker
-button in the Part Number cell (visible when `batchId` is set), which opens
-the batch context in the side panel on click.
+button immediately right of the Project tag (visible when `batchId` is set),
+which opens the batch context in the side panel on click.
 
 The default visible set is the most commonly-used columns. Less-used but
 operationally valuable columns are available via the Columns control,
@@ -328,8 +328,9 @@ in the view-shaping controls.
 **Compact mode (default):**
 - Each step rendered as an icon-sized colored pill
 - Pill color identifies the ProcessType
-- Pill visual treatment communicates step state (filled = Complete,
-  outlined = current/active, faint = Waiting, etc.)
+- Pill visual treatment communicates step state: Waiting = full process color;
+  Active (Ready/Started) = full process color + emphasis ring; Complete = muted/desaturated;
+  Skipped = dashed grey outline, no fill; Blocked = full process color + red border ring
 - Tight horizontal density — many steps fit in a small column
 - Sub-status not visible inline
 
@@ -800,7 +801,7 @@ consolidated reference for what Project View triggers.
 | PV-12 | Return to Stock (Primitive 3) on an Assembly that was Stock-Fulfilled with cascade triggers atomic cascade reverse — descendants un-Skip and return to Open + Purchase Waiting (Path D) |
 | PV-13 | Skip-and-Fulfill is a manager recovery action available only in Project View, not in execution lenses |
 | PV-13a | Skip-and-Fulfill on an Assembly is blocked if any descendant WO in the same Project is in Complete state (via any path). Error message lists blocking descendant WO IDs and references the Return-to-Stock recovery path |
-| PV-14 | Project View does not host batch manipulation. The **B** marker button in the Part Number cell (visible when a WO has `batchId` set) click reveals batch context (side panel + inline expansion); structural batch changes navigate to Batch Editor. There is no separate Batch column |
+| PV-14 | Project View does not host batch manipulation. The **B** marker button immediately right of the Project tag (visible when a WO has `batchId` set) click reveals batch context (side panel + inline expansion); structural batch changes navigate to Batch Editor. There is no separate Batch column |
 | PV-15 | Inline batch member expansion shows context only; member rows continue to occupy their actual positions in the BOM-organized row list |
 | PV-16 | Project metadata edits (Name, Customer, Notes, Due Date) are NOT made in Project View. They live in Project Creation View |
 | PV-17 | Project archival is NOT initiated from Project View. It lives in Project Creation View |

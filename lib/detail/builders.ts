@@ -124,22 +124,53 @@ export async function buildPartLayer(
 export async function buildWOAuditLog(
   workOrderId: number
 ): Promise<DetailAuditEntry[]> {
-  const entries = await prisma.auditLog.findMany({
-    where: { entityType: "WorkOrder", entityId: workOrderId },
-    orderBy: { timestamp: "desc" },
-    take: 5,
-    include: {
-      action: { select: { actionName: true } },
-      changedBy: { select: { displayName: true } },
-    },
+  // Load step IDs + process names so we can label step-scoped entries.
+  const steps = await prisma.workOrderStep.findMany({
+    where: { workOrderId },
+    select: { workOrderStepId: true, processType: { select: { processName: true } } },
   });
-  return entries.map((e) => ({
+  const stepIdToProcess = new Map(
+    steps.map((s) => [s.workOrderStepId, s.processType.processName])
+  );
+  const stepIds = steps.map((s) => s.workOrderStepId);
+
+  const [woEntries, stepEntries] = await Promise.all([
+    prisma.auditLog.findMany({
+      where: { entityType: "WorkOrder", entityId: workOrderId },
+      include: {
+        action: { select: { actionName: true } },
+        changedBy: { select: { displayName: true } },
+      },
+    }),
+    stepIds.length > 0
+      ? prisma.auditLog.findMany({
+          where: { entityType: "WorkOrderStep", entityId: { in: stepIds } },
+          include: {
+            action: { select: { actionName: true } },
+            changedBy: { select: { displayName: true } },
+          },
+        })
+      : Promise.resolve([]),
+  ]);
+
+  const toEntry = (
+    e: (typeof woEntries)[number],
+    label?: string
+  ): DetailAuditEntry => ({
     auditLogId: e.auditLogId,
     actionName: e.action.actionName,
     changedByDisplayName: e.changedBy.displayName,
     timestamp: e.timestamp,
     note: e.note,
-  }));
+    ...(label !== undefined ? { label } : {}),
+  });
+
+  const all = [
+    ...woEntries.map((e) => toEntry(e)),
+    ...stepEntries.map((e) => toEntry(e, stepIdToProcess.get(e.entityId) ?? "Step")),
+  ];
+  all.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
+  return all;
 }
 
 export async function buildWONotes(workOrderId: number): Promise<WONoteEntry[]> {
