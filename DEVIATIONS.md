@@ -3447,3 +3447,38 @@ All items resolved in Cycle 2c-0 on branch `feat/project-view-refinements`:
 - tests/project-view-view-shaping.test.ts
 
 ---
+
+## 2026-12-04 — Compact pills: circles, not rounded rectangles
+
+**Phase:** Phase 9
+**Spec section:** spec/project_view_spec.md (Routing Grid, Compact mode)
+**Discovered by:** Owner visual review
+**Status:** Resolved-Spec-Updated
+**Commit:** (see fix(project-view): compact routing pills back to circles)
+
+### What the spec says
+
+The Routing Grid compact mode described "icon-sized colored pills" without
+specifying shape. Prior implementation used rounded rectangles (h-3.5 w-5
+rounded-sm, 14×20px) with a stripe design from the Parts Master surface.
+
+### What was discovered
+
+Owner review identified that compact pills should be circles (round, solid
+process-color fill) — not rounded rectangles. The shape difference between
+Project View and Parts surfaces is intentional: Parts surfaces render routing
+*templates* as rounded rectangles; Project View renders live, state-bearing
+steps as circles.
+
+### Resolution
+
+Compact pills changed to `h-3.5 w-3.5 rounded-full` (14px diameter circles),
+`gap-0.5`, solid fill. Active emphasis ring (ring-2 ring-foreground) and Blocked
+red ring (ring-2 ring-destructive) retained from the prior sizing pass.
+
+spec/project_view_spec.md updated with: "Compact pills are circles. Parts
+surfaces render routing templates as rounded rectangles; Project View renders
+live, state-bearing steps as circles — the shape difference is intentional
+(owner decision 2026-12-04)."
+
+---

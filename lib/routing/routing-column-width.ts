@@ -3,16 +3,15 @@
  * No DOM measurement — both modes are computed from known constants and
  * canvas measureText (injected for testability).
  *
- * Compact constants derive from the pill's Tailwind classes (h-[16px] w-[13px] gap-1).
- * Pill height matches Expanded chip (text-[10px]+py-0.5+border = 16px); width scaled
- * proportionally: 16/20 × 16px ≈ 13px.
+ * Compact constants derive from the pill's Tailwind classes (h-3.5 w-3.5 gap-0.5).
+ * Circles: 14px diameter (h-3.5), gap-0.5 (2px) — owner decision 2026-12-04.
  * Expanded constants derive from the chip's Tailwind classes (pl-2 pr-1 border text-[10px]).
  */
 
 // ── Compact pill geometry ─────────────────────────────────────────────────────
 
-export const COMPACT_PILL_W = 13;      // w-[13px] — 16/20 × 16px (proportional to Expanded chip height)
-export const COMPACT_GAP = 4;          // gap-1 between pills
+export const COMPACT_PILL_W = 14;      // h-3.5 w-3.5 (14px circle diameter)
+export const COMPACT_GAP = 2;          // gap-0.5 between pills
 export const COMPACT_RING_OUTSET = 8;  // safety for ring-2 ring-offset-1 on active pill + right edge
 export const CELL_PAD = 24;            // px-3 on both sides of the LensGrid cell
 

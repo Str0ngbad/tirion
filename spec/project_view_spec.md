@@ -326,11 +326,14 @@ Two display modes share the same column space, switched by a global toggle
 in the view-shaping controls.
 
 **Compact mode (default):**
-- Each step rendered as an icon-sized colored pill
+- Each step rendered as an icon-sized colored circle (h-3.5 w-3.5, 14px diameter)
 - Pill color identifies the ProcessType
 - Pill visual treatment communicates step state: Waiting = full process color;
   Active (Ready/Started) = full process color + emphasis ring; Complete = muted/desaturated;
   Skipped = dashed grey outline, no fill; Blocked = full process color + red border ring
+- Compact pills are circles. Parts surfaces render routing templates as rounded
+  rectangles; Project View renders live, state-bearing steps as circles — the shape
+  difference is intentional (owner decision 2026-12-04).
 - Tight horizontal density — many steps fit in a small column
 - Sub-status not visible inline
 

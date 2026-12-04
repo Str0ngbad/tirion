@@ -101,20 +101,20 @@ function StatusSignalCell({ signal }: { signal: StatusSignal }) {
 
 function RoutingCompact({ steps }: { steps: RoutingStepInfo[] }) {
   return (
-    <div className="flex items-center gap-1 flex-nowrap">
+    <div className="flex items-center gap-0.5 flex-nowrap">
       {steps.map((s) => {
         const meta = PROCESS_TYPE_META[s.processName as ProcessTypeKey];
         const cssVar = meta ? `var(${meta.cssVar})` : "#9ca3af";
         const visual = stepVisual(s.state);
         return (
-          // Square pill sized to match Expanded chip height (16px = text-[10px]+py-0.5+border).
-          // Width scaled proportionally: 16/20 × 16px ≈ 13px.
-          // Skipped: noFill=true, dashed border via compactPillClass, no background color.
+          // Circle: h-3.5 w-3.5 (14px diameter). Solid process-color fill.
+          // Skipped: noFill=true, dashed border via compactPillClass, no background.
+          // Active/Blocked emphasis rings come from compactPillClass (see step-visual.ts).
           <span
             key={s.workOrderStepId}
             title={`${s.processName} — ${s.state}`}
             className={[
-              "inline-block h-[16px] w-[13px] shrink-0 rounded-sm",
+              "inline-block h-3.5 w-3.5 shrink-0 rounded-full",
               visual.compactPillClass,
             ].join(" ")}
             style={visual.noFill ? undefined : { backgroundColor: cssVar }}
