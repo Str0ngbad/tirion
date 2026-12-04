@@ -11,8 +11,9 @@
  * See spec/project_view_spec.md (Anchor View) and spec/anchor_filter_spec.md.
  */
 
-import type { RoutingStepInfo } from "@/lib/project-view/types";
+import type { RoutingStepInfo, ProcessTypeInfo } from "@/lib/project-view/types";
 import type { StepState } from "@/lib/types/step-state";
+import { ALL_PROCESS_TYPES, type ProcessTypeKey } from "@/lib/process-types";
 import {
   COMPACT_PILL_W,
   COMPACT_GAP,
@@ -23,6 +24,38 @@ import {
 } from "./routing-column-width";
 
 const TERMINAL_STATES = new Set<StepState>(["Complete", "Skipped"]);
+
+// ── Anchor options ────────────────────────────────────────────────────────────
+
+export type AnchorOption = { code: string; name: string };
+
+/**
+ * Builds the ordered list of anchor options from the API's processTypes.
+ *
+ * Order: AF-2 (match processName against ALL_PROCESS_TYPES order), then any
+ * processTypes not in that list sorted by name. Selector stores processCode
+ * ("BLACKEN"); UI displays processName ("Blacken").
+ */
+export function buildAnchorOptions(processTypes: readonly ProcessTypeInfo[]): AnchorOption[] {
+  const af2Names = new Set(ALL_PROCESS_TYPES as string[]);
+  const af2Index = new Map(ALL_PROCESS_TYPES.map((name, i) => [name, i]));
+
+  const inOrder: AnchorOption[] = [];
+  const extra: AnchorOption[] = [];
+
+  for (const pt of processTypes) {
+    if (af2Names.has(pt.processName)) {
+      inOrder.push({ code: pt.processCode, name: pt.processName });
+    } else {
+      extra.push({ code: pt.processCode, name: pt.processName });
+    }
+  }
+
+  inOrder.sort((a, b) => (af2Index.get(a.name as ProcessTypeKey) ?? 999) - (af2Index.get(b.name as ProcessTypeKey) ?? 999));
+  extra.sort((a, b) => a.name.localeCompare(b.name));
+
+  return [...inOrder, ...extra];
+}
 
 // ── Anchor position ───────────────────────────────────────────────────────────
 

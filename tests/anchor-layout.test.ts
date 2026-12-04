@@ -4,6 +4,7 @@ import {
   layoutRow,
   compactAnchorGeometry,
   expandedAnchorGeometry,
+  buildAnchorOptions,
 } from "@/lib/routing/anchor-layout";
 import {
   COMPACT_PILL_W,
@@ -12,7 +13,7 @@ import {
   CHIP_H_PAD,
   CHIP_GAP,
 } from "@/lib/routing/routing-column-width";
-import type { RoutingStepInfo } from "@/lib/project-view/types";
+import type { RoutingStepInfo, ProcessTypeInfo } from "@/lib/project-view/types";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -270,5 +271,100 @@ describe("expandedAnchorGeometry", () => {
     const row2PreW = chipW("Purchase") + CHIP_GAP + chipW("Receive");
     expect(geo.preWidth).toBe(row2PreW);
     expect(geo.postWidth).toBe(chipW("Distribution"));
+  });
+});
+
+// ── buildAnchorOptions ────────────────────────────────────────────────────────
+
+// Real-shaped processTypes from the API (codes are UPPER_CASE, names are display names).
+const REAL_PROCESS_TYPES: ProcessTypeInfo[] = [
+  { processTypeId: 1, processCode: "PURCHASE",     processName: "Purchase"     },
+  { processTypeId: 2, processCode: "RECEIVE",      processName: "Receive"      },
+  { processTypeId: 3, processCode: "MACHINE",      processName: "Machine"      },
+  { processTypeId: 4, processCode: "WELD",         processName: "Weld"         },
+  { processTypeId: 5, processCode: "BLACKEN",      processName: "Blacken"      },
+  { processTypeId: 6, processCode: "PAINT",        processName: "Paint"        },
+  { processTypeId: 7, processCode: "PRINT_3D",     processName: "3D Print"     },
+  { processTypeId: 8, processCode: "ASSEMBLE",     processName: "Assemble"     },
+  { processTypeId: 9, processCode: "DISTRIBUTION", processName: "Distribution" },
+];
+
+describe("buildAnchorOptions", () => {
+  it("maps process names to codes in AF-2 order", () => {
+    const opts = buildAnchorOptions(REAL_PROCESS_TYPES);
+    expect(opts.map((o) => o.code)).toEqual([
+      "PURCHASE", "RECEIVE", "MACHINE", "WELD", "BLACKEN",
+      "PAINT", "PRINT_3D", "ASSEMBLE", "DISTRIBUTION",
+    ]);
+    expect(opts.map((o) => o.name)).toEqual([
+      "Purchase", "Receive", "Machine", "Weld", "Blacken",
+      "Paint", "3D Print", "Assemble", "Distribution",
+    ]);
+  });
+
+  it("appends unknown process types sorted by name after AF-2 entries", () => {
+    const withExtra: ProcessTypeInfo[] = [
+      ...REAL_PROCESS_TYPES,
+      { processTypeId: 10, processCode: "ELECTROLYSIS", processName: "Electrolysis" },
+      { processTypeId: 11, processCode: "ANNEAL",       processName: "Anneal"       },
+    ];
+    const opts = buildAnchorOptions(withExtra);
+    // Anneal < Electrolysis alphabetically; both after the 9 AF-2 entries
+    expect(opts[9]!.code).toBe("ANNEAL");
+    expect(opts[10]!.code).toBe("ELECTROLYSIS");
+  });
+
+  it("handles empty processTypes", () => {
+    expect(buildAnchorOptions([])).toEqual([]);
+  });
+
+  it("handles processTypes given in reverse order — still AF-2 sorted", () => {
+    const reversed = [...REAL_PROCESS_TYPES].reverse();
+    const opts = buildAnchorOptions(reversed);
+    expect(opts[0]!.code).toBe("PURCHASE");
+    expect(opts[8]!.code).toBe("DISTRIBUTION");
+  });
+});
+
+// ── End-to-end: code from buildAnchorOptions matches steps from real API shape ─
+
+describe("end-to-end: buildAnchorOptions code feeds anchorPosition correctly", () => {
+  // Steps shaped like real RoutingStepInfo rows — processCode is UPPER_CASE.
+  function realStep(
+    processTypeId: number,
+    processCode: string,
+    processName: string,
+    state: RoutingStepInfo["state"],
+  ): RoutingStepInfo {
+    return { workOrderStepId: processTypeId * 100, stepIndex: processTypeId, processTypeId, processCode, processName, state, subStatusId: null, subStatusName: null };
+  }
+
+  const steps: RoutingStepInfo[] = [
+    realStep(3, "MACHINE",  "Machine",  "Complete"),
+    realStep(5, "BLACKEN",  "Blacken",  "Ready"),
+    realStep(9, "DISTRIBUTION", "Distribution", "Waiting"),
+  ];
+
+  it("anchor code from buildAnchorOptions matches a step — the bug that was filed", () => {
+    const opts = buildAnchorOptions(REAL_PROCESS_TYPES);
+    const blackenOpt = opts.find((o) => o.name === "Blacken");
+    expect(blackenOpt).toBeDefined();
+    // The old bug: anchorCode was "Blacken" (name), but step.processCode is "BLACKEN".
+    // This test would have failed before the fix.
+    const idx = anchorPosition(steps, blackenOpt!.code);
+    expect(idx).toBe(1); // index 1, the BLACKEN step
+  });
+
+  it("anchor code for Machine aligns correctly", () => {
+    const opts = buildAnchorOptions(REAL_PROCESS_TYPES);
+    const machineCode = opts.find((o) => o.name === "Machine")!.code;
+    const idx = anchorPosition(steps, machineCode);
+    expect(idx).toBe(0);
+  });
+
+  it("using processName directly (old bug) returns null", () => {
+    // Demonstrates the original failure mode: "Blacken" !== "BLACKEN"
+    expect(anchorPosition(steps, "Blacken")).toBeNull();
+    expect(anchorPosition(steps, "Machine")).toBeNull();
   });
 });

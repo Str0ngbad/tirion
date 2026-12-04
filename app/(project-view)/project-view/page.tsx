@@ -30,7 +30,7 @@ import {
 import { Columns3, Eye, EyeOff, LayoutGrid, Maximize2, Search, X, ChevronUp, ChevronDown } from "lucide-react";
 import type { ProjectViewRow, ProjectInfo, StatusSignal, RoutingStepInfo } from "@/lib/project-view/types";
 import type { ShapedRow } from "@/lib/project-view/view-shaping";
-import { PROCESS_TYPE_META, ALL_PROCESS_TYPES, type ProcessTypeKey } from "@/lib/process-types";
+import { PROCESS_TYPE_META, type ProcessTypeKey } from "@/lib/process-types";
 import { stepVisual } from "@/lib/routing/step-visual";
 import {
   computeCompactRoutingColWidth,
@@ -47,7 +47,9 @@ import {
   layoutRow,
   compactAnchorGeometry,
   expandedAnchorGeometry,
+  buildAnchorOptions,
   type AnchorGeometry,
+  type AnchorOption,
 } from "@/lib/routing/anchor-layout";
 import { PROJECT_COLOR_MAP } from "@/components/batching/project-chip";
 import { CURRENT_USER_ID } from "@/lib/api/client";
@@ -632,6 +634,23 @@ function ProjectViewContent() {
 
   const projects = useMemo(() => data?.projects ?? [], [data]);
 
+  // Anchor options derived from the API's processTypes (not from ALL_PROCESS_TYPES which
+  // stores names; steps carry processCode which must be used for comparison).
+  const anchorOptions = useMemo<AnchorOption[]>(
+    () => buildAnchorOptions(data?.processTypes ?? []),
+    [data?.processTypes]
+  );
+
+  // Validate stored anchor code once processTypes arrive — old sessions stored names, not codes.
+  const anchorValidated = useRef(false);
+  useEffect(() => {
+    if (!data?.processTypes || anchorValidated.current) return;
+    anchorValidated.current = true;
+    if (!anchorCode) return;
+    const validCodes = new Set(data.processTypes.map((pt) => pt.processCode));
+    if (!validCodes.has(anchorCode)) setAnchorCode(null);
+  }, [data?.processTypes, anchorCode]);
+
   // Routing column width — deterministic, no DOM measurement while scrolling.
   // Compact: constants from pill geometry (w-5 h-3.5, gap-0.5, ring outset, px-3 cell pad).
   // Expanded: canvas measureText per process name, cached by name so a newly added
@@ -665,12 +684,15 @@ function ProjectViewContent() {
   }, [visibleRows, routingMode, anchorCode]);
 
   const visibleColumns = useMemo(() => {
-    const routingLabel = anchorCode ? `Routing · ${anchorCode}` : "Routing";
+    const anchorName = anchorCode
+      ? (anchorOptions.find((o) => o.code === anchorCode)?.name ?? anchorCode)
+      : null;
+    const routingLabel = anchorName ? `Routing · ${anchorName}` : "Routing";
     const visible = PV_COLUMNS.map((c) =>
       c.id === "routing" ? { ...c, width: routingColWidth, label: routingLabel } : c
     ).filter((c) => visibleCols.has(c.id));
     return [...visible].sort((a, b) => columnOrder.indexOf(a.id) - columnOrder.indexOf(b.id));
-  }, [visibleCols, columnOrder, routingColWidth, anchorCode]);
+  }, [visibleCols, columnOrder, routingColWidth, anchorCode, anchorOptions]);
 
   const closePanel = useCallback(() => {
     setOpenEntity(null);
@@ -1028,7 +1050,9 @@ function ProjectViewContent() {
                       : "bg-background text-muted-foreground hover:text-foreground",
                   ].join(" ")}
                 >
-                  Anchor: {anchorCode ?? "None"}
+                  Anchor: {anchorCode
+                    ? (anchorOptions.find((o) => o.code === anchorCode)?.name ?? anchorCode)
+                    : "None"}
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="w-40">
@@ -1038,13 +1062,13 @@ function ProjectViewContent() {
                 >
                   None
                 </DropdownMenuItem>
-                {ALL_PROCESS_TYPES.map((code) => (
+                {anchorOptions.map((opt) => (
                   <DropdownMenuItem
-                    key={code}
-                    onSelect={() => setAnchorCode(code)}
-                    className={anchorCode === code ? "font-medium" : ""}
+                    key={opt.code}
+                    onSelect={() => setAnchorCode(opt.code)}
+                    className={anchorCode === opt.code ? "font-medium" : ""}
                   >
-                    {code}
+                    {opt.name}
                   </DropdownMenuItem>
                 ))}
               </DropdownMenuContent>
