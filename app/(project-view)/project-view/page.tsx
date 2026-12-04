@@ -229,68 +229,70 @@ function RoutingAnchorCompact({
   const anchorLeft = preZoneWidth + (preZoneWidth > 0 ? COMPACT_GAP : 0);
 
   return (
-    <div className="relative flex items-center" style={{ width: totalW }}>
-      {/* Faint band behind anchor slot */}
-      <div
-        className="absolute inset-y-0 bg-primary/[0.08] rounded-sm"
-        style={{ left: anchorLeft - COMPACT_RING_OUTSET / 2, width: anchorPillW + COMPACT_RING_OUTSET }}
-      />
-      {/* 1px guide line at anchor slot center */}
-      <div
-        className="absolute inset-y-0 w-px bg-primary/20"
-        style={{ left: anchorLeft + anchorPillW / 2 }}
-      />
-      {/* Pre zone: right-aligned */}
-      <div
-        className="absolute flex items-center justify-end gap-0.5"
-        style={{ left: 0, width: preZoneWidth }}
-      >
-        {layout.pre.map((s) => {
+    <div className="inline-flex items-center" style={{ width: totalW }}>
+      <div className="relative h-3.5 w-full">
+        {/* Faint band behind anchor slot */}
+        <div
+          className="absolute inset-y-0 bg-primary/[0.08] rounded-sm"
+          style={{ left: anchorLeft - COMPACT_RING_OUTSET / 2, width: anchorPillW + COMPACT_RING_OUTSET }}
+        />
+        {/* 1px guide line at anchor slot center */}
+        <div
+          className="absolute inset-y-0 w-px bg-primary/20"
+          style={{ left: anchorLeft + anchorPillW / 2 }}
+        />
+        {/* Pre zone: right-aligned */}
+        <div
+          className="absolute flex items-center justify-end gap-0.5 inset-y-0"
+          style={{ left: 0, width: preZoneWidth }}
+        >
+          {layout.pre.map((s) => {
+            const meta = PROCESS_TYPE_META[s.processName as ProcessTypeKey];
+            const cssVar = meta ? `var(${meta.cssVar})` : "#9ca3af";
+            const visual = stepVisual(s.state);
+            return (
+              <span
+                key={s.workOrderStepId}
+                title={`${s.processName} — ${s.state}`}
+                className={["inline-block h-3.5 w-3.5 shrink-0 rounded-full", visual.compactPillClass].join(" ")}
+                style={visual.noFill ? undefined : { backgroundColor: cssVar }}
+              />
+            );
+          })}
+        </div>
+        {/* Anchor pill */}
+        {(() => {
+          const s = layout.anchor;
           const meta = PROCESS_TYPE_META[s.processName as ProcessTypeKey];
           const cssVar = meta ? `var(${meta.cssVar})` : "#9ca3af";
           const visual = stepVisual(s.state);
           return (
             <span
-              key={s.workOrderStepId}
               title={`${s.processName} — ${s.state}`}
-              className={["inline-block h-3.5 w-3.5 shrink-0 rounded-full", visual.compactPillClass].join(" ")}
-              style={visual.noFill ? undefined : { backgroundColor: cssVar }}
+              className={["absolute inset-y-0 inline-block w-3.5 shrink-0 rounded-full", visual.compactPillClass].join(" ")}
+              style={{ left: anchorLeft, ...(visual.noFill ? undefined : { backgroundColor: cssVar }) }}
             />
           );
-        })}
-      </div>
-      {/* Anchor pill */}
-      {(() => {
-        const s = layout.anchor;
-        const meta = PROCESS_TYPE_META[s.processName as ProcessTypeKey];
-        const cssVar = meta ? `var(${meta.cssVar})` : "#9ca3af";
-        const visual = stepVisual(s.state);
-        return (
-          <span
-            title={`${s.processName} — ${s.state}`}
-            className={["absolute inline-block h-3.5 w-3.5 shrink-0 rounded-full", visual.compactPillClass].join(" ")}
-            style={{ left: anchorLeft, ...(visual.noFill ? undefined : { backgroundColor: cssVar }) }}
-          />
-        );
-      })()}
-      {/* Post zone: left-aligned after anchor */}
-      <div
-        className="absolute flex items-center gap-0.5"
-        style={{ left: anchorLeft + anchorPillW + (postZoneWidth > 0 ? COMPACT_GAP : 0) }}
-      >
-        {layout.post.map((s) => {
-          const meta = PROCESS_TYPE_META[s.processName as ProcessTypeKey];
-          const cssVar = meta ? `var(${meta.cssVar})` : "#9ca3af";
-          const visual = stepVisual(s.state);
-          return (
-            <span
-              key={s.workOrderStepId}
-              title={`${s.processName} — ${s.state}`}
-              className={["inline-block h-3.5 w-3.5 shrink-0 rounded-full", visual.compactPillClass].join(" ")}
-              style={visual.noFill ? undefined : { backgroundColor: cssVar }}
-            />
-          );
-        })}
+        })()}
+        {/* Post zone: left-aligned after anchor */}
+        <div
+          className="absolute flex items-center gap-0.5 inset-y-0"
+          style={{ left: anchorLeft + anchorPillW + (postZoneWidth > 0 ? COMPACT_GAP : 0) }}
+        >
+          {layout.post.map((s) => {
+            const meta = PROCESS_TYPE_META[s.processName as ProcessTypeKey];
+            const cssVar = meta ? `var(${meta.cssVar})` : "#9ca3af";
+            const visual = stepVisual(s.state);
+            return (
+              <span
+                key={s.workOrderStepId}
+                title={`${s.processName} — ${s.state}`}
+                className={["inline-block h-3.5 w-3.5 shrink-0 rounded-full", visual.compactPillClass].join(" ")}
+                style={visual.noFill ? undefined : { backgroundColor: cssVar }}
+              />
+            );
+          })}
+        </div>
       </div>
     </div>
   );
@@ -347,34 +349,36 @@ function RoutingAnchorExpanded({
   }
 
   return (
-    <div className="relative flex items-center" style={{ width: totalW }}>
-      {/* Faint band behind anchor slot */}
-      <div
-        className="absolute inset-y-0 bg-primary/[0.08] rounded-sm"
-        style={{ left: anchorLeft - 2, width: anchorWidth + 4 }}
-      />
-      {/* 1px guide line at anchor slot center */}
-      <div
-        className="absolute inset-y-0 w-px bg-primary/20"
-        style={{ left: anchorLeft + anchorWidth / 2 }}
-      />
-      {/* Pre zone: right-aligned */}
-      <div
-        className="absolute flex items-center justify-end gap-0.5"
-        style={{ left: 0, width: preWidth }}
-      >
-        {layout.pre.map(renderChip)}
-      </div>
-      {/* Anchor chip */}
-      <div className="absolute" style={{ left: anchorLeft }}>
-        {renderChip(layout.anchor)}
-      </div>
-      {/* Post zone: left-aligned */}
-      <div
-        className="absolute flex items-center gap-0.5"
-        style={{ left: anchorLeft + anchorWidth + (postWidth > 0 ? CHIP_GAP : 0) }}
-      >
-        {layout.post.map(renderChip)}
+    <div className="inline-flex items-center" style={{ width: totalW }}>
+      <div className="relative h-5 w-full">
+        {/* Faint band behind anchor slot */}
+        <div
+          className="absolute inset-y-0 bg-primary/[0.08] rounded-sm"
+          style={{ left: anchorLeft - 2, width: anchorWidth + 4 }}
+        />
+        {/* 1px guide line at anchor slot center */}
+        <div
+          className="absolute inset-y-0 w-px bg-primary/20"
+          style={{ left: anchorLeft + anchorWidth / 2 }}
+        />
+        {/* Pre zone: right-aligned */}
+        <div
+          className="absolute inset-y-0 flex items-center justify-end gap-0.5"
+          style={{ left: 0, width: preWidth }}
+        >
+          {layout.pre.map(renderChip)}
+        </div>
+        {/* Anchor chip */}
+        <div className="absolute inset-y-0 flex items-center" style={{ left: anchorLeft }}>
+          {renderChip(layout.anchor)}
+        </div>
+        {/* Post zone: left-aligned */}
+        <div
+          className="absolute inset-y-0 flex items-center gap-0.5"
+          style={{ left: anchorLeft + anchorWidth + (postWidth > 0 ? CHIP_GAP : 0) }}
+        >
+          {layout.post.map(renderChip)}
+        </div>
       </div>
     </div>
   );
