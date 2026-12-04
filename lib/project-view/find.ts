@@ -22,9 +22,12 @@ export type FindResult = {
  *   materialSpecName, vendorName.
  *
  * Empty or whitespace-only term → no matches.
+ *
+ * visibleRows may be a ShapedRow[] (which extends ProjectViewRow) —
+ * the function accepts any supertype that carries the full searchable fields.
  */
 export function findMatches(
-  visibleRows: Pick<ProjectViewRow, "workOrderId">[],
+  visibleRows: ProjectViewRow[],
   allRows: ProjectViewRow[],
   term: string
 ): FindResult {
@@ -49,17 +52,17 @@ export function findMatches(
 
   const visibleIdSet = new Set(visibleRows.map((r) => r.workOrderId));
 
-  // Match ids in visible order
+  // Match ids in visible order — visibleRows already carry full fields, no lookup needed.
   const matchIds: number[] = [];
   for (const row of visibleRows) {
-    const full = allRows.find((r) => r.workOrderId === row.workOrderId);
-    if (full && rowMatches(full)) matchIds.push(row.workOrderId);
+    if (rowMatches(row)) matchIds.push(row.workOrderId);
   }
 
-  // Hidden matches: in allRows but not visible
+  // Hidden matches: in allRows but not visible (build map for O(n) lookup)
+  const allRowById = new Map(allRows.map((r) => [r.workOrderId, r]));
   let hiddenMatchCount = 0;
-  for (const row of allRows) {
-    if (!visibleIdSet.has(row.workOrderId) && rowMatches(row)) {
+  for (const [id, row] of allRowById) {
+    if (!visibleIdSet.has(id) && rowMatches(row)) {
       hiddenMatchCount++;
     }
   }

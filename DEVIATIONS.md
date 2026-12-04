@@ -3486,7 +3486,7 @@ live, state-bearing steps as circles — the shape difference is intentional
 
 **Phase:** 9
 
-**Commit:** (Cycle 2c-1 commit — backfill after landing)
+**Commit:** 8bb8a93
 
 **Deviates-From:** spec/project_view_spec.md (prior versions before this cycle)
 

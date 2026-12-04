@@ -365,17 +365,16 @@ function ProjectViewContent() {
   const deepLinkApplied = useRef(false);
   useEffect(() => {
     if (deepLinkApplied.current) return;
+    if (!data?.projects) return; // wait for data before applying
     const projectParam = searchParams.get("project");
-    if (!projectParam) return;
+    if (!projectParam) { deepLinkApplied.current = true; return; }
     const projectId = parseInt(projectParam, 10);
-    if (isNaN(projectId)) return;
-    deepLinkApplied.current = true;
-    // We wait until data is loaded to know which projects exist
-    if (!data?.projects) return;
+    if (isNaN(projectId)) { deepLinkApplied.current = true; return; }
     const exists = data.projects.some((p) => p.projectId === projectId);
-    if (!exists) return;
+    if (!exists) { deepLinkApplied.current = true; return; }
     const otherIds = new Set(data.projects.map((p) => p.projectId).filter((id) => id !== projectId));
     setShapingState((prev) => ({ ...prev, hiddenProjectIds: otherIds }));
+    deepLinkApplied.current = true;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data?.projects]);
 
