@@ -3534,7 +3534,7 @@ owner decision in Cycle 2c-1.
 ---
 ## 2026-12-04 — Anchor Alignment Decisions (Cycle 2c-2a)
 
-**Commit:** TBD (anchor feature branch; not yet merged)
+**Commit:** 9a479b5
 **Deviates from:** `spec/anchor_filter_spec.md`, `spec/project_view_spec.md` (Anchor View section as originally written)
 **Phase:** 9 (Project View)
 
@@ -3566,3 +3566,41 @@ owner decision in Cycle 2c-1.
   selection survives page reload within the session but does not persist across
   browser sessions.
 
+
+## 2026-12-04 — No anchor filters; emphasis band not ring; occurrence rule added; sessionStorage only
+
+**Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
+**Spec section:** spec/anchor_filter_spec.md
+**Discovered by:** Owner decisions at Cycle 2c-2a prompt time (2026-12-04)
+**Status:** Resolved — owner decisions captured, spec updated
+**Commit:** 9a479b54f75bc95f31cd534cb7c7d59eba4f41f4
+
+### What was discovered
+
+The original anchor_filter_spec.md framed anchor as a step-focused tool and
+included anchor filters in scope for the first anchor cycle. Owner decisions
+diverged: anchor is a grouping/planning tool (not step focus); filters deferred
+to OD-7; emphasis should be a band+guide (not a ring, which is the Active
+state indicator); occurrence rule for repeated processes was unspecified;
+sessionStorage (not localStorage) is the correct persistence for anchor state.
+
+### Resolution
+
+Owner decisions recorded in DEVIATIONS entry (line 3535) and the auto-stub
+above is linked to it. spec/project_view_spec.md Anchor View section rewritten
+as built. OPEN_DECISIONS.md OD-7 updated with Blackening example and Rev 2
+compound-anchor wishlist.
+
+### Files affected
+
+`lib/routing/anchor-layout.ts` (new), `tests/anchor-layout.test.ts` (new),
+`app/(project-view)/project-view/page.tsx`, `spec/project_view_spec.md`,
+`OPEN_DECISIONS.md`, `DEVIATIONS.md`
+
+### Tests reconciled?
+
+22 anchor-layout tests added covering occurrence rule, layout splits, compact
+slot math, expanded width math with arbitrary process name. tsc clean; 499
+pass.
+
+---
