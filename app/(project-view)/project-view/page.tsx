@@ -1,12 +1,14 @@
 "use client";
 
-import React, { useState, useMemo, useCallback, useRef } from "react";
+import React, { useState, useMemo, useCallback, useRef, useEffect, Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import { useProjectViewData } from "@/lib/api/project-view";
 import {
   shapeRows,
   DEFAULT_VIEW_SHAPING_STATE,
   type ViewShapingState,
 } from "@/lib/project-view/view-shaping";
+import { findMatches } from "@/lib/project-view/find";
 import {
   DetailPanel,
   type DetailPanelEntity,
@@ -25,7 +27,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Columns3, Eye, EyeOff, LayoutGrid, Maximize2 } from "lucide-react";
+import { Columns3, Eye, EyeOff, LayoutGrid, Maximize2, Search, X, ChevronUp, ChevronDown } from "lucide-react";
 import type { ProjectViewRow, ProjectInfo, StatusSignal, RoutingStepInfo } from "@/lib/project-view/types";
 import type { ShapedRow } from "@/lib/project-view/view-shaping";
 import { PROCESS_TYPE_META, type ProcessTypeKey } from "@/lib/process-types";
@@ -35,6 +37,29 @@ import {
   computeExpandedRoutingColWidth,
 } from "@/lib/routing/routing-column-width";
 import { PROJECT_COLOR_MAP } from "@/components/batching/project-chip";
+import { CURRENT_USER_ID } from "@/lib/api/client";
+
+// ─── localStorage persistence ─────────────────────────────────────────────────
+
+const PREFS_KEY = `pv_prefs_${CURRENT_USER_ID}`;
+const SESSION_PANEL_KEY = `pv_panel_wo_${CURRENT_USER_ID}`;
+
+type PersistedPrefs = {
+  visibleCols: string[];
+  columnOrder: string[];
+  routingMode: "Compact" | "Expanded";
+};
+
+function loadPrefs(): Partial<PersistedPrefs> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = localStorage.getItem(PREFS_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as Partial<PersistedPrefs>;
+  } catch {
+    return {};
+  }
+}
 
 // ─── Column definitions ───────────────────────────────────────────────────────
 
@@ -43,7 +68,7 @@ const PV_COLUMNS: LensColumnMeta[] = [
   { id: "partNumber",       label: "Part #",           width: 140, align: "left",   sortable: false, filterable: false, dataType: "text"    },
   { id: "partName",         label: "Part Name",        width: 200, align: "left",   sortable: false, filterable: false, dataType: "text"    },
   { id: "type",             label: "Type",             width: 70,  align: "left",   sortable: false, filterable: false, dataType: "text"    },
-  { id: "demand",           label: "Demand",           width: 80,  align: "right",  sortable: false, filterable: false, dataType: "numeric" },
+  { id: "demand",           label: "Qty",              width: 55,  align: "right",  sortable: false, filterable: false, dataType: "numeric" },
   { id: "planned",          label: "Planned",          width: 70,  align: "right",  sortable: false, filterable: false, dataType: "numeric" },
   { id: "status",           label: "Status",           width: 160, align: "left",   sortable: false, filterable: false, dataType: "text"    },
   { id: "routing",          label: "Routing",          width: 220, align: "left",   sortable: false, filterable: false, dataType: "text",    noMenu: true },
@@ -290,18 +315,92 @@ function BatchMemberExpansion({ row, allRows }: { row: ProjectViewRow; allRows: 
 
 type RoutingMode = "Compact" | "Expanded";
 
-export default function ProjectViewPage() {
+function ProjectViewContent() {
+  const searchParams = useSearchParams();
   const { data, isLoading, isError } = useProjectViewData();
 
   const [openEntity, setOpenEntity] = useState<DetailPanelEntity | null>(null);
   const [openEntityInitialSection, setOpenEntityInitialSection] = useState<string | undefined>(undefined);
   const [shapingState, setShapingState] = useState<ViewShapingState>(DEFAULT_VIEW_SHAPING_STATE);
+  // Prefs are loaded from localStorage in a useEffect (not in useState initializers)
+  // so that the SSR render and the client first render use the same defaults, avoiding
+  // hydration mismatches and preventing the save effect from overwriting stored prefs on mount.
+  const [prefsLoaded, setPrefsLoaded] = useState(false);
   const [routingMode, setRoutingMode] = useState<RoutingMode>("Compact");
   const [visibleCols, setVisibleCols] = useState<Set<string>>(DEFAULT_VISIBLE);
   const [columnOrder, setColumnOrder] = useState<string[]>(() => PV_COLUMNS.map((c) => c.id));
   const [expandedBatchRows, setExpandedBatchRows] = useState<Set<number>>(new Set());
 
+  // ─── Find state ─────────────────────────────────────────────────────────────
+  const [findOpen, setFindOpen] = useState(false);
+  const [findTerm, setFindTerm] = useState("");
+  const [findCurrentIdx, setFindCurrentIdx] = useState(0);
+  const [scrollSeq, setScrollSeq] = useState(0);
+  const findInputRef = useRef<HTMLInputElement>(null);
+
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+
+  // ─── Preferences: load then persist ───────────────────────────────────────
+  // Load from localStorage after mount (client-only). The save effect is guarded
+  // by prefsLoaded so it never fires until after the load, preventing stored
+  // prefs from being overwritten with defaults on the first render.
+  useEffect(() => {
+    const p = loadPrefs();
+    if (p.routingMode) setRoutingMode(p.routingMode);
+    if (p.visibleCols) {
+      const known = new Set(PV_COLUMNS.map((c) => c.id));
+      setVisibleCols(new Set(p.visibleCols.filter((id) => known.has(id))));
+    }
+    if (p.columnOrder) {
+      const saved = p.columnOrder.filter((id) => PV_COLUMNS.some((c) => c.id === id));
+      const missing = PV_COLUMNS.map((c) => c.id).filter((id) => !saved.includes(id));
+      setColumnOrder([...saved, ...missing]);
+    }
+    setPrefsLoaded(true);
+  }, []);
+
+  useEffect(() => {
+    if (!prefsLoaded) return;
+    const prefs: PersistedPrefs = {
+      visibleCols: [...visibleCols],
+      columnOrder,
+      routingMode,
+    };
+    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  }, [prefsLoaded, visibleCols, columnOrder, routingMode]);
+
+  // ─── Deep link: ?project=<id> isolates that project on first load ──────────
+  const deepLinkApplied = useRef(false);
+  useEffect(() => {
+    if (deepLinkApplied.current) return;
+    if (!data?.projects) return; // wait for data before applying
+    const projectParam = searchParams.get("project");
+    if (!projectParam) { deepLinkApplied.current = true; return; }
+    const projectId = parseInt(projectParam, 10);
+    if (isNaN(projectId)) { deepLinkApplied.current = true; return; }
+    const exists = data.projects.some((p) => p.projectId === projectId);
+    if (!exists) { deepLinkApplied.current = true; return; }
+    const otherIds = new Set(data.projects.map((p) => p.projectId).filter((id) => id !== projectId));
+    setShapingState((prev) => ({ ...prev, hiddenProjectIds: otherIds }));
+    deepLinkApplied.current = true;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data?.projects]);
+
+  // ─── Restore panel from sessionStorage when data first loads ──────────────
+  const panelRestored = useRef(false);
+  useEffect(() => {
+    if (panelRestored.current) return;
+    if (!data?.data) return;
+    panelRestored.current = true;
+    try {
+      const v = sessionStorage.getItem(SESSION_PANEL_KEY);
+      if (!v) return;
+      const woId = parseInt(v, 10);
+      if (!isNaN(woId) && data.data.some((r) => r.workOrderId === woId)) {
+        setOpenEntity({ type: "workOrder", id: woId });
+      }
+    } catch {}
+  }, [data?.data]);
 
   const rawRows = useMemo(() => data?.data ?? [], [data]);
 
@@ -309,6 +408,16 @@ export default function ProjectViewPage() {
     () => shapeRows(rawRows, shapingState),
     [rawRows, shapingState]
   );
+
+  // ─── Find ──────────────────────────────────────────────────────────────────
+  const { matchIds, hiddenMatchCount } = useMemo(
+    () => findMatches(visibleRows, rawRows, findTerm),
+    [visibleRows, rawRows, findTerm]
+  );
+
+  // Clamp currentIdx when matchIds changes
+  const safeCurrentIdx = matchIds.length === 0 ? 0 : Math.min(findCurrentIdx, matchIds.length - 1);
+  const currentMatchId = matchIds[safeCurrentIdx] ?? null;
 
   const projects = useMemo(() => data?.projects ?? [], [data]);
 
@@ -337,11 +446,21 @@ export default function ProjectViewPage() {
     return [...visible].sort((a, b) => columnOrder.indexOf(a.id) - columnOrder.indexOf(b.id));
   }, [visibleCols, columnOrder, routingColWidth]);
 
+  const closePanel = useCallback(() => {
+    setOpenEntity(null);
+    try { sessionStorage.removeItem(SESSION_PANEL_KEY); } catch {}
+  }, []);
+
   const handleRowClick = useCallback((row: ProjectViewRow) => {
     const entity: DetailPanelEntity = { type: "workOrder", id: row.workOrderId };
-    setOpenEntity((prev) =>
-      prev?.type === "workOrder" && prev.id === row.workOrderId ? null : entity
-    );
+    setOpenEntity((prev) => {
+      if (prev?.type === "workOrder" && prev.id === row.workOrderId) {
+        try { sessionStorage.removeItem(SESSION_PANEL_KEY); } catch {}
+        return null;
+      }
+      try { sessionStorage.setItem(SESSION_PANEL_KEY, String(row.workOrderId)); } catch {}
+      return entity;
+    });
     setOpenEntityInitialSection(undefined);
   }, []);
 
@@ -375,6 +494,7 @@ export default function ProjectViewPage() {
     });
     // Open panel at Batch Context
     setOpenEntity({ type: "workOrder", id: row.workOrderId });
+    try { sessionStorage.setItem(SESSION_PANEL_KEY, String(row.workOrderId)); } catch {}
     setOpenEntityInitialSection("section-batch");
   }, []);
 
@@ -383,6 +503,42 @@ export default function ProjectViewPage() {
     [expandedBatchRows]
   );
 
+  // ─── Find handlers ─────────────────────────────────────────────────────────
+
+  const openFind = useCallback(() => {
+    setFindOpen(true);
+    setTimeout(() => findInputRef.current?.focus(), 0);
+  }, []);
+
+  const closeFind = useCallback(() => {
+    setFindOpen(false);
+    setFindTerm("");
+    setFindCurrentIdx(0);
+  }, []);
+
+  const navigateFind = useCallback((direction: "next" | "prev") => {
+    if (matchIds.length === 0) return;
+    setFindCurrentIdx((prev) => {
+      const next = direction === "next"
+        ? (prev + 1) % matchIds.length
+        : (prev - 1 + matchIds.length) % matchIds.length;
+      return next;
+    });
+    setScrollSeq((s) => s + 1);
+  }, [matchIds.length]);
+
+  // Global Ctrl/Cmd+F
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key === "f") {
+        e.preventDefault();
+        openFind();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [openFind]);
+
   const renderExpansion = useCallback(
     (row: ProjectViewRow): React.ReactNode | null => {
       if (!row.batchId) return null;
@@ -390,6 +546,14 @@ export default function ProjectViewPage() {
     },
     [rawRows]
   );
+
+  // Find highlight: ring on matching rows; stronger ring on current match
+  function findHighlightClass(row: ShapedRow): string {
+    if (!findOpen || matchIds.length === 0) return "";
+    if (row.workOrderId === currentMatchId) return "ring-2 ring-inset ring-amber-400";
+    if (matchIds.includes(row.workOrderId)) return "ring-1 ring-inset ring-amber-300/60";
+    return "";
+  }
 
   function renderCell(row: ShapedRow, columnId: string): React.ReactNode {
     switch (columnId) {
@@ -410,6 +574,8 @@ export default function ProjectViewPage() {
             </span>
             {row.batchId != null && (
               <button
+                data-testid="batch-marker"
+                aria-label={`Toggle batch ${row.batchId} members`}
                 title={`Batch ${row.batchId}`}
                 onClick={(e) => handleBatchBadgeClick(e, row)}
                 className="h-3.5 min-w-[1rem] rounded-sm bg-muted px-0.5 text-[9px] font-semibold text-muted-foreground hover:bg-accent hover:text-accent-foreground leading-none"
@@ -432,9 +598,11 @@ export default function ProjectViewPage() {
         );
       }
       case "partName":
-        // block (not inline-block) truncates correctly within the cell's fixed width
-        // without the baseline-shift that inline-block causes in a non-flex cell.
-        return <span className="block truncate text-xs">{row.partName}</span>;
+        return (
+          <span className="inline-flex items-center min-w-0 max-w-full text-xs">
+            <span className="truncate">{row.partName}</span>
+          </span>
+        );
       case "type":
         return (
           <span className={`text-xs ${row.partType === "Assembly" ? "text-muted-foreground" : ""}`}>
@@ -520,24 +688,27 @@ export default function ProjectViewPage() {
     }
   }
 
-  function getRowClassName(row: ProjectViewRow): string {
+  function getRowClassName(row: ShapedRow): string {
     const classes: string[] = [];
     if (row.partType === "Assembly") {
       classes.push("bg-zinc-700 text-white dark:bg-zinc-600 dark:font-semibold");
-      // 4px teal left edge; blocked red edge wins (applied below)
-      if (!row.isBlocked) classes.push("border-l-4 border-l-teal-500");
+      // 4px teal left edge via ::before so row content area is unaffected (no border-l shift).
+      // blocked red edge wins (applied below).
+      if (!row.isBlocked) classes.push("pv-edge-teal");
     }
-    if (row.isBlocked) classes.push("border-l-4 border-l-destructive");
+    if (row.isBlocked) classes.push("pv-edge-destructive");
     if (row.status === "Cancelled") classes.push("opacity-40");
     if (row.status === "Complete") classes.push("opacity-60");
     if (row.status === "Unreleased") classes.push("text-muted-foreground/70");
+    const highlight = findHighlightClass(row);
+    if (highlight) classes.push(highlight);
     return classes.join(" ");
   }
 
   return (
     <div
       className="flex h-screen overflow-hidden bg-background"
-      onClick={() => setOpenEntity(null)}
+      onClick={closePanel}
     >
       <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
         {/* Toolbar */}
@@ -645,6 +816,70 @@ export default function ProjectViewPage() {
           </div>
         </div>
 
+        {/* Find bar */}
+        {findOpen && (
+          <div
+            className="flex items-center gap-2 px-3 py-1.5 border-b border-border bg-muted/30 shrink-0"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <Search className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+            <input
+              ref={findInputRef}
+              type="text"
+              value={findTerm}
+              onChange={(e) => { setFindTerm(e.target.value); setFindCurrentIdx(0); }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  navigateFind(e.shiftKey ? "prev" : "next");
+                } else if (e.key === "Escape") {
+                  closeFind();
+                }
+              }}
+              placeholder="Find in view…"
+              className="h-6 w-56 rounded border border-border bg-background px-2 text-xs outline-none focus:ring-1 focus:ring-ring"
+            />
+            {findTerm.trim() !== "" && (
+              <span className="text-xs text-muted-foreground tabular-nums shrink-0">
+                {matchIds.length === 0
+                  ? "No results"
+                  : `${safeCurrentIdx + 1} of ${matchIds.length}`}
+              </span>
+            )}
+            {hiddenMatchCount > 0 && (
+              <span className="text-xs text-muted-foreground shrink-0">
+                +{hiddenMatchCount} in hidden rows
+              </span>
+            )}
+            <button
+              type="button"
+              title="Previous match (Shift+Enter)"
+              onClick={() => navigateFind("prev")}
+              disabled={matchIds.length === 0}
+              className="flex items-center justify-center h-6 w-6 rounded hover:bg-accent disabled:opacity-30"
+            >
+              <ChevronUp className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              title="Next match (Enter)"
+              onClick={() => navigateFind("next")}
+              disabled={matchIds.length === 0}
+              className="flex items-center justify-center h-6 w-6 rounded hover:bg-accent disabled:opacity-30"
+            >
+              <ChevronDown className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              title="Close (Esc)"
+              onClick={closeFind}
+              className="flex items-center justify-center h-6 w-6 rounded hover:bg-accent ml-auto"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
         {/* Grid */}
         <div
           ref={scrollContainerRef}
@@ -688,6 +923,8 @@ export default function ProjectViewPage() {
               onColumnReorder={setColumnOrder}
               isRowExpanded={isRowExpanded}
               renderExpansion={renderExpansion}
+              scrollToRowKey={currentMatchId !== null ? String(currentMatchId) : undefined}
+              scrollSeq={scrollSeq}
             />
           )}
         </div>
@@ -702,11 +939,19 @@ export default function ProjectViewPage() {
           <DetailPanel
             entity={openEntity}
             surface="management"
-            onClose={() => setOpenEntity(null)}
+            onClose={closePanel}
             initialSectionId={openEntityInitialSection}
           />
         </div>
       )}
     </div>
+  );
+}
+
+export default function ProjectViewPage() {
+  return (
+    <Suspense>
+      <ProjectViewContent />
+    </Suspense>
   );
 }

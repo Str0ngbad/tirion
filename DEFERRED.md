@@ -9,6 +9,15 @@ Entries are ordered most recent first.
 
 ---
 
+## Project View — "View in Project View" Shortcut from WO Detail Panel
+
+**Held for:** Rev 1.5+
+**Raised:** 2026-12-04, Project View feature branch
+
+"View in Project View" from the WO detail panel — opens Project View isolated to the WO's project, scrolled to and selecting the WO, with its panel open. Composition of existing pieces (project deep link, panel restore, find-scroll). Fits ADR-013. Owner considering; not scheduled.
+
+---
+
 ## WO-Level Delay Awareness (PM Downstream-Impact Signal)
 
 **Held for:** Phase 9 / Rev 1.5+
@@ -87,3 +96,41 @@ Machine/Distribution pair). Routing column width already sizes new process
 names at runtime.
 
 ---
+
+---
+
+## Project View — Saved View Presets
+
+Saved view presets (named snapshots of column visibility, column order,
+routing mode, Show toggles, and Project Key state) are deferred. The owner
+will learn which shapes matter from real use before designing a preset system.
+"Gated assemblies with children" is a candidate preset worth evaluating once
+the view has been used in production.
+
+---
+
+## Project View — Toolbar Dashboard Signals for Flags
+
+A compact flag-count dashboard in the Project View toolbar (e.g., "3 blocked,
+2 DCF flags") is deferred to a polish pass. Requires deciding which counts are
+useful, how they interact with active filters, and the visual treatment.
+
+---
+
+## Project View — Batch Member Expansion Detail Polish
+
+Owner wants a small pass on the batch member rows' content and layout. The current
+expansion shows WO-id, part number, demand, top-level ref, and parent part number.
+Candidates for the polish pass: add status signal, add routing compact pills,
+tighten the row height, consider clickable rows that open the detail panel for
+the member WO. Deferred until the view has seen real use.
+
+---
+
+## Project View — Blocker Dismissal
+
+Dismissing a blocked row from the pinned notification area (top of view) without
+resolving the underlying blocker is deferred to Workstream 3 when the pinned
+blocker area itself is built. The design intent: dismissal removes the row
+from the pinned area for the current user/session while the blocker remains
+open. Full dismissal persistence and multi-user behavior are TBD.

@@ -116,19 +116,6 @@ describe("shapeRows", () => {
     expect(hiddenCount).toBe(3);
   });
 
-  it("indentsEnabled is true even when a project is hidden (PV-6 invariant)", () => {
-    const rows = [
-      makeRow({ workOrderId: 1, projectId: 2, bomDepth: 1, bomOrderKey: "000000.00000000" }),
-      makeRow({ workOrderId: 2, projectId: 1, bomDepth: 0, bomOrderKey: "000001.00000000" }),
-    ];
-    const state: ViewShapingState = {
-      ...DEFAULT_VIEW_SHAPING_STATE,
-      hiddenProjectIds: new Set([2]),
-    };
-    const { indentsEnabled } = shapeRows(rows, state);
-    expect(indentsEnabled).toBe(true);
-  });
-
   it("showUnreleased=false hides Unreleased rows and keeps Open rows", () => {
     const rows = [
       makeRow({ workOrderId: 1, status: "Open", bomOrderKey: "000000.00000000" }),

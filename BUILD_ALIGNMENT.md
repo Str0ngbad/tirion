@@ -140,3 +140,28 @@ artifact match the decision.
 - **Owed:** The Projects list page (`/projects`) shows individual project cards. The design anticipates an "Open in Project View" button that navigates to `/project-view?projectId=<id>` (or equivalent URL param), opening Project View filtered to that single project.
 - **Implementation needed:** Add `projectId` URL param support to the Project View page (filter `rawRows` by `projectId` before `shapeRows`; pre-hide all other projects in `shapingState.hiddenProjectIds`). Add the button on the Projects page once the param is wired.
 - **Status:** Owed — Cycle 2c.
+## Project View — "Open in Project View" Navigation
+
+- **Status:** Done (Cycle 2c-1). The "Open in Project View" button on the
+  Project detail page pushes `/project-view?project=<projectId>`, which
+  isolates that project in the view.
+
+---
+
+## Project View — Pinned Blocker Area
+
+- **Status:** Owed — Workstream 3.
+- The design: blocked rows appear both in their BOM position (PV-22,
+  already built) AND in a pinned notification area at the top of the view.
+  The pinned area persists until the blocker is resolved. Dismissal
+  (removing from the pinned area without resolving) is a future feature.
+
+---
+
+## Operations Lens (Workstream 2)
+
+- **Status:** Owed.
+- Operations Lens must cover the use cases removed from Project View:
+  status filters, flag filters, flat sort (by Priority, Due Date, Readiness
+  Deficiency, etc.), and Search Filter mode. These belong in a lens that
+  explicitly fragments and re-sorts WOs by operational dimension.

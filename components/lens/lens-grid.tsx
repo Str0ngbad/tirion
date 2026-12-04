@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useState, useEffect } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowUpIcon, ArrowDownIcon } from "lucide-react";
 import {
@@ -92,6 +92,12 @@ export type LensGridProps<TRow> = {
   /** When both props are provided, renders an expansion below each row where isRowExpanded returns true. */
   isRowExpanded?: (row: TRow) => boolean;
   renderExpansion?: (row: TRow) => React.ReactNode | null;
+  /**
+   * When scrollSeq changes (increment each time), scroll to the row whose key equals scrollToRowKey.
+   * Used by Find to scroll the virtualizer to the current match.
+   */
+  scrollToRowKey?: string | number;
+  scrollSeq?: number;
 };
 
 // ─── Sortable column header ────────────────────────────────────────────────────
@@ -234,6 +240,8 @@ export function LensGrid<TRow>({
   getFilterContent,
   isRowExpanded,
   renderExpansion,
+  scrollToRowKey,
+  scrollSeq,
 }: LensGridProps<TRow>) {
   const isGrouped = !!groups;
 
@@ -323,9 +331,33 @@ export function LensGrid<TRow>({
       return 33;
     },
     overscan: 10,
+    // Stable identity keys so measurements follow the item, not its index.
+    // Without this, inserting/removing expansion items shifts all subsequent
+    // indices and rows inherit cached measurements from whatever previously sat
+    // at the same index (e.g. a 33px row inherits a 100px expansion height).
+    getItemKey: (index) => {
+      const item = flatItems[index];
+      if (!item) return index;
+      if (item.kind === "row") return String(getRowKey(item.row));
+      if (item.kind === "expansion") return `${String(getRowKey(item.row))}:expansion`;
+      if (item.kind === "header") return `header:${item.group.key}`;
+      return index;
+    },
   });
 
   const virtualRows = virtualizer.getVirtualItems();
+
+  // Scroll to match when find navigates to a new row.
+  useEffect(() => {
+    if (scrollToRowKey == null || scrollSeq == null) return;
+    const idx = flatItems.findIndex(
+      (item) => item.kind === "row" && getRowKey(item.row) === scrollToRowKey
+    );
+    if (idx >= 0) virtualizer.scrollToIndex(idx, { align: "center" });
+  // scrollSeq is the trigger; scrollToRowKey tells us which row.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scrollSeq, scrollToRowKey]);
+
 
   return (
     <div role="table" style={{ minWidth: totalWidth, width: "100%" }} className="text-sm">
@@ -429,6 +461,8 @@ export function LensGrid<TRow>({
             <div
               key={key}
               role="row"
+              ref={virtualizer.measureElement}
+              data-index={virtualRow.index}
               onClick={() => onRowClick(row)}
               style={{
                 position: "absolute",

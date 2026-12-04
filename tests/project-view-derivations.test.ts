@@ -12,8 +12,8 @@ import type { StepState } from "@/lib/types/step-state";
 
 // ─── Fixtures ──────────────────────────────────────────────────────────────────
 
-const PROJECT_A = { projectNumber: "10001", createdAt: new Date("2026-01-01") };
-const PROJECT_B = { projectNumber: "10002", createdAt: new Date("2026-02-01") };
+const PROJECT_A = { projectNumber: "10001", dueDate: null as Date | null, createdAt: new Date("2026-01-01") };
+const PROJECT_B = { projectNumber: "10002", dueDate: null as Date | null, createdAt: new Date("2026-02-01") };
 
 function makeWO(overrides: Partial<WOForBomOrder> & { workOrderId: number; projectId: number }): WOForBomOrder {
   return {
@@ -75,10 +75,50 @@ describe("deriveBomOrder", () => {
     expect(result.get(1)?.bomOrderKey).toBe("000000.00000001");
   });
 
-  it("orders projects by createdAt", () => {
+  it("orders projects by createdAt when dueDate is null for both", () => {
     const wos: WOForBomOrder[] = [
       makeWO({ workOrderId: 1, projectId: 20, topLevelIndex: 1, project: PROJECT_B }),
       makeWO({ workOrderId: 2, projectId: 10, topLevelIndex: 1, project: PROJECT_A }),
+    ];
+    const result = deriveBomOrder(wos);
+    expect(result.get(2)?.bomOrderKey.startsWith("000000.")).toBe(true);
+    expect(result.get(1)?.bomOrderKey.startsWith("000001.")).toBe(true);
+  });
+
+  it("orders projects by dueDate asc (earlier due date = rank 0)", () => {
+    const early = { projectNumber: "E", dueDate: new Date("2026-03-01"), createdAt: new Date("2026-02-01") };
+    const later = { projectNumber: "L", dueDate: new Date("2026-06-01"), createdAt: new Date("2026-01-01") };
+    // 'later' has earlier createdAt but later dueDate — dueDate wins
+    const wos: WOForBomOrder[] = [
+      makeWO({ workOrderId: 1, projectId: 10, topLevelIndex: 1, project: later }),
+      makeWO({ workOrderId: 2, projectId: 20, topLevelIndex: 1, project: early }),
+    ];
+    const result = deriveBomOrder(wos);
+    // early (proj 20) must be rank 0 despite later createdAt
+    expect(result.get(2)?.bomOrderKey.startsWith("000000.")).toBe(true);
+    expect(result.get(1)?.bomOrderKey.startsWith("000001.")).toBe(true);
+  });
+
+  it("project with null dueDate sorts after project with a dueDate", () => {
+    const withDate = { projectNumber: "D", dueDate: new Date("2026-01-15"), createdAt: new Date("2026-02-01") };
+    const noDate   = { projectNumber: "N", dueDate: null,                   createdAt: new Date("2026-01-01") };
+    // noDate has earlier createdAt but null dueDate — goes last
+    const wos: WOForBomOrder[] = [
+      makeWO({ workOrderId: 1, projectId: 10, topLevelIndex: 1, project: noDate }),
+      makeWO({ workOrderId: 2, projectId: 20, topLevelIndex: 1, project: withDate }),
+    ];
+    const result = deriveBomOrder(wos);
+    expect(result.get(2)?.bomOrderKey.startsWith("000000.")).toBe(true);
+    expect(result.get(1)?.bomOrderKey.startsWith("000001.")).toBe(true);
+  });
+
+  it("tie-breaks on createdAt when dueDate is equal", () => {
+    const sameDate = new Date("2026-04-01");
+    const pA = { projectNumber: "A", dueDate: sameDate, createdAt: new Date("2026-01-01") };
+    const pB = { projectNumber: "B", dueDate: sameDate, createdAt: new Date("2026-02-01") };
+    const wos: WOForBomOrder[] = [
+      makeWO({ workOrderId: 1, projectId: 20, topLevelIndex: 1, project: pB }),
+      makeWO({ workOrderId: 2, projectId: 10, topLevelIndex: 1, project: pA }),
     ];
     const result = deriveBomOrder(wos);
     expect(result.get(2)?.bomOrderKey.startsWith("000000.")).toBe(true);

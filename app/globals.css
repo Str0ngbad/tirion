@@ -164,3 +164,19 @@
     @apply font-sans;
   }
 }
+
+/* Project View: left-edge indicators via ::before so the row's content area is
+   unaffected (border-l consumes content width in border-box sizing, shifting cells). */
+.pv-edge-teal::before,
+.pv-edge-destructive::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  pointer-events: none;
+  z-index: 1;
+}
+.pv-edge-teal::before        { background: #14b8a6; } /* teal-500 */
+.pv-edge-destructive::before { background: hsl(var(--destructive)); }
