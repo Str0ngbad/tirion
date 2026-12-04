@@ -574,6 +574,8 @@ function ProjectViewContent() {
             </span>
             {row.batchId != null && (
               <button
+                data-testid="batch-marker"
+                aria-label={`Toggle batch ${row.batchId} members`}
                 title={`Batch ${row.batchId}`}
                 onClick={(e) => handleBatchBadgeClick(e, row)}
                 className="h-3.5 min-w-[1rem] rounded-sm bg-muted px-0.5 text-[9px] font-semibold text-muted-foreground hover:bg-accent hover:text-accent-foreground leading-none"
@@ -596,9 +598,11 @@ function ProjectViewContent() {
         );
       }
       case "partName":
-        // block (not inline-block) truncates correctly within the cell's fixed width
-        // without the baseline-shift that inline-block causes in a non-flex cell.
-        return <span className="block truncate text-xs">{row.partName}</span>;
+        return (
+          <span className="inline-flex items-center min-w-0 max-w-full text-xs">
+            <span className="truncate">{row.partName}</span>
+          </span>
+        );
       case "type":
         return (
           <span className={`text-xs ${row.partType === "Assembly" ? "text-muted-foreground" : ""}`}>
