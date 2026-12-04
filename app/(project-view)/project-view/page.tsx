@@ -30,12 +30,25 @@ import {
 import { Columns3, Eye, EyeOff, LayoutGrid, Maximize2, Search, X, ChevronUp, ChevronDown } from "lucide-react";
 import type { ProjectViewRow, ProjectInfo, StatusSignal, RoutingStepInfo } from "@/lib/project-view/types";
 import type { ShapedRow } from "@/lib/project-view/view-shaping";
-import { PROCESS_TYPE_META, type ProcessTypeKey } from "@/lib/process-types";
+import { PROCESS_TYPE_META, ALL_PROCESS_TYPES, type ProcessTypeKey } from "@/lib/process-types";
 import { stepVisual } from "@/lib/routing/step-visual";
 import {
   computeCompactRoutingColWidth,
   computeExpandedRoutingColWidth,
+  COMPACT_PILL_W,
+  COMPACT_GAP,
+  COMPACT_RING_OUTSET,
+  CHIP_H_PAD,
+  CHIP_GAP,
+  CELL_PAD,
 } from "@/lib/routing/routing-column-width";
+import {
+  anchorPosition,
+  layoutRow,
+  compactAnchorGeometry,
+  expandedAnchorGeometry,
+  type AnchorGeometry,
+} from "@/lib/routing/anchor-layout";
 import { PROJECT_COLOR_MAP } from "@/components/batching/project-chip";
 import { CURRENT_USER_ID } from "@/lib/api/client";
 
@@ -43,6 +56,7 @@ import { CURRENT_USER_ID } from "@/lib/api/client";
 
 const PREFS_KEY = `pv_prefs_${CURRENT_USER_ID}`;
 const SESSION_PANEL_KEY = `pv_panel_wo_${CURRENT_USER_ID}`;
+const SESSION_ANCHOR_KEY = `pv_anchor_${CURRENT_USER_ID}`;
 
 type PersistedPrefs = {
   visibleCols: string[];
@@ -176,6 +190,190 @@ function RoutingExpanded({ steps }: { steps: RoutingStepInfo[] }) {
           </span>
         );
       })}
+    </div>
+  );
+}
+
+// ─── Anchor rendering ─────────────────────────────────────────────────────────
+
+function RoutingAnchorCompact({
+  steps,
+  anchorCode,
+  maxPre,
+  preZoneWidth,
+  postZoneWidth,
+  isBlocked,
+}: {
+  steps: RoutingStepInfo[];
+  anchorCode: string;
+  maxPre: number;
+  preZoneWidth: number;
+  postZoneWidth: number;
+  isBlocked: boolean;
+}) {
+  const idx = anchorPosition(steps, anchorCode);
+  const layout = layoutRow(steps, idx);
+
+  if (layout.unaligned != null) {
+    return (
+      <div className={isBlocked ? undefined : "opacity-40"}>
+        <RoutingCompact steps={layout.unaligned} />
+      </div>
+    );
+  }
+
+  const anchorPillW = COMPACT_PILL_W;
+  const totalW = preZoneWidth + (preZoneWidth > 0 ? COMPACT_GAP : 0) + anchorPillW + (postZoneWidth > 0 ? COMPACT_GAP : 0) + postZoneWidth;
+  const anchorLeft = preZoneWidth + (preZoneWidth > 0 ? COMPACT_GAP : 0);
+
+  return (
+    <div className="relative flex items-center" style={{ width: totalW }}>
+      {/* Faint band behind anchor slot */}
+      <div
+        className="absolute inset-y-0 bg-primary/[0.08] rounded-sm"
+        style={{ left: anchorLeft - COMPACT_RING_OUTSET / 2, width: anchorPillW + COMPACT_RING_OUTSET }}
+      />
+      {/* 1px guide line at anchor slot center */}
+      <div
+        className="absolute inset-y-0 w-px bg-primary/20"
+        style={{ left: anchorLeft + anchorPillW / 2 }}
+      />
+      {/* Pre zone: right-aligned */}
+      <div
+        className="absolute flex items-center justify-end gap-0.5"
+        style={{ left: 0, width: preZoneWidth }}
+      >
+        {layout.pre.map((s) => {
+          const meta = PROCESS_TYPE_META[s.processName as ProcessTypeKey];
+          const cssVar = meta ? `var(${meta.cssVar})` : "#9ca3af";
+          const visual = stepVisual(s.state);
+          return (
+            <span
+              key={s.workOrderStepId}
+              title={`${s.processName} — ${s.state}`}
+              className={["inline-block h-3.5 w-3.5 shrink-0 rounded-full", visual.compactPillClass].join(" ")}
+              style={visual.noFill ? undefined : { backgroundColor: cssVar }}
+            />
+          );
+        })}
+      </div>
+      {/* Anchor pill */}
+      {(() => {
+        const s = layout.anchor;
+        const meta = PROCESS_TYPE_META[s.processName as ProcessTypeKey];
+        const cssVar = meta ? `var(${meta.cssVar})` : "#9ca3af";
+        const visual = stepVisual(s.state);
+        return (
+          <span
+            title={`${s.processName} — ${s.state}`}
+            className={["absolute inline-block h-3.5 w-3.5 shrink-0 rounded-full", visual.compactPillClass].join(" ")}
+            style={{ left: anchorLeft, ...(visual.noFill ? undefined : { backgroundColor: cssVar }) }}
+          />
+        );
+      })()}
+      {/* Post zone: left-aligned after anchor */}
+      <div
+        className="absolute flex items-center gap-0.5"
+        style={{ left: anchorLeft + anchorPillW + (postZoneWidth > 0 ? COMPACT_GAP : 0) }}
+      >
+        {layout.post.map((s) => {
+          const meta = PROCESS_TYPE_META[s.processName as ProcessTypeKey];
+          const cssVar = meta ? `var(${meta.cssVar})` : "#9ca3af";
+          const visual = stepVisual(s.state);
+          return (
+            <span
+              key={s.workOrderStepId}
+              title={`${s.processName} — ${s.state}`}
+              className={["inline-block h-3.5 w-3.5 shrink-0 rounded-full", visual.compactPillClass].join(" ")}
+              style={visual.noFill ? undefined : { backgroundColor: cssVar }}
+            />
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function RoutingAnchorExpanded({
+  steps,
+  anchorCode,
+  preWidth,
+  anchorWidth,
+  postWidth,
+  isBlocked,
+}: {
+  steps: RoutingStepInfo[];
+  anchorCode: string;
+  preWidth: number;
+  anchorWidth: number;
+  postWidth: number;
+  isBlocked: boolean;
+}) {
+  const idx = anchorPosition(steps, anchorCode);
+  const layout = layoutRow(steps, idx);
+
+  if (layout.unaligned != null) {
+    return (
+      <div className={isBlocked ? undefined : "opacity-40"}>
+        <RoutingExpanded steps={layout.unaligned} />
+      </div>
+    );
+  }
+
+  const anchorLeft = preWidth + (preWidth > 0 ? CHIP_GAP : 0);
+  const totalW = anchorLeft + anchorWidth + (postWidth > 0 ? CHIP_GAP : 0) + postWidth;
+
+  function renderChip(s: RoutingStepInfo) {
+    const meta = PROCESS_TYPE_META[s.processName as ProcessTypeKey];
+    const cssVar = meta ? `var(${meta.cssVar})` : "#9ca3af";
+    const { isDeemph, isActive } = stepVisual(s.state);
+    return (
+      <span
+        key={s.workOrderStepId}
+        title={`${s.processName} — ${s.state}${s.subStatusName ? ` · ${s.subStatusName}` : ""}`}
+        className={[
+          "relative inline-flex shrink-0 items-center overflow-hidden rounded-sm border text-[10px] font-medium",
+          isDeemph ? "opacity-30" : "",
+          isActive ? "border-foreground/40" : "border-border/50",
+        ].join(" ")}
+      >
+        <span className="absolute inset-0" style={{ backgroundColor: cssVar }} />
+        <span className="absolute inset-0 left-[4px] rounded-l-sm bg-card" />
+        <span className="relative pl-2 pr-1 py-0.5 text-foreground">{s.processName}</span>
+      </span>
+    );
+  }
+
+  return (
+    <div className="relative flex items-center" style={{ width: totalW }}>
+      {/* Faint band behind anchor slot */}
+      <div
+        className="absolute inset-y-0 bg-primary/[0.08] rounded-sm"
+        style={{ left: anchorLeft - 2, width: anchorWidth + 4 }}
+      />
+      {/* 1px guide line at anchor slot center */}
+      <div
+        className="absolute inset-y-0 w-px bg-primary/20"
+        style={{ left: anchorLeft + anchorWidth / 2 }}
+      />
+      {/* Pre zone: right-aligned */}
+      <div
+        className="absolute flex items-center justify-end gap-0.5"
+        style={{ left: 0, width: preWidth }}
+      >
+        {layout.pre.map(renderChip)}
+      </div>
+      {/* Anchor chip */}
+      <div className="absolute" style={{ left: anchorLeft }}>
+        {renderChip(layout.anchor)}
+      </div>
+      {/* Post zone: left-aligned */}
+      <div
+        className="absolute flex items-center gap-0.5"
+        style={{ left: anchorLeft + anchorWidth + (postWidth > 0 ? CHIP_GAP : 0) }}
+      >
+        {layout.post.map(renderChip)}
+      </div>
     </div>
   );
 }
@@ -338,6 +536,12 @@ function ProjectViewContent() {
   const [scrollSeq, setScrollSeq] = useState(0);
   const findInputRef = useRef<HTMLInputElement>(null);
 
+  // ─── Anchor state (sessionStorage only — not persisted across sessions per AF-10) ──
+  const [anchorCode, setAnchorCode] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    try { return sessionStorage.getItem(SESSION_ANCHOR_KEY) ?? null; } catch { return null; }
+  });
+
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   // ─── Preferences: load then persist ───────────────────────────────────────
@@ -368,6 +572,13 @@ function ProjectViewContent() {
     };
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
   }, [prefsLoaded, visibleCols, columnOrder, routingMode]);
+
+  useEffect(() => {
+    try {
+      if (anchorCode) sessionStorage.setItem(SESSION_ANCHOR_KEY, anchorCode);
+      else sessionStorage.removeItem(SESSION_ANCHOR_KEY);
+    } catch {}
+  }, [anchorCode]);
 
   // ─── Deep link: ?project=<id> isolates that project on first load ──────────
   const deepLinkApplied = useRef(false);
@@ -425,26 +636,41 @@ function ProjectViewContent() {
   // Compact: constants from pill geometry (w-5 h-3.5, gap-0.5, ring outset, px-3 cell pad).
   // Expanded: canvas measureText per process name, cached by name so a newly added
   //   ProcessType is handled automatically; no hardcoded process list.
-  const routingColWidth = useMemo(() => {
+  const { routingColWidth, anchorGeometry } = useMemo<{
+    routingColWidth: number;
+    anchorGeometry: AnchorGeometry | null;
+  }>(() => {
+    if (anchorCode) {
+      if (routingMode === "Compact") {
+        const geo = compactAnchorGeometry(visibleRows, anchorCode);
+        return { routingColWidth: computeCompactRoutingColWidth(geo.totalSlots), anchorGeometry: geo };
+      }
+      const canvas = document.createElement("canvas");
+      const ctx = canvas.getContext("2d");
+      const measure = ctx
+        ? (name: string) => { ctx.font = "500 10px ui-sans-serif, system-ui, sans-serif"; return ctx.measureText(name).width; }
+        : (name: string) => name.length * 6;
+      const geo = expandedAnchorGeometry(visibleRows, anchorCode, measure);
+      return { routingColWidth: geo.totalWidth, anchorGeometry: geo };
+    }
     if (routingMode === "Compact") {
       const maxSteps = visibleRows.reduce((m, r) => Math.max(m, r.routingGrid.length), 0);
-      return computeCompactRoutingColWidth(maxSteps);
+      return { routingColWidth: computeCompactRoutingColWidth(maxSteps), anchorGeometry: null };
     }
-    // Expanded: measure each distinct process name once via canvas.
-    // canvas.getContext only runs client-side; this useMemo is in a "use client" component.
     const canvas = document.createElement("canvas");
     const ctx = canvas.getContext("2d");
-    if (!ctx) return 120; // fallback if canvas unavailable
+    if (!ctx) return { routingColWidth: 120, anchorGeometry: null };
     ctx.font = "500 10px ui-sans-serif, system-ui, sans-serif";
-    return computeExpandedRoutingColWidth(visibleRows, (name) => ctx.measureText(name).width);
-  }, [visibleRows, routingMode]);
+    return { routingColWidth: computeExpandedRoutingColWidth(visibleRows, (name) => ctx.measureText(name).width), anchorGeometry: null };
+  }, [visibleRows, routingMode, anchorCode]);
 
   const visibleColumns = useMemo(() => {
+    const routingLabel = anchorCode ? `Routing · ${anchorCode}` : "Routing";
     const visible = PV_COLUMNS.map((c) =>
-      c.id === "routing" ? { ...c, width: routingColWidth } : c
+      c.id === "routing" ? { ...c, width: routingColWidth, label: routingLabel } : c
     ).filter((c) => visibleCols.has(c.id));
     return [...visible].sort((a, b) => columnOrder.indexOf(a.id) - columnOrder.indexOf(b.id));
-  }, [visibleCols, columnOrder, routingColWidth]);
+  }, [visibleCols, columnOrder, routingColWidth, anchorCode]);
 
   const closePanel = useCallback(() => {
     setOpenEntity(null);
@@ -619,10 +845,35 @@ function ProjectViewContent() {
         );
       case "status":
         return <StatusSignalCell signal={row.statusSignal} />;
-      case "routing":
+      case "routing": {
+        if (anchorCode && anchorGeometry) {
+          if (anchorGeometry.kind === "compact") {
+            return (
+              <RoutingAnchorCompact
+                steps={row.routingGrid}
+                anchorCode={anchorCode}
+                maxPre={anchorGeometry.maxPre}
+                preZoneWidth={anchorGeometry.preZoneWidth}
+                postZoneWidth={anchorGeometry.postZoneWidth}
+                isBlocked={row.isBlocked}
+              />
+            );
+          }
+          return (
+            <RoutingAnchorExpanded
+              steps={row.routingGrid}
+              anchorCode={anchorCode}
+              preWidth={anchorGeometry.preWidth}
+              anchorWidth={anchorGeometry.anchorWidth}
+              postWidth={anchorGeometry.postWidth}
+              isBlocked={row.isBlocked}
+            />
+          );
+        }
         return routingMode === "Compact"
           ? <RoutingCompact steps={row.routingGrid} />
           : <RoutingExpanded steps={row.routingGrid} />;
+      }
       case "subStatus":
         return row.subStatus ? (
           <span className="text-xs text-muted-foreground">{row.subStatus}</span>
@@ -764,6 +1015,40 @@ function ProjectViewContent() {
                 Expanded
               </button>
             </div>
+
+            {/* Anchor selector */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className={[
+                    "flex items-center gap-1 px-2 py-1 text-xs rounded-md border border-border transition-colors",
+                    anchorCode
+                      ? "bg-primary/10 text-primary border-primary/30 hover:bg-primary/15"
+                      : "bg-background text-muted-foreground hover:text-foreground",
+                  ].join(" ")}
+                >
+                  Anchor: {anchorCode ?? "None"}
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-40">
+                <DropdownMenuItem
+                  onSelect={() => setAnchorCode(null)}
+                  className={!anchorCode ? "font-medium" : ""}
+                >
+                  None
+                </DropdownMenuItem>
+                {ALL_PROCESS_TYPES.map((code) => (
+                  <DropdownMenuItem
+                    key={code}
+                    onSelect={() => setAnchorCode(code)}
+                    className={anchorCode === code ? "font-medium" : ""}
+                  >
+                    {code}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
 
             {/* Show Complete */}
             <div className="flex items-center gap-1.5">

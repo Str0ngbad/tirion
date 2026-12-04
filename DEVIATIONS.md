@@ -3532,3 +3532,37 @@ owner decision in Cycle 2c-1.
   Dismissal is a future feature. Build deferred to Workstream 3.
 
 ---
+## 2026-12-04 — Anchor Alignment Decisions (Cycle 2c-2a)
+
+**Commit:** TBD (anchor feature branch; not yet merged)
+**Deviates from:** `spec/anchor_filter_spec.md`, `spec/project_view_spec.md` (Anchor View section as originally written)
+**Phase:** 9 (Project View)
+
+**Owner decisions recorded:**
+
+- **Anchor is a grouping/planning tool, not step focus.** Original spec framed
+  anchoring as a step-focused view; owner confirmed the intent is cross-WO
+  grouping. Example: anchor Blacken to plan an outside vendor; read Machine
+  pills before it to see what still needs machining.
+
+- **Occurrence rule for repeated processes.** Spec was silent on repeated-process
+  routings. Owner decision: align the FIRST occurrence that is not Complete or
+  Skipped; if all occurrences are terminal, align the LAST. Zero repeated-process
+  WOs exist in the initial Rev 1 data set (confirmed by DB query before build).
+
+- **Detail panel step selection unchanged by anchoring.** Spec did not specify;
+  owner confirmed it should still default to the active step. Gating steps are
+  usually what the owner investigates.
+
+- **No anchor filters in Cycle 2c-2a.** Anchor filters deferred to Cycle 2c-2b
+  per OD-7. Anchor-only build ships first so the owner can evaluate alignment
+  before committing to filter-interaction design.
+
+- **Emphasis: band + guide, NOT ring.** Ring = Active state indicator (existing
+  convention). Anchor emphasis uses a faint `bg-primary/[0.08]` band behind the
+  anchor slot + a `bg-primary/20` 1px guide line at slot center.
+
+- **SessionStorage for anchor state (not localStorage).** Per AF-10: anchor
+  selection survives page reload within the session but does not persist across
+  browser sessions.
+

@@ -341,45 +341,63 @@ all steps are always visible — there is no "+N overflow" truncation.
 
 ## Anchor View
 
-Project View supports the Anchor + Filter system per `anchor_filter_spec.md`.
-An anchor is a process step that becomes the visual centerpiece of the
-routing display.
+Project View supports anchor alignment — a visual tool for cross-WO planning
+questions. An anchor is a process step whose column is vertically aligned
+across all rows where it appears, so a manager can read all pre-anchor steps
+to the left and all post-anchor steps to the right.
+
+**Owner use case (design note):** Anchor on Blacken to load-plan an outside
+vendor — read the Machine pills to the left of the anchor column to see which
+parts still need machining before Blacken. This is a grouping and planning
+tool, not a step-level focus. The detail panel still defaults to the active
+step (anchor does not change that).
 
 **Anchor selector** lives in the view-shaping controls alongside the routing
-mode toggle. Ten selections: None + 9 process anchors (all Rev 1
-ProcessTypes are anchor-eligible).
+mode toggle. Ten selections: None + 9 process anchors in AF-2 order (Purchase,
+Receive, Machine, Weld, Blacken, Paint, 3D Print, Assemble, Distribution).
+Stored in sessionStorage; not persisted across browser sessions (AF-10).
+
+**Occurrence rule (repeated process in one routing):** Align the FIRST
+occurrence that is not Complete or Skipped. If all occurrences are terminal,
+align the LAST occurrence. (No repeated-process WOs exist in the initial Rev 1
+data set; this rule was confirmed before build.)
 
 **With anchor active:**
-- Routing Grid column reorganizes so the anchored step is vertically aligned
-  across rows where it appears
-- The anchored step is visually emphasized in the routing display
-- Full routing path is always shown (no pre/post step count limiting in Rev 1)
-- Rows where the anchored process doesn't apply are de-emphasized when no
-  filter is active; excluded when any filter is active
-- "None" anchor mode falls back to standard inline routing display
+- Pre-steps: right-aligned within a fixed pre-zone (compact: maxPre pills;
+  expanded: max measured pre-strip width across visible rows).
+- Anchor step: in a fixed slot at the anchor column center.
+- Post-steps: left-aligned after the anchor slot.
+- Routing column width recomputes on anchor, mode, and visible-row changes.
+- Column header shows "Routing · <ProcessCode>" when anchor is active.
+- "None" anchor mode falls back to standard inline routing display.
 
-**Filter selector** is enabled when anchor is active. Five mutually-exclusive
-options:
-- None
-- Anchor Pending — anchored step exists and is not Complete
-- Ready for Anchor — anchored step's prerequisites are all Complete or
-  Skipped (anchor in Ready/Started/Blocked, not Waiting)
-- Blocked for Anchor — anchored step exists and at least one prerequisite
-  is not done (anchor in Waiting)
-- Includes Anchor — broadest; anchor exists anywhere in routing
+**Anchor emphasis:** a faint vertical band (`bg-primary/[0.08]`) behind the
+anchor slot on every row, plus a 1px guide line (`bg-primary/20`) at the slot
+center. The anchored pill/chip keeps its normal step-state styling. Do NOT use
+a ring for anchor emphasis — ring = Active state indicator.
 
-See `anchor_filter_spec.md` for full filter taxonomy and behavior.
+**Rows without the anchored process** (routing lacks that step): full routing
+rendered left-aligned from column start, `opacity-40` (clearly distinct from,
+and combinable with, Unreleased/Complete muting). Blocked rows are never
+dimmed — their warning treatment stays fully visible (`isBlocked` bypasses the
+opacity wrapper).
 
-**Anchor + filter for non-lens processes:** All nine ProcessTypes are
-anchor-eligible. Anchoring makes Project View (and Operations Lens) the
-cross-process coordination surface — managers anchor on Weld to coordinate
-welding work, anchor on Blacken to track outside-vendor blackening status,
-etc. This is especially useful for cross-process visibility when no single
-lens captures the full picture of a part's journey.
+**Detail panel:** step selection is unchanged by anchoring — it still defaults
+to the active step.
+
+**Filter selector** (Cycle 2c-2b, deferred per OD-7): anchor filters interact
+non-trivially with BOM structure. See `open-questions.md` OD-7 for the
+dim-in-place vs. BOM-preserving-filter decision. Filters are not wired in this
+cycle.
+
+**Anchor + non-lens processes:** All nine ProcessTypes are anchor-eligible.
+Anchoring makes Project View (and Operations Lens) the cross-process
+coordination surface — managers anchor on Weld to coordinate welding work,
+anchor on Blacken to track outside-vendor blackening status, etc.
 
 **Indent interaction:** Anchoring alone does not collapse indents (anchor is
-visual layout, not tree fragmentation). Anchor-relative filters DO collapse
-indents (they fragment the tree by anchor relationship).
+visual layout, not tree fragmentation). Anchor-relative filters, when
+eventually added, would collapse indents — that is the deferred OD-7 decision.
 
 ---
 
