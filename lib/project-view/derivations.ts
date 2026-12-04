@@ -15,7 +15,7 @@ export type WOForBomOrder = {
   projectId: number;
   parentWoId: number | null;
   topLevelIndex: number | null;
-  project: { projectNumber: string; createdAt: Date };
+  project: { projectNumber: string; dueDate: Date | null; createdAt: Date };
 };
 
 export type WOForStatusSignal = {
@@ -47,7 +47,8 @@ export type BomOrderEntry = {
 /**
  * Derives BOM order key, depth, and topLevelRef for every WO.
  *
- * Order: projects sorted by createdAt → top-level WOs sorted by topLevelIndex
+ * Order: projects sorted by dueDate asc (nulls last) → createdAt asc → projectId asc
+ * → top-level WOs sorted by topLevelIndex
  * → children in depth-first pre-order, siblings sorted by workOrderId asc.
  *
  * Key format: "{projectRank:06}.{dfsCounter:08}"
@@ -89,18 +90,30 @@ export function deriveBomOrder(wos: WOForBomOrder[]): Map<number, BomOrderEntry>
     });
   }
 
-  // projects sorted by createdAt — use project info from any top-level WO
+  // projects sorted by: dueDate asc (nulls last) → createdAt asc → projectId asc
   const projectIds = [...topLevelByProject.keys()];
-  const projectCreatedAt = new Map<number, Date>();
+  type ProjMeta = { dueDate: Date | null; createdAt: Date };
+  const projectMeta = new Map<number, ProjMeta>();
   for (const wo of wos) {
-    if (!projectCreatedAt.has(wo.projectId)) {
-      projectCreatedAt.set(wo.projectId, wo.project.createdAt);
+    if (!projectMeta.has(wo.projectId)) {
+      projectMeta.set(wo.projectId, { dueDate: wo.project.dueDate, createdAt: wo.project.createdAt });
     }
   }
   projectIds.sort((a, b) => {
-    const ta = projectCreatedAt.get(a)?.getTime() ?? 0;
-    const tb = projectCreatedAt.get(b)?.getTime() ?? 0;
-    return ta - tb;
+    const ma = projectMeta.get(a)!;
+    const mb = projectMeta.get(b)!;
+    // dueDate: nulls last
+    if (ma.dueDate == null && mb.dueDate != null) return 1;
+    if (ma.dueDate != null && mb.dueDate == null) return -1;
+    if (ma.dueDate != null && mb.dueDate != null) {
+      const diff = ma.dueDate.getTime() - mb.dueDate.getTime();
+      if (diff !== 0) return diff;
+    }
+    // createdAt asc
+    const catDiff = ma.createdAt.getTime() - mb.createdAt.getTime();
+    if (catDiff !== 0) return catDiff;
+    // projectId asc
+    return a - b;
   });
 
   const result = new Map<number, BomOrderEntry>();

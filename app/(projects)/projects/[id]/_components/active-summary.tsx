@@ -368,7 +368,15 @@ export function ActiveSummary({ initialProject }: Props) {
                 Quick Navigation
               </h3>
               <div className="space-y-1.5">
-                <ComingSoonButton label="Open in Project View" icon={<ExternalLink className="h-3.5 w-3.5" />} />
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="w-full justify-start gap-2 text-xs h-7"
+                  onClick={() => router.push(`/project-view?project=${project.projectId}`)}
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  Open in Project View
+                </Button>
                 <ComingSoonButton label="View Audit History" icon={<Clock className="h-3.5 w-3.5" />} />
               </div>
             </div>

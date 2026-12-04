@@ -122,7 +122,18 @@ export async function getProjectViewData(): Promise<ProjectViewData> {
     if (!projectMap.has(wo.project.projectId)) projectMap.set(wo.project.projectId, wo.project);
   }
   const projects: ProjectInfo[] = [...projectMap.values()]
-    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+    .sort((a, b) => {
+      // dueDate asc (nulls last) → createdAt asc → projectId asc
+      if (a.dueDate == null && b.dueDate != null) return 1;
+      if (a.dueDate != null && b.dueDate == null) return -1;
+      if (a.dueDate != null && b.dueDate != null) {
+        const diff = a.dueDate.getTime() - b.dueDate.getTime();
+        if (diff !== 0) return diff;
+      }
+      const catDiff = a.createdAt.getTime() - b.createdAt.getTime();
+      if (catDiff !== 0) return catDiff;
+      return a.projectId - b.projectId;
+    })
     .map((p) => ({
       projectId: p.projectId,
       projectNumber: p.projectNumber,
@@ -274,7 +285,7 @@ export async function getProjectViewData(): Promise<ProjectViewData> {
       projectId: w.projectId,
       parentWoId: w.parentWoId,
       topLevelIndex: w.topLevelIndex,
-      project: { projectNumber: w.project.projectNumber, createdAt: w.project.createdAt },
+      project: { projectNumber: w.project.projectNumber, dueDate: w.project.dueDate, createdAt: w.project.createdAt },
     }))
   );
 

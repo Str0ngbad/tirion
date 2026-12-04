@@ -1,12 +1,14 @@
 "use client";
 
-import React, { useState, useMemo, useCallback, useRef } from "react";
+import React, { useState, useMemo, useCallback, useRef, useEffect, Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import { useProjectViewData } from "@/lib/api/project-view";
 import {
   shapeRows,
   DEFAULT_VIEW_SHAPING_STATE,
   type ViewShapingState,
 } from "@/lib/project-view/view-shaping";
+import { findMatches } from "@/lib/project-view/find";
 import {
   DetailPanel,
   type DetailPanelEntity,
@@ -25,7 +27,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Columns3, Eye, EyeOff, LayoutGrid, Maximize2 } from "lucide-react";
+import { Columns3, Eye, EyeOff, LayoutGrid, Maximize2, Search, X, ChevronUp, ChevronDown } from "lucide-react";
 import type { ProjectViewRow, ProjectInfo, StatusSignal, RoutingStepInfo } from "@/lib/project-view/types";
 import type { ShapedRow } from "@/lib/project-view/view-shaping";
 import { PROCESS_TYPE_META, type ProcessTypeKey } from "@/lib/process-types";
@@ -35,6 +37,28 @@ import {
   computeExpandedRoutingColWidth,
 } from "@/lib/routing/routing-column-width";
 import { PROJECT_COLOR_MAP } from "@/components/batching/project-chip";
+import { CURRENT_USER_ID } from "@/lib/api/client";
+
+// ─── localStorage persistence ─────────────────────────────────────────────────
+
+const PREFS_KEY = `pv_prefs_${CURRENT_USER_ID}`;
+
+type PersistedPrefs = {
+  visibleCols: string[];
+  columnOrder: string[];
+  routingMode: "Compact" | "Expanded";
+};
+
+function loadPrefs(): Partial<PersistedPrefs> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = localStorage.getItem(PREFS_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as Partial<PersistedPrefs>;
+  } catch {
+    return {};
+  }
+}
 
 // ─── Column definitions ───────────────────────────────────────────────────────
 
@@ -290,18 +314,70 @@ function BatchMemberExpansion({ row, allRows }: { row: ProjectViewRow; allRows: 
 
 type RoutingMode = "Compact" | "Expanded";
 
-export default function ProjectViewPage() {
+function ProjectViewContent() {
+  const searchParams = useSearchParams();
   const { data, isLoading, isError } = useProjectViewData();
 
   const [openEntity, setOpenEntity] = useState<DetailPanelEntity | null>(null);
   const [openEntityInitialSection, setOpenEntityInitialSection] = useState<string | undefined>(undefined);
   const [shapingState, setShapingState] = useState<ViewShapingState>(DEFAULT_VIEW_SHAPING_STATE);
-  const [routingMode, setRoutingMode] = useState<RoutingMode>("Compact");
-  const [visibleCols, setVisibleCols] = useState<Set<string>>(DEFAULT_VISIBLE);
-  const [columnOrder, setColumnOrder] = useState<string[]>(() => PV_COLUMNS.map((c) => c.id));
+  const [routingMode, setRoutingMode] = useState<RoutingMode>(() => {
+    const p = loadPrefs();
+    return p.routingMode ?? "Compact";
+  });
+  const [visibleCols, setVisibleCols] = useState<Set<string>>(() => {
+    const p = loadPrefs();
+    if (!p.visibleCols) return DEFAULT_VISIBLE;
+    // Filter out unknown column ids from older saved state
+    const known = new Set(PV_COLUMNS.map((c) => c.id));
+    return new Set(p.visibleCols.filter((id) => known.has(id)));
+  });
+  const [columnOrder, setColumnOrder] = useState<string[]>(() => {
+    const p = loadPrefs();
+    if (!p.columnOrder) return PV_COLUMNS.map((c) => c.id);
+    // Ensure all current columns are present (append new ones at end)
+    const saved = p.columnOrder.filter((id) => PV_COLUMNS.some((c) => c.id === id));
+    const missing = PV_COLUMNS.map((c) => c.id).filter((id) => !saved.includes(id));
+    return [...saved, ...missing];
+  });
   const [expandedBatchRows, setExpandedBatchRows] = useState<Set<number>>(new Set());
 
+  // ─── Find state ─────────────────────────────────────────────────────────────
+  const [findOpen, setFindOpen] = useState(false);
+  const [findTerm, setFindTerm] = useState("");
+  const [findCurrentIdx, setFindCurrentIdx] = useState(0);
+  const [scrollSeq, setScrollSeq] = useState(0);
+  const findInputRef = useRef<HTMLInputElement>(null);
+
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+
+  // ─── Persist preferences ───────────────────────────────────────────────────
+  useEffect(() => {
+    const prefs: PersistedPrefs = {
+      visibleCols: [...visibleCols],
+      columnOrder,
+      routingMode,
+    };
+    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  }, [visibleCols, columnOrder, routingMode]);
+
+  // ─── Deep link: ?project=<id> isolates that project on first load ──────────
+  const deepLinkApplied = useRef(false);
+  useEffect(() => {
+    if (deepLinkApplied.current) return;
+    const projectParam = searchParams.get("project");
+    if (!projectParam) return;
+    const projectId = parseInt(projectParam, 10);
+    if (isNaN(projectId)) return;
+    deepLinkApplied.current = true;
+    // We wait until data is loaded to know which projects exist
+    if (!data?.projects) return;
+    const exists = data.projects.some((p) => p.projectId === projectId);
+    if (!exists) return;
+    const otherIds = new Set(data.projects.map((p) => p.projectId).filter((id) => id !== projectId));
+    setShapingState((prev) => ({ ...prev, hiddenProjectIds: otherIds }));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data?.projects]);
 
   const rawRows = useMemo(() => data?.data ?? [], [data]);
 
@@ -309,6 +385,16 @@ export default function ProjectViewPage() {
     () => shapeRows(rawRows, shapingState),
     [rawRows, shapingState]
   );
+
+  // ─── Find ──────────────────────────────────────────────────────────────────
+  const { matchIds, hiddenMatchCount } = useMemo(
+    () => findMatches(visibleRows, rawRows, findTerm),
+    [visibleRows, rawRows, findTerm]
+  );
+
+  // Clamp currentIdx when matchIds changes
+  const safeCurrentIdx = matchIds.length === 0 ? 0 : Math.min(findCurrentIdx, matchIds.length - 1);
+  const currentMatchId = matchIds[safeCurrentIdx] ?? null;
 
   const projects = useMemo(() => data?.projects ?? [], [data]);
 
@@ -383,6 +469,42 @@ export default function ProjectViewPage() {
     [expandedBatchRows]
   );
 
+  // ─── Find handlers ─────────────────────────────────────────────────────────
+
+  const openFind = useCallback(() => {
+    setFindOpen(true);
+    setTimeout(() => findInputRef.current?.focus(), 0);
+  }, []);
+
+  const closeFind = useCallback(() => {
+    setFindOpen(false);
+    setFindTerm("");
+    setFindCurrentIdx(0);
+  }, []);
+
+  const navigateFind = useCallback((direction: "next" | "prev") => {
+    if (matchIds.length === 0) return;
+    setFindCurrentIdx((prev) => {
+      const next = direction === "next"
+        ? (prev + 1) % matchIds.length
+        : (prev - 1 + matchIds.length) % matchIds.length;
+      return next;
+    });
+    setScrollSeq((s) => s + 1);
+  }, [matchIds.length]);
+
+  // Global Ctrl/Cmd+F
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key === "f") {
+        e.preventDefault();
+        openFind();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [openFind]);
+
   const renderExpansion = useCallback(
     (row: ProjectViewRow): React.ReactNode | null => {
       if (!row.batchId) return null;
@@ -390,6 +512,14 @@ export default function ProjectViewPage() {
     },
     [rawRows]
   );
+
+  // Find highlight: ring on matching rows; stronger ring on current match
+  function findHighlightClass(row: ShapedRow): string {
+    if (!findOpen || matchIds.length === 0) return "";
+    if (row.workOrderId === currentMatchId) return "ring-2 ring-inset ring-amber-400";
+    if (matchIds.includes(row.workOrderId)) return "ring-1 ring-inset ring-amber-300/60";
+    return "";
+  }
 
   function renderCell(row: ShapedRow, columnId: string): React.ReactNode {
     switch (columnId) {
@@ -520,7 +650,7 @@ export default function ProjectViewPage() {
     }
   }
 
-  function getRowClassName(row: ProjectViewRow): string {
+  function getRowClassName(row: ShapedRow): string {
     const classes: string[] = [];
     if (row.partType === "Assembly") {
       classes.push("bg-zinc-700 text-white dark:bg-zinc-600 dark:font-semibold");
@@ -531,6 +661,8 @@ export default function ProjectViewPage() {
     if (row.status === "Cancelled") classes.push("opacity-40");
     if (row.status === "Complete") classes.push("opacity-60");
     if (row.status === "Unreleased") classes.push("text-muted-foreground/70");
+    const highlight = findHighlightClass(row);
+    if (highlight) classes.push(highlight);
     return classes.join(" ");
   }
 
@@ -645,6 +777,70 @@ export default function ProjectViewPage() {
           </div>
         </div>
 
+        {/* Find bar */}
+        {findOpen && (
+          <div
+            className="flex items-center gap-2 px-3 py-1.5 border-b border-border bg-muted/30 shrink-0"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <Search className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+            <input
+              ref={findInputRef}
+              type="text"
+              value={findTerm}
+              onChange={(e) => { setFindTerm(e.target.value); setFindCurrentIdx(0); }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  navigateFind(e.shiftKey ? "prev" : "next");
+                } else if (e.key === "Escape") {
+                  closeFind();
+                }
+              }}
+              placeholder="Find in view…"
+              className="h-6 w-56 rounded border border-border bg-background px-2 text-xs outline-none focus:ring-1 focus:ring-ring"
+            />
+            {findTerm.trim() !== "" && (
+              <span className="text-xs text-muted-foreground tabular-nums shrink-0">
+                {matchIds.length === 0
+                  ? "No results"
+                  : `${safeCurrentIdx + 1} of ${matchIds.length}`}
+              </span>
+            )}
+            {hiddenMatchCount > 0 && (
+              <span className="text-xs text-muted-foreground shrink-0">
+                +{hiddenMatchCount} in hidden rows
+              </span>
+            )}
+            <button
+              type="button"
+              title="Previous match (Shift+Enter)"
+              onClick={() => navigateFind("prev")}
+              disabled={matchIds.length === 0}
+              className="flex items-center justify-center h-6 w-6 rounded hover:bg-accent disabled:opacity-30"
+            >
+              <ChevronUp className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              title="Next match (Enter)"
+              onClick={() => navigateFind("next")}
+              disabled={matchIds.length === 0}
+              className="flex items-center justify-center h-6 w-6 rounded hover:bg-accent disabled:opacity-30"
+            >
+              <ChevronDown className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              title="Close (Esc)"
+              onClick={closeFind}
+              className="flex items-center justify-center h-6 w-6 rounded hover:bg-accent ml-auto"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
         {/* Grid */}
         <div
           ref={scrollContainerRef}
@@ -688,6 +884,8 @@ export default function ProjectViewPage() {
               onColumnReorder={setColumnOrder}
               isRowExpanded={isRowExpanded}
               renderExpansion={renderExpansion}
+              scrollToRowKey={currentMatchId !== null ? String(currentMatchId) : undefined}
+              scrollSeq={scrollSeq}
             />
           )}
         </div>
@@ -708,5 +906,13 @@ export default function ProjectViewPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function ProjectViewPage() {
+  return (
+    <Suspense>
+      <ProjectViewContent />
+    </Suspense>
   );
 }

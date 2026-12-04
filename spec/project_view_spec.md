@@ -1,5 +1,25 @@
 # Tirion — Project View Spec
 
+## Design Principle
+
+**Project View never fragments BOM structure.**
+
+Filtered, flattened, or re-sorted views — by status, by flag, by anchor
+filter, or by arbitrary sort — belong to Operations Lens, not here.
+Consequently Project View has:
+- No status filter (Status toggles show/hide rows; they do not reorder or
+  scope the view to a filtered subset)
+- No sort selector (project order = due date; within-project order = BOM)
+- No flag filters
+- No search Filter mode — only Find mode (Ctrl+F), which navigates the
+  existing list without fragmenting it
+
+This principle is the reason indents always render in Project View. The
+BOM structure is always intact; the view only decides which parts of it
+are visible, never breaks the tree.
+
+---
+
 ## Purpose
 
 Project View is the management lens for project-organized production state.
@@ -49,12 +69,11 @@ hidden by default**, accessible via "Show Unreleased" toggle; when shown
 they are visually de-emphasized so the planner can see the complete project
 picture including planning state.
 
-**Default sort:** by Project (compile date, earliest first), then by
-Top-Level Reference suffix (.01, .02, .03), then by BOM hierarchy within
-each top-level branch.
-
-**Alternative sort:** by Project Due Date (Project order changes; within-
-Project order stays the same).
+**Project order:** due date ascending (nulls last), then `createdAt`
+ascending as a tiebreaker, then `projectId` ascending. Within each project
+the order is BOM (top-level index, then depth-first pre-order by
+`workOrderId`). Project Key buttons follow the same order. There is no
+alternative sort selector — see Design Principle above.
 
 **Default visibility rules:**
 - Complete rows are hidden by default (configurable via "Show Complete" toggle)
@@ -271,51 +290,16 @@ without expanding or drilling in.
 
 ## Indent Behavior (Tree Visualization)
 
-Tree indentation on the Part Number column shows BOM hierarchy when
-meaningful. The rule is single and based on whether the row list
-represents complete BOM trees.
+Tree indentation on the Part Number column always renders in Project View.
+Because this view never fragments the BOM structure (see Design Principle),
+the row list is always a set of complete BOM trees — indents are always
+meaningful and always shown.
 
-**Indents render when:**
-- Sort is BOM order (default)
-- No search Filter mode is active (Find mode is OK — see below)
-- Active filters are limited to Project filters and Top-Level Reference
-  filters
-- Anchor may be active or inactive — anchor is a visual layout, not a
-  fragmentation operation
-
-**Indents collapse to flat when:**
-- Sort changes to anything other than BOM order (Priority, Due Date,
-  Readiness Deficiency, etc.)
-- Search Filter mode has any term (matches scatter, parents may not be
-  visible)
-- Any filter that fragments the tree is active (Status filters, Blocked-
-  only, anchor-relative filters like Ready-for-Anchor or Anchor Pending)
-
-**Indents are preserved when:**
-- Search Find mode has a term (matches highlighted in the existing list,
-  but the list itself isn't fragmented)
-- Project filters or Top-Level Reference filters are active (they scope
-  which trees show but don't fragment them)
-- Anchor is active without anchor-relative filters
-
-**Principle:** Indents are meaningful only when the row list represents a
-complete BOM tree (or several complete trees, one per top-level branch).
-Project and Top-Level Reference filters scope which trees show but don't
-fragment them, so indents stay valid. Other filters and operations break
-"list = tree" and make indents misleading. Find mode navigates the list
-without changing its membership, so indents are preserved.
-
-When indents collapse, the Project column (with its Top-Level Reference
-suffix) carries the structural context the user needs to know which branch
-of which Project a row belongs to.
-
-**Hard rule:** Whether indents render at all is binary at the view level
-(either all rows show indents, or none do). Within an indented view, each
-row's `indentDepth` equals the count of **visible ancestors** in its ancestor
-chain — not raw `bomDepth`. Hidden rows (filtered out, project hidden, etc.)
-do not contribute depth. This means a blocked row surfaced via PV-22 within
-a hidden project is rendered at the indent depth its visible context implies,
-not at its structural BOM depth.
+`indentDepth` = count of **visible ancestors** in the row's ancestor chain
+(not raw `bomDepth`). Hidden rows (filtered out, project hidden) do not
+contribute depth. A blocked row surfaced via PV-22 whose project is hidden
+appears at depth 0, not at its structural BOM depth. Find mode does not
+change membership, so indents are unaffected.
 
 ---
 
@@ -399,46 +383,77 @@ indents (they fragment the tree by anchor relationship).
 
 ---
 
-## Search
+## Find (Ctrl+F)
 
-The view supports a global search input with two operating modes,
-selected via a mode toggle adjacent to the input.
+Project View supports in-app Find, invoked with Ctrl+F (or Cmd+F on Mac).
+There is no Filter mode — filtering would fragment the BOM structure
+(see Design Principle). Find navigates the existing row list without
+changing it.
 
-### Filter Mode (Default)
+**Keyboard:** Ctrl/Cmd+F opens the find bar (browser find is suppressed —
+it cannot see virtualized off-screen rows). Enter = next match; Shift+Enter
+= previous match; Esc = close and clear.
 
-Typing narrows the visible row list to matches. Non-matches disappear from
-the view. Combines intersectively with other active filters: a row is shown
-only if it matches the search term AND passes all active filters.
+**Navigation:** Previous / Next buttons scroll the virtualized grid to the
+match and mark it as the current match. The side panel does not auto-open.
+The find bar shows "k of n". The term resets on each visit (not persisted).
 
-When matches are hidden by filters, the view shows a count: "N results
-hidden by filters."
+**Highlighting:** matched rows display a highlight ring; the current match
+displays a stronger ring. Non-matching rows are **not** dimmed — dimming
+already conveys Unreleased/Complete status and would create ambiguity.
 
-Filter mode is treated as a tree-fragmenting operation — indents collapse
-when search is active in this mode.
+**Hidden matches:** when matches exist in rows hidden by Project Key or
+Show toggles, the find bar shows "+N in hidden rows". This alerts the user
+to relevant WOs outside the current view scope.
 
-### Find Mode
+**Find scope (case-insensitive substring):** Part Number, Part Name,
+Project Number, Top-Level Reference, Work Order ID ("WO-123" or "123"),
+Material Spec Name, Vendor Name.
 
-Typing highlights matches within the existing row list. Non-matches remain
-visible (de-emphasized) so the user can scan around matches for context.
+**BOM structure:** unaffected. Find never changes row membership or
+indent depths.
 
-Find mode does NOT collapse indents — the row list isn't being fragmented,
-just navigated. The user can locate a specific WO in its full BOM context.
+---
 
-### Search Scope
+## Persistence
 
-Search is multi-attribute by default — matches against Part Number, Part
-Name, Project Number, Top-Level Reference, WO ID, and any other
-operationally-relevant attribute.
+Column visibility, column order, and routing mode (Compact / Expanded) are
+persisted in `localStorage` keyed by the current user id (ADR-008 manual
+user model). They survive page reloads and session closings.
 
-Mode toggle (Filter / Find) persists during the session.
+The find term and Show toggles (Complete / Unreleased / Cancelled) are
+**not** persisted — they reset to default on each visit. This keeps the
+default view clean without the user needing to clear stale search state.
 
-**UI consideration (deferred to mockup stage):** consider a dropdown
-selector adjacent to the search input letting power users constrain search
-to specific attributes (Part Number only, Project only, etc.).
+Unknown column ids from older saved state are ignored gracefully; new
+columns that appear after a saved state was recorded are appended to the
+end of the column order.
 
-**Hard rule:** Search Filter mode is a tree-fragmenting operation —
-indents collapse when active. Search Find mode is a tree-navigating
-operation — indents do not collapse.
+---
+
+## Deep Link
+
+`/project-view?project=<projectId>` isolates that project on load: all
+other projects are hidden in the Project Key. The user can click "Show All"
+to restore the full view. An unknown or invalid id is silently ignored.
+
+The Project detail page's "Open in Project View" button pushes this URL,
+giving a one-click jump from a project record to its BOM view in context.
+
+---
+
+## Blocked Rows (Pinned Area — Workstream 3)
+
+Blocked rows appear in two places:
+1. **In their BOM position** (always, per PV-22 bypass rule)
+2. **In a pinned notification area at the top of the view** — a compact
+   banner row for each blocked WO, persisting until the blocker is resolved
+
+The pinned area ensures blocked WOs are visible even when their project is
+hidden or their BOM position has scrolled off screen. Dismissal (removing
+a row from the pinned area without resolving the blocker) is a future
+blocker-management feature. The pinned area itself is deferred to
+Workstream 3 — only the BOM-position appearance is built in the current cycle.
 
 ---
 

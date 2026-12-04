@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useState, useEffect } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowUpIcon, ArrowDownIcon } from "lucide-react";
 import {
@@ -92,6 +92,12 @@ export type LensGridProps<TRow> = {
   /** When both props are provided, renders an expansion below each row where isRowExpanded returns true. */
   isRowExpanded?: (row: TRow) => boolean;
   renderExpansion?: (row: TRow) => React.ReactNode | null;
+  /**
+   * When scrollSeq changes (increment each time), scroll to the row whose key equals scrollToRowKey.
+   * Used by Find to scroll the virtualizer to the current match.
+   */
+  scrollToRowKey?: string | number;
+  scrollSeq?: number;
 };
 
 // ─── Sortable column header ────────────────────────────────────────────────────
@@ -234,6 +240,8 @@ export function LensGrid<TRow>({
   getFilterContent,
   isRowExpanded,
   renderExpansion,
+  scrollToRowKey,
+  scrollSeq,
 }: LensGridProps<TRow>) {
   const isGrouped = !!groups;
 
@@ -326,6 +334,18 @@ export function LensGrid<TRow>({
   });
 
   const virtualRows = virtualizer.getVirtualItems();
+
+  // Scroll to match when find navigates to a new row.
+  useEffect(() => {
+    if (scrollToRowKey == null || scrollSeq == null) return;
+    const idx = flatItems.findIndex(
+      (item) => item.kind === "row" && getRowKey(item.row) === scrollToRowKey
+    );
+    if (idx >= 0) virtualizer.scrollToIndex(idx, { align: "auto" });
+  // scrollSeq is the trigger; scrollToRowKey tells us which row.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scrollSeq, scrollToRowKey]);
+
 
   return (
     <div role="table" style={{ minWidth: totalWidth, width: "100%" }} className="text-sm">

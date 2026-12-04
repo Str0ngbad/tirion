@@ -87,3 +87,31 @@ Machine/Distribution pair). Routing column width already sizes new process
 names at runtime.
 
 ---
+
+---
+
+## Project View — Saved View Presets
+
+Saved view presets (named snapshots of column visibility, column order,
+routing mode, Show toggles, and Project Key state) are deferred. The owner
+will learn which shapes matter from real use before designing a preset system.
+"Gated assemblies with children" is a candidate preset worth evaluating once
+the view has been used in production.
+
+---
+
+## Project View — Toolbar Dashboard Signals for Flags
+
+A compact flag-count dashboard in the Project View toolbar (e.g., "3 blocked,
+2 DCF flags") is deferred to a polish pass. Requires deciding which counts are
+useful, how they interact with active filters, and the visual treatment.
+
+---
+
+## Project View — Blocker Dismissal
+
+Dismissing a blocked row from the pinned notification area (top of view) without
+resolving the underlying blocker is deferred to Workstream 3 when the pinned
+blocker area itself is built. The design intent: dismissal removes the row
+from the pinned area for the current user/session while the blocker remains
+open. Full dismissal persistence and multi-user behavior are TBD.

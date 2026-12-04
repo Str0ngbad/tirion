@@ -18,7 +18,6 @@ export type ShapedRow = ProjectViewRow & { indentDepth: number };
 export type ShapeRowsResult = {
   visibleRows: ShapedRow[];
   hiddenCount: number;
-  indentsEnabled: boolean;
 };
 
 /**
@@ -32,7 +31,6 @@ export type ShapeRowsResult = {
  * 4. PV-22: rows with isBlocked === true bypass ALL exclusion rules above.
  *
  * hiddenCount = number of rows excluded by rules 2–3 (not including blocked overrides).
- * indentsEnabled = true in 2b (BOM sort always active, no search/filter mode).
  */
 export function shapeRows(
   rows: ProjectViewRow[],
@@ -89,7 +87,7 @@ export function shapeRows(
     return { ...row, indentDepth: depth };
   });
 
-  return { visibleRows, hiddenCount, indentsEnabled: true };
+  return { visibleRows, hiddenCount };
 }
 
 export const DEFAULT_VIEW_SHAPING_STATE: ViewShapingState = {

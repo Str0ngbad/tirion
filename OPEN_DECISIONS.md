@@ -100,3 +100,27 @@ marked resolved and removed.
 - **What's being decided:** Where the "Open in Batch Editor" navigation link from Project View's Batch Context panel should route — no Batch Editor surface exists in Rev 1, and the link was removed from Project View scope pending this decision. The underlying intent is editing or creating active batches (distinct from initial production planning in the Batching Lens).
 - **Context:** The Batching Lens handles initial batch creation and planning (pre-Confirm). After batches are open/active (post-Confirm), there is no dedicated management surface for batch-level edits (priority, planned qty, member additions/removals). Whether this requires a separate Batch Editor surface, an expansion of the Batching Lens "Open Row" editing model, or a panel-only editing surface in Project View is TBD.
 - **Why deferred:** No Phase 9 workstream builds a Batch Editor surface. The link was removed from Project View rather than pointing nowhere. Decide at close of Phase 9 when the full management surface picture is clear.
+
+---
+
+## OD-7 — Anchor Step Filter Design in Project View
+
+- **Trigger:** Cycle 2c-2 (Anchor) — evaluate after seeing alignment in the
+  built view.
+- **What's being decided:** How anchor filters interact with BOM structure in
+  Project View. Two options:
+  1. **Dim-in-place:** rows without the anchor step are dimmed in their BOM
+     position (BOM structure preserved; non-anchor rows remain visible but
+     de-emphasized).
+  2. **BOM-preserving filter:** anchor filter matches plus their ancestors
+     and children are shown (a subtree view rather than a flat filtered list),
+     OR anchor filters are removed from Project View entirely and belong only
+     in Operations Lens.
+- **Context:** Project View's design principle is "never fragment BOM structure."
+  The original anchor-filter spec included anchor-relative filters (Anchor
+  Pending, Ready for Anchor, etc.) that narrow the row list to anchor matches.
+  Those filters are tree-fragmenting if implemented naively. The question is
+  whether a BOM-preserving anchor filter (show match + ancestors + children)
+  satisfies the use case, or whether the use case belongs in Operations Lens.
+- **Why deferred:** Requires seeing how anchor alignment looks in the built
+  view before committing to either approach.

@@ -3482,3 +3482,53 @@ live, state-bearing steps as circles — the shape difference is intentional
 (owner decision 2026-12-04)."
 
 ---
+## 2026-12-04 — Project View Preserves BOM Structure (Owner Decision)
+
+**Phase:** 9
+
+**Commit:** (Cycle 2c-1 commit — backfill after landing)
+
+**Deviates-From:** spec/project_view_spec.md (prior versions before this cycle)
+
+**Status:** Accepted — spec updated to match.
+
+**What changed:** The original spec included a Sort selector (alternative
+sort by Due Date), a Search Filter mode (narrows rows to matches), flag
+filters, and an indent toggle (indents on/off). All four were removed by
+owner decision in Cycle 2c-1.
+
+**Removals and their rationale:**
+
+- **Sort selector removed.** Project order is now fixed at: due date asc
+  (nulls last) → createdAt asc → projectId asc. Alternative sorts fragment
+  BOM trees, which breaks the view's core value. Sorting belongs to
+  Operations Lens.
+
+- **Search Filter mode removed.** Filter mode narrows the row list to matches,
+  fragmenting BOM structure (parents may not be visible). Replaced by Find
+  (Ctrl+F only), which navigates the existing list without changing membership.
+
+- **Flag filters removed.** Status-based or flag-based filters fragment the
+  tree. Cross-cutting flag views belong to Operations Lens.
+
+- **Indent toggle removed.** Indents always render in Project View because
+  the BOM structure is always intact. The on/off toggle was predicated on
+  Filter mode and sort fragmentation; with both removed, the toggle has no
+  valid "off" state.
+
+**Additional owner decisions captured this cycle:**
+
+- **Project order = due date.** Due date asc (nulls last), then createdAt,
+  then projectId. This replaces the prior createdAt-only ordering.
+
+- **Find behavior as built.** Ctrl+F, prev/next, "+N in hidden rows",
+  highlight without dimming non-matches, term resets each visit.
+
+- **Persistence scope.** Column visibility, column order, and routing mode
+  persist in localStorage per user. Find term and Show toggles do not.
+
+- **Pinned blocker area design.** Blocked rows appear both in their BOM
+  position (PV-22) AND in a pinned notification area at the top of the view.
+  Dismissal is a future feature. Build deferred to Workstream 3.
+
+---
