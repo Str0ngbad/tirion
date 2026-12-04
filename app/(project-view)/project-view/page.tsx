@@ -30,6 +30,10 @@ import type { ProjectViewRow, ProjectInfo, StatusSignal, RoutingStepInfo } from 
 import type { ShapedRow } from "@/lib/project-view/view-shaping";
 import { PROCESS_TYPE_META, type ProcessTypeKey } from "@/lib/process-types";
 import { stepVisual } from "@/lib/routing/step-visual";
+import {
+  computeCompactRoutingColWidth,
+  computeExpandedRoutingColWidth,
+} from "@/lib/routing/routing-column-width";
 import { PROJECT_COLOR_MAP } from "@/components/batching/project-chip";
 
 // ─── Column definitions ───────────────────────────────────────────────────────
@@ -102,12 +106,19 @@ function RoutingCompact({ steps }: { steps: RoutingStepInfo[] }) {
         const meta = PROCESS_TYPE_META[s.processName as ProcessTypeKey];
         const cssVar = meta ? `var(${meta.cssVar})` : "#9ca3af";
         return (
+          // Rounded-rectangle pill: same 3-layer design as RoutingPills/RoutingChip but no text.
+          // h-3.5 w-5 gives a clear 14×20px rectangle (wider than tall).
           <span
             key={s.workOrderStepId}
             title={`${s.processName} — ${s.state}`}
-            className={["h-3.5 w-3.5 rounded-sm shrink-0", stepVisual(s.state).compactPillClass].join(" ")}
-            style={{ backgroundColor: cssVar }}
-          />
+            className={[
+              "relative inline-flex shrink-0 overflow-hidden rounded-sm border h-3.5 w-5",
+              stepVisual(s.state).compactPillClass,
+            ].join(" ")}
+          >
+            <span className="absolute inset-0" style={{ backgroundColor: cssVar }} />
+            <span className="absolute inset-0 left-[4px] rounded-l-sm bg-card" />
+          </span>
         );
       })}
     </div>
@@ -135,7 +146,8 @@ function RoutingExpanded({ steps }: { steps: RoutingStepInfo[] }) {
           >
             <span className="absolute inset-0" style={{ backgroundColor: cssVar }} />
             <span className="absolute inset-0 left-[4px] rounded-l-sm bg-card" />
-            <span className="relative pl-2 pr-1 py-0.5">{s.processName}</span>
+            {/* text-foreground prevents inheriting white text from assembly rows in light mode */}
+            <span className="relative pl-2 pr-1 py-0.5 text-foreground">{s.processName}</span>
           </span>
         );
       })}
@@ -300,13 +312,22 @@ export default function ProjectViewPage() {
 
   const projects = useMemo(() => data?.projects ?? [], [data]);
 
-  // Dynamic routing column width: maxSteps × estimated chip width + gaps (B6)
+  // Routing column width — deterministic, no DOM measurement while scrolling.
+  // Compact: constants from pill geometry (w-5 h-3.5, gap-0.5, ring outset, px-3 cell pad).
+  // Expanded: canvas measureText per process name, cached by name so a newly added
+  //   ProcessType is handled automatically; no hardcoded process list.
   const routingColWidth = useMemo(() => {
-    const maxSteps = visibleRows.reduce((m, r) => Math.max(m, r.routingGrid.length), 0);
-    if (maxSteps === 0) return 60;
-    return routingMode === "Compact"
-      ? Math.max(60, maxSteps * 16 + 4)   // 14px pill + 2px gap each
-      : Math.max(80, maxSteps * 72 + 4);  // ~70px chip + 2px gap each
+    if (routingMode === "Compact") {
+      const maxSteps = visibleRows.reduce((m, r) => Math.max(m, r.routingGrid.length), 0);
+      return computeCompactRoutingColWidth(maxSteps);
+    }
+    // Expanded: measure each distinct process name once via canvas.
+    // canvas.getContext only runs client-side; this useMemo is in a "use client" component.
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return 120; // fallback if canvas unavailable
+    ctx.font = "500 10px ui-sans-serif, system-ui, sans-serif";
+    return computeExpandedRoutingColWidth(visibleRows, (name) => ctx.measureText(name).width);
   }, [visibleRows, routingMode]);
 
   const visibleColumns = useMemo(() => {
@@ -409,11 +430,9 @@ export default function ProjectViewPage() {
         );
       }
       case "partName":
-        return (
-          <span className="truncate max-w-[200px] inline-block text-xs">
-            {row.partName}
-          </span>
-        );
+        // block (not inline-block) truncates correctly within the cell's fixed width
+        // without the baseline-shift that inline-block causes in a non-flex cell.
+        return <span className="block truncate text-xs">{row.partName}</span>;
       case "type":
         return (
           <span className={`text-xs ${row.partType === "Assembly" ? "text-muted-foreground" : ""}`}>
