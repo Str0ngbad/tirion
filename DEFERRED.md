@@ -108,6 +108,16 @@ useful, how they interact with active filters, and the visual treatment.
 
 ---
 
+## Project View — Batch Member Expansion Detail Polish
+
+Owner wants a small pass on the batch member rows' content and layout. The current
+expansion shows WO-id, part number, demand, top-level ref, and parent part number.
+Candidates for the polish pass: add status signal, add routing compact pills,
+tighten the row height, consider clickable rows that open the detail panel for
+the member WO. Deferred until the view has seen real use.
+
+---
+
 ## Project View — Blocker Dismissal
 
 Dismissing a blocked row from the pinned notification area (top of view) without

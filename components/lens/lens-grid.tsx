@@ -341,7 +341,7 @@ export function LensGrid<TRow>({
     const idx = flatItems.findIndex(
       (item) => item.kind === "row" && getRowKey(item.row) === scrollToRowKey
     );
-    if (idx >= 0) virtualizer.scrollToIndex(idx, { align: "auto" });
+    if (idx >= 0) virtualizer.scrollToIndex(idx, { align: "center" });
   // scrollSeq is the trigger; scrollToRowKey tells us which row.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scrollSeq, scrollToRowKey]);
@@ -449,6 +449,8 @@ export function LensGrid<TRow>({
             <div
               key={key}
               role="row"
+              ref={virtualizer.measureElement}
+              data-index={virtualRow.index}
               onClick={() => onRowClick(row)}
               style={{
                 position: "absolute",

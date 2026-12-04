@@ -42,6 +42,7 @@ import { CURRENT_USER_ID } from "@/lib/api/client";
 // ─── localStorage persistence ─────────────────────────────────────────────────
 
 const PREFS_KEY = `pv_prefs_${CURRENT_USER_ID}`;
+const SESSION_PANEL_KEY = `pv_panel_wo_${CURRENT_USER_ID}`;
 
 type PersistedPrefs = {
   visibleCols: string[];
@@ -67,7 +68,7 @@ const PV_COLUMNS: LensColumnMeta[] = [
   { id: "partNumber",       label: "Part #",           width: 140, align: "left",   sortable: false, filterable: false, dataType: "text"    },
   { id: "partName",         label: "Part Name",        width: 200, align: "left",   sortable: false, filterable: false, dataType: "text"    },
   { id: "type",             label: "Type",             width: 70,  align: "left",   sortable: false, filterable: false, dataType: "text"    },
-  { id: "demand",           label: "Demand",           width: 80,  align: "right",  sortable: false, filterable: false, dataType: "numeric" },
+  { id: "demand",           label: "Qty",              width: 55,  align: "right",  sortable: false, filterable: false, dataType: "numeric" },
   { id: "planned",          label: "Planned",          width: 70,  align: "right",  sortable: false, filterable: false, dataType: "numeric" },
   { id: "status",           label: "Status",           width: 160, align: "left",   sortable: false, filterable: false, dataType: "text"    },
   { id: "routing",          label: "Routing",          width: 220, align: "left",   sortable: false, filterable: false, dataType: "text",    noMenu: true },
@@ -321,25 +322,13 @@ function ProjectViewContent() {
   const [openEntity, setOpenEntity] = useState<DetailPanelEntity | null>(null);
   const [openEntityInitialSection, setOpenEntityInitialSection] = useState<string | undefined>(undefined);
   const [shapingState, setShapingState] = useState<ViewShapingState>(DEFAULT_VIEW_SHAPING_STATE);
-  const [routingMode, setRoutingMode] = useState<RoutingMode>(() => {
-    const p = loadPrefs();
-    return p.routingMode ?? "Compact";
-  });
-  const [visibleCols, setVisibleCols] = useState<Set<string>>(() => {
-    const p = loadPrefs();
-    if (!p.visibleCols) return DEFAULT_VISIBLE;
-    // Filter out unknown column ids from older saved state
-    const known = new Set(PV_COLUMNS.map((c) => c.id));
-    return new Set(p.visibleCols.filter((id) => known.has(id)));
-  });
-  const [columnOrder, setColumnOrder] = useState<string[]>(() => {
-    const p = loadPrefs();
-    if (!p.columnOrder) return PV_COLUMNS.map((c) => c.id);
-    // Ensure all current columns are present (append new ones at end)
-    const saved = p.columnOrder.filter((id) => PV_COLUMNS.some((c) => c.id === id));
-    const missing = PV_COLUMNS.map((c) => c.id).filter((id) => !saved.includes(id));
-    return [...saved, ...missing];
-  });
+  // Prefs are loaded from localStorage in a useEffect (not in useState initializers)
+  // so that the SSR render and the client first render use the same defaults, avoiding
+  // hydration mismatches and preventing the save effect from overwriting stored prefs on mount.
+  const [prefsLoaded, setPrefsLoaded] = useState(false);
+  const [routingMode, setRoutingMode] = useState<RoutingMode>("Compact");
+  const [visibleCols, setVisibleCols] = useState<Set<string>>(DEFAULT_VISIBLE);
+  const [columnOrder, setColumnOrder] = useState<string[]>(() => PV_COLUMNS.map((c) => c.id));
   const [expandedBatchRows, setExpandedBatchRows] = useState<Set<number>>(new Set());
 
   // ─── Find state ─────────────────────────────────────────────────────────────
@@ -351,15 +340,34 @@ function ProjectViewContent() {
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
-  // ─── Persist preferences ───────────────────────────────────────────────────
+  // ─── Preferences: load then persist ───────────────────────────────────────
+  // Load from localStorage after mount (client-only). The save effect is guarded
+  // by prefsLoaded so it never fires until after the load, preventing stored
+  // prefs from being overwritten with defaults on the first render.
   useEffect(() => {
+    const p = loadPrefs();
+    if (p.routingMode) setRoutingMode(p.routingMode);
+    if (p.visibleCols) {
+      const known = new Set(PV_COLUMNS.map((c) => c.id));
+      setVisibleCols(new Set(p.visibleCols.filter((id) => known.has(id))));
+    }
+    if (p.columnOrder) {
+      const saved = p.columnOrder.filter((id) => PV_COLUMNS.some((c) => c.id === id));
+      const missing = PV_COLUMNS.map((c) => c.id).filter((id) => !saved.includes(id));
+      setColumnOrder([...saved, ...missing]);
+    }
+    setPrefsLoaded(true);
+  }, []);
+
+  useEffect(() => {
+    if (!prefsLoaded) return;
     const prefs: PersistedPrefs = {
       visibleCols: [...visibleCols],
       columnOrder,
       routingMode,
     };
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
-  }, [visibleCols, columnOrder, routingMode]);
+  }, [prefsLoaded, visibleCols, columnOrder, routingMode]);
 
   // ─── Deep link: ?project=<id> isolates that project on first load ──────────
   const deepLinkApplied = useRef(false);
@@ -377,6 +385,22 @@ function ProjectViewContent() {
     deepLinkApplied.current = true;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data?.projects]);
+
+  // ─── Restore panel from sessionStorage when data first loads ──────────────
+  const panelRestored = useRef(false);
+  useEffect(() => {
+    if (panelRestored.current) return;
+    if (!data?.data) return;
+    panelRestored.current = true;
+    try {
+      const v = sessionStorage.getItem(SESSION_PANEL_KEY);
+      if (!v) return;
+      const woId = parseInt(v, 10);
+      if (!isNaN(woId) && data.data.some((r) => r.workOrderId === woId)) {
+        setOpenEntity({ type: "workOrder", id: woId });
+      }
+    } catch {}
+  }, [data?.data]);
 
   const rawRows = useMemo(() => data?.data ?? [], [data]);
 
@@ -422,11 +446,21 @@ function ProjectViewContent() {
     return [...visible].sort((a, b) => columnOrder.indexOf(a.id) - columnOrder.indexOf(b.id));
   }, [visibleCols, columnOrder, routingColWidth]);
 
+  const closePanel = useCallback(() => {
+    setOpenEntity(null);
+    try { sessionStorage.removeItem(SESSION_PANEL_KEY); } catch {}
+  }, []);
+
   const handleRowClick = useCallback((row: ProjectViewRow) => {
     const entity: DetailPanelEntity = { type: "workOrder", id: row.workOrderId };
-    setOpenEntity((prev) =>
-      prev?.type === "workOrder" && prev.id === row.workOrderId ? null : entity
-    );
+    setOpenEntity((prev) => {
+      if (prev?.type === "workOrder" && prev.id === row.workOrderId) {
+        try { sessionStorage.removeItem(SESSION_PANEL_KEY); } catch {}
+        return null;
+      }
+      try { sessionStorage.setItem(SESSION_PANEL_KEY, String(row.workOrderId)); } catch {}
+      return entity;
+    });
     setOpenEntityInitialSection(undefined);
   }, []);
 
@@ -460,6 +494,7 @@ function ProjectViewContent() {
     });
     // Open panel at Batch Context
     setOpenEntity({ type: "workOrder", id: row.workOrderId });
+    try { sessionStorage.setItem(SESSION_PANEL_KEY, String(row.workOrderId)); } catch {}
     setOpenEntityInitialSection("section-batch");
   }, []);
 
@@ -653,10 +688,11 @@ function ProjectViewContent() {
     const classes: string[] = [];
     if (row.partType === "Assembly") {
       classes.push("bg-zinc-700 text-white dark:bg-zinc-600 dark:font-semibold");
-      // 4px teal left edge; blocked red edge wins (applied below)
-      if (!row.isBlocked) classes.push("border-l-4 border-l-teal-500");
+      // 4px teal left edge via ::before so row content area is unaffected (no border-l shift).
+      // blocked red edge wins (applied below).
+      if (!row.isBlocked) classes.push("pv-edge-teal");
     }
-    if (row.isBlocked) classes.push("border-l-4 border-l-destructive");
+    if (row.isBlocked) classes.push("pv-edge-destructive");
     if (row.status === "Cancelled") classes.push("opacity-40");
     if (row.status === "Complete") classes.push("opacity-60");
     if (row.status === "Unreleased") classes.push("text-muted-foreground/70");
@@ -668,7 +704,7 @@ function ProjectViewContent() {
   return (
     <div
       className="flex h-screen overflow-hidden bg-background"
-      onClick={() => setOpenEntity(null)}
+      onClick={closePanel}
     >
       <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
         {/* Toolbar */}
@@ -899,7 +935,7 @@ function ProjectViewContent() {
           <DetailPanel
             entity={openEntity}
             surface="management"
-            onClose={() => setOpenEntity(null)}
+            onClose={closePanel}
             initialSectionId={openEntityInitialSection}
           />
         </div>
