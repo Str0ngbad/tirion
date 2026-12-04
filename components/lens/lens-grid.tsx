@@ -331,6 +331,18 @@ export function LensGrid<TRow>({
       return 33;
     },
     overscan: 10,
+    // Stable identity keys so measurements follow the item, not its index.
+    // Without this, inserting/removing expansion items shifts all subsequent
+    // indices and rows inherit cached measurements from whatever previously sat
+    // at the same index (e.g. a 33px row inherits a 100px expansion height).
+    getItemKey: (index) => {
+      const item = flatItems[index];
+      if (!item) return index;
+      if (item.kind === "row") return String(getRowKey(item.row));
+      if (item.kind === "expansion") return `${String(getRowKey(item.row))}:expansion`;
+      if (item.kind === "header") return `header:${item.group.key}`;
+      return index;
+    },
   });
 
   const virtualRows = virtualizer.getVirtualItems();
