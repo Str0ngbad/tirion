@@ -9,6 +9,15 @@ Entries are ordered most recent first.
 
 ---
 
+## Project View — "View in Project View" Shortcut from WO Detail Panel
+
+**Held for:** Rev 1.5+
+**Raised:** 2026-12-04, Project View feature branch
+
+"View in Project View" from the WO detail panel — opens Project View isolated to the WO's project, scrolled to and selecting the WO, with its panel open. Composition of existing pieces (project deep link, panel restore, find-scroll). Fits ADR-013. Owner considering; not scheduled.
+
+---
+
 ## WO-Level Delay Awareness (PM Downstream-Impact Signal)
 
 **Held for:** Phase 9 / Rev 1.5+
