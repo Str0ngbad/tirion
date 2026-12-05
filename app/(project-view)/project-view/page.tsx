@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useProjectViewData, usePatchWorkOrderPriority, usePatchWorkOrderVendor, usePatchStepSubStatus } from "@/lib/api/project-view";
 import { useVendors } from "@/lib/api/vendors";
 import { apiFetch } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/client-error";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -819,7 +820,10 @@ function ProjectViewContent() {
         }
       },
       onError: (err) => {
-        toast.error(err instanceof Error ? err.message : "Failed to update priority");
+        const msg = err instanceof ApiError && err.errorCode === "VALIDATION_ERROR"
+          ? ((err.details as { issues?: { message: string }[] })?.issues?.[0]?.message ?? err.message)
+          : (err instanceof Error ? err.message : "Failed to update priority");
+        toast.error(msg);
       },
     });
   }, [patchPriority]);
@@ -865,18 +869,12 @@ function ProjectViewContent() {
   const findInputRef = useRef<HTMLInputElement>(null);
 
   // ─── Anchor state (sessionStorage only — not persisted across sessions per AF-10) ──
-  const [anchorCode, setAnchorCode] = useState<string | null>(() => {
-    if (typeof window === "undefined") return null;
-    try { return sessionStorage.getItem(SESSION_ANCHOR_KEY) ?? null; } catch { return null; }
-  });
-
-  const [anchorFilter, setAnchorFilter] = useState<AnchorFilter>(() => {
-    if (typeof window === "undefined") return "Pending";
-    try {
-      const stored = sessionStorage.getItem(SESSION_ANCHOR_FILTER_KEY);
-      return (ANCHOR_FILTERS.includes(stored as AnchorFilter) ? stored : "Pending") as AnchorFilter;
-    } catch { return "Pending"; }
-  });
+  // Initialized to defaults (not sessionStorage) so that the SSR render and the
+  // client first render agree, avoiding hydration mismatches. The load effect
+  // below reads sessionStorage after mount and guards saves until loaded.
+  const [anchorLoaded, setAnchorLoaded] = useState(false);
+  const [anchorCode, setAnchorCode] = useState<string | null>(null);
+  const [anchorFilter, setAnchorFilter] = useState<AnchorFilter>("Pending");
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
@@ -909,16 +907,30 @@ function ProjectViewContent() {
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
   }, [prefsLoaded, visibleCols, columnOrder, routingMode]);
 
+  // Load anchor state from sessionStorage after mount (client-only).
   useEffect(() => {
+    try {
+      const code = sessionStorage.getItem(SESSION_ANCHOR_KEY) ?? null;
+      const rawFilter = sessionStorage.getItem(SESSION_ANCHOR_FILTER_KEY);
+      const filter = (ANCHOR_FILTERS.includes(rawFilter as AnchorFilter) ? rawFilter : "Pending") as AnchorFilter;
+      setAnchorCode(code);
+      setAnchorFilter(filter);
+    } catch {}
+    setAnchorLoaded(true);
+  }, []);
+
+  useEffect(() => {
+    if (!anchorLoaded) return;
     try {
       if (anchorCode) sessionStorage.setItem(SESSION_ANCHOR_KEY, anchorCode);
       else sessionStorage.removeItem(SESSION_ANCHOR_KEY);
     } catch {}
-  }, [anchorCode]);
+  }, [anchorLoaded, anchorCode]);
 
   useEffect(() => {
+    if (!anchorLoaded) return;
     try { sessionStorage.setItem(SESSION_ANCHOR_FILTER_KEY, anchorFilter); } catch {}
-  }, [anchorFilter]);
+  }, [anchorLoaded, anchorFilter]);
 
   // ─── Deep link: ?project=<id> isolates that project on first load ──────────
   const deepLinkApplied = useRef(false);
@@ -985,12 +997,12 @@ function ProjectViewContent() {
   // Validate stored anchor code once processTypes arrive — old sessions stored names, not codes.
   const anchorValidated = useRef(false);
   useEffect(() => {
-    if (!data?.processTypes || anchorValidated.current) return;
+    if (!anchorLoaded || !data?.processTypes || anchorValidated.current) return;
     anchorValidated.current = true;
     if (!anchorCode) return;
     const validCodes = new Set(data.processTypes.map((pt) => pt.processCode));
     if (!validCodes.has(anchorCode)) setAnchorCode(null);
-  }, [data?.processTypes, anchorCode]);
+  }, [anchorLoaded, data?.processTypes, anchorCode]);
 
   // Routing column width — deterministic, no DOM measurement while scrolling.
   // Compact: constants from pill geometry (w-5 h-3.5, gap-0.5, ring outset, px-3 cell pad).
@@ -1026,7 +1038,7 @@ function ProjectViewContent() {
 
   const visibleColumns = useMemo(() => {
     const anchorName = anchorCode
-      ? (anchorOptions.find((o) => o.code === anchorCode)?.name ?? anchorCode)
+      ? (anchorOptions.find((o) => o.code === anchorCode)?.name ?? null)
       : null;
     const routingLabel = anchorName ? `Routing · ${anchorName}` : "Routing";
     const visible = PV_COLUMNS.map((c) =>
@@ -1380,9 +1392,7 @@ function ProjectViewContent() {
                       : "bg-background text-muted-foreground hover:text-foreground",
                   ].join(" ")}
                 >
-                  Anchor: {anchorCode
-                    ? (anchorOptions.find((o) => o.code === anchorCode)?.name ?? anchorCode)
-                    : "None"}
+                  Anchor: {(anchorCode && anchorOptions.find((o) => o.code === anchorCode)?.name) || "None"}
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="w-40">
