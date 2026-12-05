@@ -22,6 +22,22 @@ const TERMINAL_STEP_STATES = new Set<StepState>(["Complete", "Skipped"]);
 // States for "Ready for Anchor" filter
 const READY_ANCHOR_STATES = new Set<StepState>(["Ready", "Started", "Blocked"]);
 
+// Display labels map spec names (AF filter table) to the short enum values used
+// in the UI. UI shows spec-vocabulary labels; internal code uses short keys.
+export const ANCHOR_FILTER_LABELS: Record<AnchorFilter, string> = {
+  None: "None",
+  Includes: "Includes Anchor",
+  Pending: "Anchor Pending",
+  "Ready for Anchor": "Ready for Anchor",
+  "Waiting for Anchor": "Waiting for Anchor",
+};
+
+// "Ready for Anchor" and "Waiting for Anchor" are keyed off the anchored step's
+// own state rather than an explicit prerequisite scan. This is equivalent to the
+// spec's predecessor-completion definition ONLY because the state model enforces
+// Waiting ⟺ a prerequisite is incomplete (guaranteed by the completeStepAndAdvance
+// step-order guard / StepOrderViolationError, and the Open-transition fix d7c7318).
+// See spec/anchor_filter_spec.md AF-7/AF-8.
 function rowMatchesAnchorFilter(
   row: ProjectViewRow,
   anchorCode: string,

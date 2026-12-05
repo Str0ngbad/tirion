@@ -116,13 +116,15 @@ multiple.
 
 Five filter options in Rev 1:
 
-| Filter | Definition |
-|--------|------------|
-| None | No anchor-relative filtering. Default. Rows shown per other view filters |
-| Anchor Pending | Anchored step exists on this WO and is not Complete (Waiting / Ready / Started / Blocked). Excludes Skipped and Complete |
-| Ready for Anchor | All prerequisites for the anchored step are Complete or Skipped. The anchored step itself is in Ready, Started, or Blocked state (explicitly NOT Waiting) |
-| Waiting for Anchor | Anchored step exists on this WO and at least one prerequisite step is not Complete or Skipped. The anchored step itself is in Waiting state |
-| Includes Anchor | Anchored process appears anywhere in this WO's routing, regardless of state. Broadest filter |
+| Filter (UI display label) | Internal enum key | Definition |
+|--------------------------|-------------------|------------|
+| None | `None` | No anchor-relative filtering. Default. Rows shown per other view filters |
+| Anchor Pending | `Pending` | Anchored step exists on this WO and is not Complete (Waiting / Ready / Started / Blocked). Excludes Skipped and Complete |
+| Ready for Anchor | `Ready for Anchor` | All prerequisites for the anchored step are Complete or Skipped. The anchored step itself is in Ready, Started, or Blocked state (explicitly NOT Waiting) |
+| Waiting for Anchor | `Waiting for Anchor` | Anchored step exists on this WO and at least one prerequisite step is not Complete or Skipped. The anchored step itself is in Waiting state |
+| Includes Anchor | `Includes` | Anchored process appears anywhere in this WO's routing, regardless of state. Broadest filter |
+
+UI display labels are mapped via `ANCHOR_FILTER_LABELS` in `lib/project-view/view-shaping.ts`. The short enum keys (`Pending`, `Includes`) are internal; the UI renders the full spec vocabulary.
 
 ### Filter Taxonomy
 

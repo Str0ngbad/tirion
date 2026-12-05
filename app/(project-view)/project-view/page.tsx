@@ -6,6 +6,7 @@ import { useProjectViewData } from "@/lib/api/project-view";
 import {
   shapeRows,
   DEFAULT_VIEW_SHAPING_STATE,
+  ANCHOR_FILTER_LABELS,
   type ViewShapingState,
   type AnchorFilter,
 } from "@/lib/project-view/view-shaping";
@@ -1091,7 +1092,7 @@ function ProjectViewContent() {
                     type="button"
                     className="flex items-center gap-1 px-2 py-1 text-xs rounded-md border border-primary/30 bg-primary/10 text-primary hover:bg-primary/15 transition-colors"
                   >
-                    Filter: {anchorFilter}
+                    Filter: {ANCHOR_FILTER_LABELS[anchorFilter]}
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" className="w-48">
@@ -1101,7 +1102,7 @@ function ProjectViewContent() {
                       onSelect={() => setAnchorFilter(f)}
                       className={anchorFilter === f ? "font-medium" : ""}
                     >
-                      {f}
+                      {ANCHOR_FILTER_LABELS[f]}
                     </DropdownMenuItem>
                   ))}
                 </DropdownMenuContent>
