@@ -144,7 +144,7 @@ are anchor-eligible.
 - None
 - Anchor Pending
 - Ready for Anchor
-- Blocked for Anchor
+- Waiting for Anchor
 - Includes Anchor
 
 See `anchor_filter_spec.md` for full filter taxonomy.

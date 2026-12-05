@@ -105,13 +105,14 @@ marked resolved and removed.
 
 ## OD-7 — Anchor Step Filter Design in Project View
 
-- **Trigger:** Cycle 2c-2 (Anchor) — evaluate after seeing alignment in the
-  built view.
+- **Trigger:** Cycle 2c-2b — after anchor alignment (Cycle 2c-2a) is built
+  and visible.
 - **What's being decided:** How anchor filters interact with BOM structure in
   Project View. Two options:
   1. **Dim-in-place:** rows without the anchor step are dimmed in their BOM
      position (BOM structure preserved; non-anchor rows remain visible but
-     de-emphasized).
+     de-emphasized). Already built for the no-filter case in Cycle 2c-2a —
+     unaligned rows render at `opacity-40`.
   2. **BOM-preserving filter:** anchor filter matches plus their ancestors
      and children are shown (a subtree view rather than a flat filtered list),
      OR anchor filters are removed from Project View entirely and belong only
@@ -122,5 +123,16 @@ marked resolved and removed.
   Those filters are tree-fragmenting if implemented naively. The question is
   whether a BOM-preserving anchor filter (show match + ancestors + children)
   satisfies the use case, or whether the use case belongs in Operations Lens.
-- **Why deferred:** Requires seeing how anchor alignment looks in the built
-  view before committing to either approach.
+- **Owner use case (Blackening example):** Anchor Blacken across selected
+  projects to see what still needs blackening — load planning for an outside
+  vendor. Read the Machine pills before the anchor to see which of those still
+  need machining. This is a cross-WO grouping and planning question, not a
+  step-focused drill-down.
+- **Rev 2 compound-anchor wishlist:** "Needs Blacken AND still needs Machine"
+  as a compound filter is the natural next step (find all WOs that still need
+  both a named pre-step and the anchor). That is a Rev 2 feature; note here as
+  context for the filter-design decision.
+- **Why deferred:** Anchor alignment (Cycle 2c-2a) built dim-in-place for the
+  unfiltered case. The decision about filter-narrowing (which approach, or
+  Operations Lens only) is deferred until the owner has seen the built
+  alignment and can evaluate whether dim-in-place fully satisfies the use case.

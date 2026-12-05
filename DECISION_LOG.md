@@ -102,3 +102,19 @@ portfolio document is built from this retrospectively.
 - `docs/adr/ADR-008-manual-user-selection.md` — status note added pointing to ADR-016
 - `BUILD_ROADMAP.md §"Authentication and authorization"` — auth line updated to reference ADR-016
 - Affected files: `lib/api/client.ts`, `app/api/v1/assembly/wos/[id]/flag/resolve/route.ts`, `app/api/v1/purchasing/wos/[id]/vendor/route.ts`, `components/detail-panel/sections/panel-definition-flags.tsx`, `components/detail-panel/sections/panel-process-section.tsx`
+
+
+---
+
+## Entry 8 — Anchor filters: BOM-preserving, default Pending (OD-7 resolved)
+
+**Decision:** Anchor filters in Project View preserve BOM context (not flat exclusion). A row is visible when it matches the filter OR when any descendant matches; non-matching kept ancestors display `opacity-40` context dimming. Default filter on anchor selection is Pending (not None). Operations Lens keeps the flat (excluding) filter behavior.
+
+**Reasoning (Blackening example):** When anchoring on Blacken with Pending filter, the owner wants to see all parts that still need Blackening — including top-level assemblies that parent those parts, so they can read the Machine pills (pre-steps) to know what still needs machining before each part can be blackened. A flat filter that showed only the Blacken-matched WOs would strip that BOM context. The management surface cannot answer "how close is this assembly to ready" without its parent rows visible. The None default was superseded because the useful anchor state is "in-flight at this step" (Pending), not "every row with this process regardless of state." Default Pending surfaces the most actionable subset immediately.
+
+**Receipt:**
+- `DEVIATIONS.md` 2026-12-04 entry "Anchor filters: BOM-preserving, default Pending"
+- `lib/project-view/view-shaping.ts` — `AnchorFilter` type, BOM-preserving `shapeRows` stage
+- `tests/view-shaping.test.ts` — 21 tests for filter membership and ancestor logic
+- `spec/project_view_spec.md` Anchor View section — filter table, BOM-preserving rule, Ops Lens difference
+- Dev data: BLACKEN+Pending → 24 match / 9 context / 135 hidden; MACHINE+Ready for Anchor → 17 / 14 / 137 (default view, Open WOs only)

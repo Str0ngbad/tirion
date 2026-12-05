@@ -3532,3 +3532,175 @@ owner decision in Cycle 2c-1.
   Dismissal is a future feature. Build deferred to Workstream 3.
 
 ---
+## 2026-12-04 — Anchor Alignment Decisions (Cycle 2c-2a)
+
+**Commit:** 9a479b5
+**Deviates from:** `spec/anchor_filter_spec.md`, `spec/project_view_spec.md` (Anchor View section as originally written)
+**Phase:** 9 (Project View)
+
+**Owner decisions recorded:**
+
+- **Anchor is a grouping/planning tool, not step focus.** Original spec framed
+  anchoring as a step-focused view; owner confirmed the intent is cross-WO
+  grouping. Example: anchor Blacken to plan an outside vendor; read Machine
+  pills before it to see what still needs machining.
+
+- **Occurrence rule for repeated processes.** Spec was silent on repeated-process
+  routings. Owner decision: align the FIRST occurrence that is not Complete or
+  Skipped; if all occurrences are terminal, align the LAST. Zero repeated-process
+  WOs exist in the initial Rev 1 data set (confirmed by DB query before build).
+
+- **Detail panel step selection unchanged by anchoring.** Spec did not specify;
+  owner confirmed it should still default to the active step. Gating steps are
+  usually what the owner investigates.
+
+- **No anchor filters in Cycle 2c-2a.** Anchor filters deferred to Cycle 2c-2b
+  per OD-7. Anchor-only build ships first so the owner can evaluate alignment
+  before committing to filter-interaction design.
+
+- **Emphasis: band + guide, NOT ring.** Ring = Active state indicator (existing
+  convention). Anchor emphasis uses a faint `bg-primary/[0.08]` band behind the
+  anchor slot + a `bg-primary/20` 1px guide line at slot center.
+
+- **SessionStorage for anchor state (not localStorage).** Per AF-10: anchor
+  selection survives page reload within the session but does not persist across
+  browser sessions.
+
+
+## 2026-12-04 — No anchor filters; emphasis band not ring; occurrence rule added; sessionStorage only
+
+**Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
+**Spec section:** spec/anchor_filter_spec.md
+**Discovered by:** Owner decisions at Cycle 2c-2a prompt time (2026-12-04)
+**Status:** Resolved — owner decisions captured, spec updated
+**Commit:** 9a479b54f75bc95f31cd534cb7c7d59eba4f41f4
+
+### What was discovered
+
+The original anchor_filter_spec.md framed anchor as a step-focused tool and
+included anchor filters in scope for the first anchor cycle. Owner decisions
+diverged: anchor is a grouping/planning tool (not step focus); filters deferred
+to OD-7; emphasis should be a band+guide (not a ring, which is the Active
+state indicator); occurrence rule for repeated processes was unspecified;
+sessionStorage (not localStorage) is the correct persistence for anchor state.
+
+### Resolution
+
+Owner decisions recorded in DEVIATIONS entry (line 3535) and the auto-stub
+above is linked to it. spec/project_view_spec.md Anchor View section rewritten
+as built. OPEN_DECISIONS.md OD-7 updated with Blackening example and Rev 2
+compound-anchor wishlist.
+
+### Files affected
+
+`lib/routing/anchor-layout.ts` (new), `tests/anchor-layout.test.ts` (new),
+`app/(project-view)/project-view/page.tsx`, `spec/project_view_spec.md`,
+`OPEN_DECISIONS.md`, `DEVIATIONS.md`
+
+### Tests reconciled?
+
+22 anchor-layout tests added covering occurrence rule, layout splits, compact
+slot math, expanded width math with arbitrary process name. tsc clean; 499
+pass.
+
+---
+## 2026-12-04 — Anchor filters: BOM-preserving, default Pending (OD-7 resolved)
+
+**Commit:** (this commit)
+**Deviates from:** `spec/project_view_spec.md` (Anchor View section prior to this entry), `spec/anchor_filter_spec.md` (AF-8 exclusion behavior, None default)
+**Phase:** 9 (Project View)
+
+**Owner decisions recorded (2026-12-04):**
+
+- **BOM-preserving filter (not flat exclusion).** The original AF-8 specified
+  a flat excluding filter — rows that do not match are hidden. Owner decision:
+  Project View preserves BOM context. A row is kept if it matches OR if any
+  descendant matches. Non-matching ancestors are kept as context (`opacity-40`).
+  This aligns with the Design Principle ("Project View never fragments BOM
+  structure") and was the correct behavior for the management surface.
+
+- **Default filter = Pending (not None).** Original spec defaulted to None on
+  anchor selection. Owner decision: Pending is the useful default — it shows
+  all in-flight work at that anchor step. None (all rows, unanchored dimmed) is
+  still available but not the default.
+
+- **Filter set confirmed.** Five filters built as specified:
+  None | Includes | Pending | Ready for Anchor | Waiting for Anchor.
+  State membership: Ready for Anchor = {Ready, Started, Blocked};
+  Waiting for Anchor = {Waiting}; Pending = not {Complete, Skipped}.
+  ("Blocked for Anchor" renamed to "Waiting for Anchor" to avoid confusion
+  with the Blocker entity and to mirror the exact step state tested.)
+
+- **Operations Lens keeps flat filter.** Ops Lens is process-organized; flat
+  excluding behavior is correct there. The BOM-preserving rule is specific to
+  Project View.
+
+- **PV-22 blocked rows override filter.** Blocked rows are always kept, never
+  marked context, regardless of filter or anchor state.
+
+- **Anchor band and guide line removed (AF-11).** Original spec/AF-11 called
+  for a visual emphasis treatment on the anchor slot (band + guide line).
+  Owner decision: not visible and not needed — vertical alignment alone
+  identifies the anchor. Elements deleted; `COMPACT_RING_OUTSET` import removed.
+  AF-11 updated: "The anchored step is identified by vertical alignment; no
+  additional emphasis treatment in Rev 1."
+
+### Resolution
+
+OD-7 closed. DECISION_LOG Entry 8 added. `spec/project_view_spec.md` Anchor
+View section updated with filter table, BOM-preserving rule, and Ops Lens
+difference. `lib/project-view/view-shaping.ts` and `tests/view-shaping.test.ts`
+implement the logic. UI filter dropdown wired beside anchor selector.
+
+### Dev data verification (default view — Open WOs only)
+
+BLACKEN + Pending: 168 raw-visible → 24 matching, 9 context ancestors, 135 hidden
+MACHINE + Ready for Anchor: 168 raw-visible → 17 matching, 14 context ancestors, 137 hidden
+
+### Files affected
+
+`lib/project-view/view-shaping.ts`, `tests/view-shaping.test.ts`,
+`tests/project-view-view-shaping.test.ts`, `app/(project-view)/project-view/page.tsx`,
+`spec/project_view_spec.md`, `DECISION_LOG.md`, `DEVIATIONS.md`
+
+### Tests reconciled?
+
+21 view-shaping tests added covering all 5 filter memberships, BOM-preserving
+ancestor logic (grandchild match, non-matching sibling leaf, toggle-hidden
+ancestor not resurrected), PV-22 blocked override, and hiddenCount accumulation.
+Prior view-shaping tests updated to include `anchor: null` in explicit state.
+tsc clean; 527 tests pass.
+
+---
+
+## 2026-12-04 — Anchor filters BOM-preserving, default Pending (not None); amends AF-8
+
+**Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
+**Spec section:** spec/project_view_spec.md, spec/anchor_filter_spec.md
+**Discovered by:** Owner decisions 2026-12-04 (OD-7 resolution)
+**Status:** Resolved — see hand-written entry immediately above (line ~3607)
+**Commit:** e7320f5f7fce53b4cd925451550e3b2cb97c725d
+
+### What was discovered
+
+AF-8 specified flat (excluding) filter behavior and a None default on anchor
+selection. Owner decided: Project View must preserve BOM context; default
+should be Pending. Full rationale and design decision in DECISION_LOG Entry 8.
+
+### Resolution
+
+Implemented BOM-preserving filter stage in view-shaping.ts; Pending default
+on anchor select; filter dropdown in UI; spec and docs updated. See hand-written
+DEVIATIONS entry above for full detail.
+
+### Files affected
+
+`lib/project-view/view-shaping.ts`, `tests/view-shaping.test.ts`,
+`tests/project-view-view-shaping.test.ts`, `app/(project-view)/project-view/page.tsx`,
+`spec/project_view_spec.md`, `DECISION_LOG.md`, `DEVIATIONS.md`
+
+### Tests reconciled?
+
+21 view-shaping tests added. tsc clean; 527 pass.
+
+---
