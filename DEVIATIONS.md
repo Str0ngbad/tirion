@@ -3663,3 +3663,35 @@ Prior view-shaping tests updated to include `anchor: null` in explicit state.
 tsc clean; 527 tests pass.
 
 ---
+
+## 2026-12-04 — Anchor filters BOM-preserving, default Pending (not None); amends AF-8
+
+**Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
+**Spec section:** spec/project_view_spec.md, spec/anchor_filter_spec.md
+**Discovered by:** Owner decisions 2026-12-04 (OD-7 resolution)
+**Status:** Resolved — see hand-written entry immediately above (line ~3607)
+**Commit:** e7320f5f7fce53b4cd925451550e3b2cb97c725d
+
+### What was discovered
+
+AF-8 specified flat (excluding) filter behavior and a None default on anchor
+selection. Owner decided: Project View must preserve BOM context; default
+should be Pending. Full rationale and design decision in DECISION_LOG Entry 8.
+
+### Resolution
+
+Implemented BOM-preserving filter stage in view-shaping.ts; Pending default
+on anchor select; filter dropdown in UI; spec and docs updated. See hand-written
+DEVIATIONS entry above for full detail.
+
+### Files affected
+
+`lib/project-view/view-shaping.ts`, `tests/view-shaping.test.ts`,
+`tests/project-view-view-shaping.test.ts`, `app/(project-view)/project-view/page.tsx`,
+`spec/project_view_spec.md`, `DECISION_LOG.md`, `DEVIATIONS.md`
+
+### Tests reconciled?
+
+21 view-shaping tests added. tsc clean; 527 pass.
+
+---
