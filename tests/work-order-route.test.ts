@@ -32,7 +32,7 @@ import {
   WorkOrderPriorityGatingError,
   WorkOrderNotFoundError,
   WorkOrderStepMismatchError,
-  WorkOrderStepTerminalError,
+  WorkOrderStepNotActionableError,
 } from "@/lib/errors/work-order-errors";
 import { WorkOrderStepNotFoundError } from "@/lib/errors/wo-notes";
 
@@ -106,12 +106,20 @@ describe("PATCH /api/v1/work-orders/[id]", () => {
     expect(body.data.priority).toBeNull();
   });
 
-  it("409 — gating error on priority", async () => {
+  it("409 — gating error on priority (WO exists, wrong status)", async () => {
     mockSetPriority.mockRejectedValue(new WorkOrderPriorityGatingError(1, "Complete"));
     const res = await patchWO(makeWORequest("1", { priority: 1 }), woParams("1"));
     expect(res.status).toBe(409);
     const body = await res.json();
     expect(body.error.code).toBe("CONFLICT");
+  });
+
+  it("404 — priority PATCH on a nonexistent WO", async () => {
+    mockSetPriority.mockRejectedValue(new WorkOrderNotFoundError(999));
+    const res = await patchWO(makeWORequest("999", { priority: 1 }), woParams("999"));
+    expect(res.status).toBe(404);
+    const body = await res.json();
+    expect(body.error.code).toBe("WORK_ORDER_NOT_FOUND");
   });
 
   it("200 — sets vendorOverrideId", async () => {
@@ -191,7 +199,7 @@ describe("PATCH /api/v1/work-orders/[id]/steps/[stepId]", () => {
   });
 
   it("409 — step is terminal", async () => {
-    mockUpdateSubStatus.mockRejectedValue(new WorkOrderStepTerminalError(100, "Complete"));
+    mockUpdateSubStatus.mockRejectedValue(new WorkOrderStepNotActionableError(100, "Complete"));
     const res = await patchStep(makeStepRequest("1", "100", { subStatusId: null }), stepParams("1", "100"));
     expect(res.status).toBe(409);
   });

@@ -18,7 +18,7 @@ vi.mock("@/lib/db/client", () => ({
 
 import { prisma } from "@/lib/db/client";
 import { deriveBatchPriority, setWorkOrderPriority } from "@/lib/work-orders/priority";
-import { WorkOrderPriorityGatingError } from "@/lib/errors/work-order-errors";
+import { WorkOrderNotFoundError, WorkOrderPriorityGatingError } from "@/lib/errors/work-order-errors";
 
 const mockPrisma = prisma as unknown as {
   workOrder: { findMany: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn> };
@@ -112,9 +112,9 @@ describe("setWorkOrderPriority", () => {
     expect(mockPrisma.workOrder.findMany).not.toHaveBeenCalled();
   });
 
-  it("throws WorkOrderPriorityGatingError if WO not found", async () => {
+  it("throws WorkOrderNotFoundError (404) if WO not found", async () => {
     mockPrisma.workOrder.findMany.mockResolvedValue([]);
-    await expect(setWorkOrderPriority([99], 1, 1)).rejects.toBeInstanceOf(WorkOrderPriorityGatingError);
+    await expect(setWorkOrderPriority([99], 1, 1)).rejects.toBeInstanceOf(WorkOrderNotFoundError);
   });
 
   it("throws WorkOrderPriorityGatingError for Complete WO", async () => {

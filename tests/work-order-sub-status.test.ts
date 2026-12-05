@@ -20,7 +20,7 @@ import { prisma } from "@/lib/db/client";
 import { updateStepSubStatus } from "@/lib/work-orders/sub-status";
 import {
   WorkOrderStepMismatchError,
-  WorkOrderStepTerminalError,
+  WorkOrderStepNotActionableError,
 } from "@/lib/errors/work-order-errors";
 import { WorkOrderStepNotFoundError } from "@/lib/errors/wo-notes";
 import { InvalidSubStatusError } from "@/lib/errors/purchasing-errors";
@@ -95,19 +95,19 @@ describe("updateStepSubStatus", () => {
     await expect(updateStepSubStatus(1, 100, null, null, 1)).rejects.toBeInstanceOf(WorkOrderStepMismatchError);
   });
 
-  it("throws WorkOrderStepTerminalError for Complete step", async () => {
+  it("throws WorkOrderStepNotActionableError for Complete step", async () => {
     mockPrisma.workOrderStep.findUnique.mockResolvedValue(makeStep({ state: "Complete" }));
-    await expect(updateStepSubStatus(1, 100, null, null, 1)).rejects.toBeInstanceOf(WorkOrderStepTerminalError);
+    await expect(updateStepSubStatus(1, 100, null, null, 1)).rejects.toBeInstanceOf(WorkOrderStepNotActionableError);
   });
 
-  it("throws WorkOrderStepTerminalError for Skipped step", async () => {
+  it("throws WorkOrderStepNotActionableError for Skipped step", async () => {
     mockPrisma.workOrderStep.findUnique.mockResolvedValue(makeStep({ state: "Skipped" }));
-    await expect(updateStepSubStatus(1, 100, null, null, 1)).rejects.toBeInstanceOf(WorkOrderStepTerminalError);
+    await expect(updateStepSubStatus(1, 100, null, null, 1)).rejects.toBeInstanceOf(WorkOrderStepNotActionableError);
   });
 
-  it("throws WorkOrderStepTerminalError for Waiting step (not in-flight)", async () => {
+  it("throws WorkOrderStepNotActionableError for Waiting step (not in-flight)", async () => {
     mockPrisma.workOrderStep.findUnique.mockResolvedValue(makeStep({ state: "Waiting" }));
-    await expect(updateStepSubStatus(1, 100, null, null, 1)).rejects.toBeInstanceOf(WorkOrderStepTerminalError);
+    await expect(updateStepSubStatus(1, 100, null, null, 1)).rejects.toBeInstanceOf(WorkOrderStepNotActionableError);
   });
 
   it("allows Blocked step (in-flight, owner decision)", async () => {

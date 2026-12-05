@@ -14,7 +14,7 @@
 
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
-import { WorkOrderPriorityGatingError } from "@/lib/errors/work-order-errors";
+import { WorkOrderNotFoundError, WorkOrderPriorityGatingError } from "@/lib/errors/work-order-errors";
 
 const PRIORITY_ELIGIBLE_STATUSES = new Set(["Unreleased", "Open"]);
 
@@ -62,13 +62,10 @@ export async function setWorkOrderPriority(
     select: { workOrderId: true, status: true, batchId: true, vendorOverrideId: true },
   });
 
-  // Gate: all WOs must exist and be Unreleased or Open
+  // Gate: all WOs must exist (404) and be Unreleased or Open (409)
   for (const id of workOrderIds) {
     const wo = wos.find((w) => w.workOrderId === id);
-    if (!wo) {
-      // Treat missing as a gating failure (not 404) for the bulk path
-      throw new WorkOrderPriorityGatingError(id, "not found");
-    }
+    if (!wo) throw new WorkOrderNotFoundError(id);
     if (!PRIORITY_ELIGIBLE_STATUSES.has(wo.status)) {
       throw new WorkOrderPriorityGatingError(id, wo.status);
     }
