@@ -3758,3 +3758,33 @@ PATCH route). No behavioral change to test logic.
 `prisma/schema.prisma`, `prisma/migrations/20261205035348_priority_decimal_6_1/migration.sql`, `lib/work-orders/priority.ts`, `lib/project-view/service.ts`, `lib/projects/service.ts`, `lib/lens/date-utils.ts`, `app/(project-view)/project-view/page.tsx`, all lens service files, all lens page files
 
 ---
+
+## 2026-12-04 — priority changed from Int to Decimal(6,1) to allow half-integer insertion
+
+**Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
+**Spec section:** spec/project_view_spec.md
+**Discovered by:** Owner walkthrough (inline-edit cycle)
+**Status:** Closed — see OD-10 above for full rationale
+**Commit:** 9e4872fe589da35368bd8a7f754337d9f9716232
+
+### What was discovered
+
+Integer priorities require renumbering adjacent items when inserting work between them. Owner
+decided one decimal place (e.g. 1.5) enables insertion between 1 and 2 without renumbering.
+
+### Resolution
+
+`WorkOrder.priority` and `Project.priority` migrated from `Int?` to `Decimal(6,1)?` via
+migration `20261205035348_priority_decimal_6_1`. API validates ≤1 decimal place. All display
+sites use `formatPriority()` from `lib/lens/date-utils.ts`. See OD-10 for complete details.
+
+### Files affected
+
+See OD-10 above.
+
+### Tests reconciled?
+
+Two new `deriveBatchPriority` tests with `Prisma.Decimal` members added in
+`tests/work-order-priority.test.ts`. All 579 tests passing.
+
+---
