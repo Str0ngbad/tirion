@@ -62,8 +62,7 @@ function makeRow(
     partNumber: `PN-${id}`,
     partName: `Part ${id}`,
     partType: "Part",
-    projectIds: [1],
-    projectNumbers: ["P-001"],
+    projects: [{ projectId: 1, projectNumber: "P-001" }],
     priority: null,
     dueDate: null,
     projectDueDate: null,
@@ -219,8 +218,8 @@ describe("shapeOperationsRows — dueWithinDays", () => {
 describe("shapeOperationsRows — projectFocus", () => {
   it("shows rows matching focused project regardless of priority filter", () => {
     const rows = [
-      makeRow({ priority: 99, projectIds: [2], projectNumbers: ["P-002"] }),
-      makeRow({ priority: 1, projectIds: [1], projectNumbers: ["P-001"] }),
+      makeRow({ priority: 99, projects: [{ projectId: 2, projectNumber: "P-002" }] }),
+      makeRow({ priority: 1, projects: [{ projectId: 1, projectNumber: "P-001" }] }),
     ];
     const result = shapeOperationsRows(
       rows,
@@ -228,13 +227,13 @@ describe("shapeOperationsRows — projectFocus", () => {
     );
     if (result.groupBy !== "None") throw new Error();
     expect(result.flatRows).toHaveLength(1);
-    expect(result.flatRows[0]!.projectIds).toContain(2);
+    expect(result.flatRows[0]!.projects.map((p) => p.projectId)).toContain(2);
   });
 
   it("showComplete still applies within projectFocus", () => {
     const rows = [
-      makeRow({ status: "Complete", projectIds: [2] }),
-      makeRow({ status: "Open", projectIds: [2] }),
+      makeRow({ status: "Complete", projects: [{ projectId: 2, projectNumber: "P-002" }] }),
+      makeRow({ status: "Open", projects: [{ projectId: 2, projectNumber: "P-002" }] }),
     ];
     const result = shapeOperationsRows(
       rows,
@@ -259,10 +258,10 @@ describe("shapeOperationsRows — search", () => {
     expect(result.flatRows).toHaveLength(1);
   });
 
-  it("filters by projectNumbers", () => {
+  it("filters by project numbers", () => {
     const rows = [
-      makeRow({ projectNumbers: ["PROJ-A"] }),
-      makeRow({ projectNumbers: ["PROJ-B"] }),
+      makeRow({ projects: [{ projectId: 1, projectNumber: "PROJ-A" }] }),
+      makeRow({ projects: [{ projectId: 2, projectNumber: "PROJ-B" }] }),
     ];
     const result = shapeOperationsRows(rows, state({ search: "proj-a", groupBy: "None" }));
     if (result.groupBy !== "None") throw new Error();

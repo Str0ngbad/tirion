@@ -386,12 +386,10 @@ function OperationsContent() {
 
   const handleRowClick = useCallback((row: OperationsShapedRow) => {
     if (row.kind === "Batch") {
-      // Batch rows → first member WO with management surface
-      const memberId = row.memberWorkOrderIds[0];
-      if (memberId == null) return;
-      const entity: DetailPanelEntity = { type: "workOrder", id: memberId };
+      const batchId = parseInt(row.refId.replace("B-", ""), 10);
+      const entity: DetailPanelEntity = { type: "batch", id: batchId };
       setOpenEntity((prev) =>
-        prev?.type === "workOrder" && prev.id === memberId ? null : entity,
+        prev?.type === "batch" && prev.id === batchId ? null : entity,
       );
     } else {
       const entity: DetailPanelEntity = { type: "workOrder", id: row.memberWorkOrderIds[0]! };
@@ -401,12 +399,23 @@ function OperationsContent() {
     }
   }, []);
 
-  const getRowKey = useCallback((row: OperationsShapedRow) => row.refId, []);
+  // Prefix kind to avoid "batch:B-12" colliding with "wo:WO-12"
+  const getRowKey = useCallback(
+    (row: OperationsShapedRow) =>
+      `${row.kind === "Batch" ? "batch" : "wo"}:${row.refId}`,
+    [],
+  );
 
   const isRowSelected = useCallback(
     (row: OperationsShapedRow) => {
       if (!openEntity) return false;
-      return row.memberWorkOrderIds.includes(openEntity.id as number);
+      if (openEntity.type === "batch" && row.kind === "Batch") {
+        return parseInt(row.refId.replace("B-", ""), 10) === openEntity.id;
+      }
+      if (openEntity.type === "workOrder" && row.kind === "WorkOrder") {
+        return row.memberWorkOrderIds.includes(openEntity.id as number);
+      }
+      return false;
     },
     [openEntity],
   );
@@ -487,10 +496,15 @@ function OperationsContent() {
         case "projects":
           return (
             <span className="inline-flex flex-wrap gap-0.5">
-              {row.projectIds.map((id, i) => {
-                const p = projectById.get(id);
-                const num = row.projectNumbers[i] ?? String(id);
-                return <ProjectKeyChip key={id} projectNumber={num} color={p?.color ?? null} />;
+              {row.projects.map(({ projectId, projectNumber }) => {
+                const p = projectById.get(projectId);
+                return (
+                  <ProjectKeyChip
+                    key={projectId}
+                    projectNumber={projectNumber}
+                    color={p?.color ?? null}
+                  />
+                );
               })}
             </span>
           );
@@ -603,21 +617,6 @@ function OperationsContent() {
   }, []);
 
 
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center h-full text-muted-foreground text-sm">
-        Loading…
-      </div>
-    );
-  }
-  if (isError) {
-    return (
-      <div className="flex items-center justify-center h-full text-destructive text-sm">
-        Failed to load operations data.
-      </div>
-    );
-  }
-
   return (
     <div className="flex flex-col h-full overflow-hidden">
       {/* ── Toolbar ────────────────────────────────────────────────────────── */}
@@ -677,7 +676,14 @@ function OperationsContent() {
             }
           >
             <SelectTrigger className="h-7 w-[160px] text-xs">
-              <SelectValue />
+              {shapingState.projectFocusId != null ? (() => {
+                const fp = projects.find((p) => p.projectId === shapingState.projectFocusId);
+                return fp
+                  ? <ProjectKeyChip projectNumber={fp.projectNumber} color={fp.color} />
+                  : <SelectValue />;
+              })() : (
+                <span className="text-muted-foreground">Project Focus</span>
+              )}
             </SelectTrigger>
             <SelectContent position="popper">
               <SelectItem value="__none__" className="text-xs text-muted-foreground">
@@ -685,7 +691,9 @@ function OperationsContent() {
               </SelectItem>
               {projects.map((p) => (
                 <SelectItem key={p.projectId} value={String(p.projectId)} className="text-xs">
-                  {p.projectNumber}
+                  <span className="inline-flex items-center gap-1.5">
+                    <ProjectKeyChip projectNumber={p.projectNumber} color={p.color} />
+                  </span>
                 </SelectItem>
               ))}
             </SelectContent>
@@ -843,23 +851,33 @@ function OperationsContent() {
       {/* ── Grid + detail panel ────────────────────────────────────────────── */}
       <div className="flex flex-1 overflow-hidden">
         <div ref={scrollContainerRef} className="flex-1 overflow-auto">
-          <LensGrid
-            rows={flatRows}
-            groups={lensGroups}
-            columns={visibleColumns}
-            sorts={sortsForGrid}
-            filters={[]}
-            scrollContainerRef={scrollContainerRef}
-            renderCell={renderCell}
-            getRowKey={getRowKey}
-            isRowSelected={isRowSelected}
-            onRowClick={handleRowClick}
-            getRowClassName={getRowClassName}
-            onColumnReorder={handleColumnReorder}
-            onSortSet={handleSortSet}
-            onClearThisSort={handleClearSort}
-            onHideColumn={toggleCol}
-          />
+          {isLoading ? (
+            <div className="flex items-center justify-center h-full text-muted-foreground text-sm">
+              Loading…
+            </div>
+          ) : isError ? (
+            <div className="flex items-center justify-center h-full text-destructive text-sm">
+              Failed to load operations data.
+            </div>
+          ) : (
+            <LensGrid
+              rows={flatRows}
+              groups={lensGroups}
+              columns={visibleColumns}
+              sorts={sortsForGrid}
+              filters={[]}
+              scrollContainerRef={scrollContainerRef}
+              renderCell={renderCell}
+              getRowKey={getRowKey}
+              isRowSelected={isRowSelected}
+              onRowClick={handleRowClick}
+              getRowClassName={getRowClassName}
+              onColumnReorder={handleColumnReorder}
+              onSortSet={handleSortSet}
+              onClearThisSort={handleClearSort}
+              onHideColumn={toggleCol}
+            />
+          )}
         </div>
 
         {openEntity && (

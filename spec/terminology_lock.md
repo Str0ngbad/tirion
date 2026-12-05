@@ -276,6 +276,11 @@ or exceed it for work to proceed downstream without manager intervention.
 required, a blocker is created. A manager resolves it via one of the available
 resolution paths. See Blocker Resolution.
 
+**Grid header display:** Management-view grids (Project View, Operations Lens)
+display Demand Quantity under the abbreviated column header **"Qty"** to conserve
+horizontal space. The concept name and all business rules remain "Demand Quantity".
+See DECISION_LOG: Demand Quantity column header abbreviated to "Qty".
+
 ---
 
 ### Planned Quantity

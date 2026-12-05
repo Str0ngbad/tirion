@@ -13,8 +13,8 @@ export type OperationsRow = {
   partName: string;
   partType: PartType;
 
-  projectIds: number[];
-  projectNumbers: string[];
+  /** Projects this row's member WOs belong to. */
+  projects: { projectId: number; projectNumber: string }[];
 
   /** Decimal priority (number), lower = more urgent. null = no priority set. */
   priority: number | null;

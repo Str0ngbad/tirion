@@ -142,8 +142,10 @@ export function buildOperationsRows(
       projectIdSet.add(m.projectId);
       projectNumberByProjectId.set(m.projectId, m.project.projectNumber);
     }
-    const projectIds = [...projectIdSet];
-    const projectNumbers = projectIds.map((id) => projectNumberByProjectId.get(id)!);
+    const projects = [...projectIdSet].map((id) => ({
+      projectId: id,
+      projectNumber: projectNumberByProjectId.get(id)!,
+    }));
 
     let dueDate: Date | null = null;
     let projectDueDate: Date | null = null;
@@ -244,8 +246,7 @@ export function buildOperationsRows(
       partNumber: rep.part.partNumber,
       partName: rep.part.partName,
       partType: rep.part.partType,
-      projectIds,
-      projectNumbers,
+      projects,
       priority,
       dueDate: dueDate?.toISOString() ?? null,
       projectDueDate: projectDueDate?.toISOString() ?? null,
@@ -324,8 +325,7 @@ export function buildOperationsRows(
       partNumber: wo.part.partNumber,
       partName: wo.part.partName,
       partType: wo.part.partType,
-      projectIds: [wo.projectId],
-      projectNumbers: [wo.project.projectNumber],
+      projects: [{ projectId: wo.projectId, projectNumber: wo.project.projectNumber }],
       priority: wo.priority !== null ? Number(wo.priority) : null,
       dueDate: wo.dueDate?.toISOString() ?? null,
       projectDueDate: wo.project.dueDate?.toISOString() ?? null,

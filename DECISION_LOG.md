@@ -208,3 +208,16 @@ via archive (not a time window) is simpler and matches the existing project life
 - `DECISION_LOG.md` — this entry
 - `DEFERRED.md` — unified step-action endpoint entry
 
+---
+
+## Entry 12 — Demand Quantity column header abbreviated to "Qty" in management-view grids (2026-12-05)
+
+**Decision:** The Demand Quantity column header displays as **"Qty"** in management-view grids (Project View, Operations Lens). The concept name "Demand Quantity" and all business rules are unchanged.
+
+**Reasoning:** Management-view grids (Project View first, then Operations Lens) carry many columns. "Demand" (8 chars) and even "Demand Qty" (10 chars) consumed horizontal space without adding clarity in context — the column meaning is unambiguous from the numeric value and position. "Qty" (3 chars) is the established abbreviation and familiar to manufacturing users. The Project View rename was made during walkthrough review and confirmed by the owner; Operations Lens followed by the same owner decision.
+
+**Receipt:**
+- `spec/terminology_lock.md` §"Demand Quantity" — grid header display note added
+- Project View `app/(project-view)/project-view/page.tsx` — column header "Demand" → "Qty"
+- Operations Lens `app/(operations-view)/operations/page.tsx` — column header "Demand" → "Qty"
+

@@ -163,20 +163,22 @@ describe("buildOperationsRows — demand sum", () => {
   });
 });
 
-describe("buildOperationsRows — projectIds union", () => {
-  it("batch projectIds is union of member projectIds", () => {
+describe("buildOperationsRows — projects union", () => {
+  it("batch projects is union of member projectIds", () => {
     const wo1 = makeWo(1, { batchId: 40, projectId: 1, projectNumber: "P-001" });
     const wo2 = makeWo(2, { batchId: 40, projectId: 2, projectNumber: "P-002" });
     const { rows } = buildOperationsRows([wo1, wo2], emptyLookups());
-    expect(rows[0]!.projectIds.sort()).toEqual([1, 2]);
-    expect(rows[0]!.projectNumbers.sort()).toEqual(["P-001", "P-002"]);
+    const ids = rows[0]!.projects.map((p) => p.projectId).sort();
+    const nums = rows[0]!.projects.map((p) => p.projectNumber).sort();
+    expect(ids).toEqual([1, 2]);
+    expect(nums).toEqual(["P-001", "P-002"]);
   });
 
   it("duplicate projectId not repeated", () => {
     const wo1 = makeWo(1, { batchId: 40, projectId: 1, projectNumber: "P-001" });
     const wo2 = makeWo(2, { batchId: 40, projectId: 1, projectNumber: "P-001" });
     const { rows } = buildOperationsRows([wo1, wo2], emptyLookups());
-    expect(rows[0]!.projectIds).toHaveLength(1);
+    expect(rows[0]!.projects).toHaveLength(1);
   });
 });
 
