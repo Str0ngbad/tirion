@@ -511,6 +511,24 @@ genuinely can't express the query (rare).
 For complex queries (cumulative demand calculations, derived states),
 extract into named functions in `/lib/queries` so they're testable and reusable.
 
+### Schema file integrity (`prisma/schema.prisma`)
+
+`prisma/schema.prisma` is documentation as well as definition — the `//` and
+`///` inline comments are load-bearing domain knowledge. Three rules protect them:
+
+1. **Edit, never rewrite.** Change `prisma/schema.prisma` ONLY with targeted
+   `Edit` operations scoped to the exact lines being changed. Never rewrite it
+   with a full-file `Write`. A full-file Write reconstructs the file from memory
+   and silently drops comments that weren't in the agent's context window.
+
+2. **Never run `prisma db pull`.** Introspection overwrites the entire schema
+   from the live database and discards all `//`/`///` doc comments. All schema
+   changes in this repo go through `prisma migrate dev` (schema-first).
+
+3. **Justify comment removal.** Removing or replacing an existing `//` or `///`
+   comment requires stating the reason in the commit body. The pre-commit hook
+   will block a commit that reduces the comment count without `SCHEMA_COMMENT_DROP_OK=1`.
+
 ---
 
 ## What Not To Do

@@ -5,8 +5,10 @@
 #
 # Gates housed here (never add a second PreToolUse Bash entry in settings.json
 # — that starves stdin exactly as the PostToolUse dispatcher's header documents):
-#   gate_deviation_stubs  — warns on open DEVIATIONS stubs; blocks on phase-close
-#   gate_phase_close      — blocks phase-close if PHASE_CHECKS.md PASS is absent
+#   gate_deviation_stubs   — warns on open DEVIATIONS stubs; blocks on phase-close
+#   gate_phase_close       — blocks phase-close if PHASE_CHECKS.md PASS is absent
+#   gate_schema_comments   — blocks if staged schema.prisma has fewer // or ///
+#                            comments than HEAD (unless SCHEMA_COMMENT_DROP_OK=1)
 #
 # Exit-code discipline: 2 = block; 0 = allow. NEVER exit 1. Fall-through = 0.
 # This hook fires on EVERY Bash call; fast-path to exit 0 for non-commit commands.
@@ -100,8 +102,45 @@ gate_phase_close() {
   fi
 }
 
+# ---- Gate 3: schema comment count guard -----------------------------------
+# Blocks if staged prisma/schema.prisma has fewer // or /// comment lines than
+# HEAD, protecting doc comments from bulk-rewrite churn.
+# Bypass with: SCHEMA_COMMENT_DROP_OK=1 git commit ...
+gate_schema_comments() {
+  local schema_path="prisma/schema.prisma"
+
+  # Only run if schema.prisma is staged for this commit
+  if ! git diff --cached --name-only 2>/dev/null | grep -qF "$schema_path"; then
+    return 0
+  fi
+
+  # Skip if HEAD has no schema yet (initial commit path)
+  if ! git show "HEAD:${schema_path}" >/dev/null 2>&1; then
+    return 0
+  fi
+
+  # Allow explicit override
+  if [ "${SCHEMA_COMMENT_DROP_OK:-0}" = "1" ]; then
+    return 0
+  fi
+
+  # Count every line containing // (all comments: leading, inline, and ///
+  # doc annotations). In .prisma syntax // only appears in comments, never
+  # in URLs or non-comment constructs.
+  local head_count staged_count
+  head_count=$(git show "HEAD:${schema_path}" 2>/dev/null \
+    | grep -c '//' || echo 0)
+  staged_count=$(git show ":${schema_path}" 2>/dev/null \
+    | grep -c '//' || echo 0)
+
+  if [ "$staged_count" -lt "$head_count" ]; then
+    BLOCK_REASONS="${BLOCK_REASONS}[Gate 3] prisma/schema.prisma comment count dropped: HEAD has ${head_count} comment line(s), staged has ${staged_count}. Restore removed comments or set SCHEMA_COMMENT_DROP_OK=1 if the removal is intentional (and explain in the commit body).\n"
+  fi
+}
+
 gate_deviation_stubs
 gate_phase_close
+gate_schema_comments
 
 if [ -n "$BLOCK_REASONS" ]; then
   printf "%b" "$BLOCK_REASONS" >&2
