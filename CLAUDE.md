@@ -432,6 +432,32 @@ first Management surface. Production Views populates as Phase 3+ lenses
 land. Both Production and Management categories remain visible in the nav;
 Management shows Project View now, Production uses a placeholder dropdown.
 
+### Radix/shadcn SelectItem values
+
+**`<SelectItem>` must never use `value=""`** — Radix reserves the empty
+string for "no selection" and throws a runtime error when it encounters an
+item with that value.
+
+Use a sentinel string instead, and map it to `null` at the state boundary:
+
+```tsx
+// ✗ Wrong — crashes at runtime
+<SelectItem value="">Any State</SelectItem>
+
+// ✓ Correct
+<Select
+  value={filter ?? "__any__"}
+  onValueChange={(v) => setFilter(v === "__any__" ? null : v)}
+>
+  <SelectItem value="__any__">Any State</SelectItem>
+  ...
+</Select>
+```
+
+Established by: Project View (groupBy), Operations Lens prompt 2 (stateFilter,
+projectFocus). Common sentinels: `"__any__"` (nullable enum), `"__none__"`
+(nullable id).
+
 ---
 
 ## Patterns to Follow
