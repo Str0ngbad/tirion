@@ -1,5 +1,6 @@
 import type { PartType } from "@prisma/client";
 import type { RoutingStepInfo, ActiveStepInfo, BlockerSummary, ProcessTypeInfo } from "@/lib/project-view/types";
+import type { CurrentStepInfo } from "@/lib/routing/current-step";
 
 export type OperationsRow = {
   kind: "Batch" | "WorkOrder";
@@ -29,9 +30,15 @@ export type OperationsRow = {
 
   /** Routing from the representative member */
   routingGrid: RoutingStepInfo[];
+  /**
+   * Lowest non-terminal step (Waiting included). Drives grouping, stateFilter,
+   * and currentProcessCode/Name. null only when all steps are terminal (Complete WO).
+   */
+  currentStep: CurrentStepInfo | null;
+  /** Ready/Started/Blocked step; used for side-panel actions. */
   activeStep: ActiveStepInfo | null;
 
-  /** processCode of the active step; null when Complete or no active step */
+  /** processCode of the current (non-terminal) step; null when all steps are terminal */
   currentProcessCode: string | null;
   currentProcessName: string | null;
 
@@ -67,4 +74,8 @@ export type OperationsViewData = {
   data: OperationsRow[];
   projects: OperationsProjectInfo[];
   processTypes: ProcessTypeInfo[];
+  diagnostics: {
+    /** Batch IDs whose members diverged on (currentStep.stepIndex, currentStep.state). */
+    divergentBatchIds: number[];
+  };
 };

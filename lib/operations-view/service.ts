@@ -12,12 +12,13 @@ import {
   type ManagementWoLookups,
 } from "@/lib/management-views/wo-rows";
 import { effectivePlanned } from "@/lib/work-orders/planned-quantity";
+import { buildCurrentStep, buildActiveStep } from "@/lib/routing/current-step";
 import type {
   OperationsRow,
   OperationsProjectInfo,
   OperationsViewData,
 } from "./types";
-import type { RoutingStepInfo, ActiveStepInfo } from "@/lib/project-view/types";
+import type { RoutingStepInfo } from "@/lib/project-view/types";
 import type { StepState } from "@/lib/types/step-state";
 
 // ─── Service entry point ──────────────────────────────────────────────────────
@@ -30,7 +31,6 @@ export async function getOperationsViewData(): Promise<OperationsViewData> {
 
   const { processTypes } = lookups;
 
-  // Projects deduplicated from WO data
   const projectMap = new Map<number, ManagementWORow["project"]>();
   for (const wo of wos) {
     if (!projectMap.has(wo.project.projectId)) {
@@ -46,12 +46,12 @@ export async function getOperationsViewData(): Promise<OperationsViewData> {
   }));
 
   if (wos.length === 0) {
-    return { data: [], projects, processTypes };
+    return { data: [], projects, processTypes, diagnostics: { divergentBatchIds: [] } };
   }
 
-  const { rows } = buildOperationsRows(wos, lookups);
+  const { rows, divergentBatchIds } = buildOperationsRows(wos, lookups);
 
-  return { data: rows, projects, processTypes };
+  return { data: rows, projects, processTypes, diagnostics: { divergentBatchIds } };
 }
 
 // ─── Pure row assembly (exported for unit tests) ──────────────────────────────
@@ -59,14 +59,13 @@ export async function getOperationsViewData(): Promise<OperationsViewData> {
 export type BuildOperationsRowsResult = {
   rows: OperationsRow[];
   divergentBatchIds: number[];
+  /** Open WOs/batches with no non-terminal step (state-model violation). */
+  openWithNoCurrentStep: Array<{ refId: string; kind: "WorkOrder" | "Batch" }>;
 };
 
 /**
  * Assembles OperationsRows from raw WO data and lookup maps.
  * No database access — testable in isolation.
- *
- * DATA-INTEGRITY CHECK: logs and returns any batches whose visible members'
- * active step (by processCode) diverges from the representative member.
  */
 export function buildOperationsRows(
   wos: ManagementWORow[],
@@ -79,9 +78,10 @@ export function buildOperationsRows(
     dcfWoIds,
     dcfBatchIds,
     lastActivityByWo,
+    readinessByWo,
+    hasSupplyExceptionWoIds,
   } = lookups;
 
-  // Group into batches and standalone WOs
   const batchMap = new Map<number, ManagementWORow[]>();
   const standaloneWos: ManagementWORow[] = [];
 
@@ -96,18 +96,18 @@ export function buildOperationsRows(
   }
 
   const divergentBatchIds: number[] = [];
+  const openWithNoCurrentStep: BuildOperationsRowsResult["openWithNoCurrentStep"] = [];
   const rows: OperationsRow[] = [];
 
   // ── batch rows ─────────────────────────────────────────────────────────────
   for (const [batchId, members] of batchMap) {
-    // Representative = lowest workOrderId (all non-Cancelled since query excluded them)
     const sorted = [...members].sort((a, b) => a.workOrderId - b.workOrderId);
     const rep = sorted[0]!;
 
-    // Divergence check: compare each member's active step processCode
-    const repActiveCode = getActiveProcessCode(rep.steps);
+    // Divergence check: compare (currentStep.stepIndex, currentStep.state)
+    const repKey = currentStepKey(rep.steps);
     const diverging = sorted.filter(
-      (m) => m.workOrderId !== rep.workOrderId && getActiveProcessCode(m.steps) !== repActiveCode,
+      (m) => m.workOrderId !== rep.workOrderId && currentStepKey(m.steps) !== repKey,
     );
     if (diverging.length > 0) {
       divergentBatchIds.push(batchId);
@@ -115,20 +115,19 @@ export function buildOperationsRows(
         {
           batchId,
           representativeWoId: rep.workOrderId,
-          representativeActiveCode: repActiveCode,
-          divergingWoIds: diverging.map((m) => m.workOrderId),
+          representativeKey: repKey,
+          divergingMembers: diverging.map((m) => ({
+            workOrderId: m.workOrderId,
+            key: currentStepKey(m.steps),
+          })),
         },
-        "OperationsView: batch members diverge on active step processCode",
+        "OperationsView: batch members diverge on (currentStep.stepIndex, currentStep.state)",
       );
     }
 
-    // Aggregate demand across all members
     let demandSum = 0;
-    for (const m of members) {
-      demandSum += Number(m.quantity);
-    }
+    for (const m of members) demandSum += Number(m.quantity);
 
-    // projectIds / projectNumbers union
     const projectIdSet = new Set<number>();
     const projectNumberByProjectId = new Map<number, string>();
     for (const m of members) {
@@ -138,29 +137,23 @@ export function buildOperationsRows(
     const projectIds = [...projectIdSet];
     const projectNumbers = projectIds.map((id) => projectNumberByProjectId.get(id)!);
 
-    // Earliest due date and project due date across members
     let dueDate: Date | null = null;
     let projectDueDate: Date | null = null;
     for (const m of members) {
-      if (m.dueDate != null && (dueDate == null || m.dueDate < dueDate)) {
-        dueDate = m.dueDate;
-      }
-      if (m.project.dueDate != null && (projectDueDate == null || m.project.dueDate < projectDueDate)) {
+      if (m.dueDate != null && (dueDate == null || m.dueDate < dueDate)) dueDate = m.dueDate;
+      if (
+        m.project.dueDate != null &&
+        (projectDueDate == null || m.project.dueDate < projectDueDate)
+      )
         projectDueDate = m.project.dueDate;
-      }
     }
 
-    // Max lastActivityAt
     let lastActivityAt: Date | null = null;
     for (const m of members) {
       const lat = lastActivityByWo.get(m.workOrderId);
-      if (lat != null && (lastActivityAt == null || lat > lastActivityAt)) {
-        lastActivityAt = lat;
-      }
+      if (lat != null && (lastActivityAt == null || lat > lastActivityAt)) lastActivityAt = lat;
     }
 
-    // Priority = deriveBatchPriority (min non-null among non-Cancelled)
-    // All members are non-Cancelled (query excluded them), so just take min
     let priority: number | null = null;
     for (const m of members) {
       if (m.priority != null) {
@@ -169,10 +162,8 @@ export function buildOperationsRows(
       }
     }
 
-    // Flags: any member
     const isBlocked =
-      members.some((m) => blockedWoIds.has(m.workOrderId)) ||
-      (blockerByBatchId.has(batchId));
+      members.some((m) => blockedWoIds.has(m.workOrderId)) || blockerByBatchId.has(batchId);
     const rawBlocker =
       blockerByBatchId.get(batchId) ??
       members.map((m) => blockerByWoId.get(m.workOrderId)).find((b) => b != null);
@@ -188,38 +179,54 @@ export function buildOperationsRows(
       : null;
 
     const hasOpenDcf =
-      members.some((m) => dcfWoIds.has(m.workOrderId)) ||
-      dcfBatchIds.has(batchId);
-    const hasSupplyOrderException = members.some(
-      (m) => m.supplyOrderAllocations[0]?.supplyOrderLine.hasException ?? false,
+      members.some((m) => dcfWoIds.has(m.workOrderId)) || dcfBatchIds.has(batchId);
+    const hasSupplyOrderException = members.some((m) =>
+      hasSupplyExceptionWoIds.has(m.workOrderId),
     );
     const hasOpenAssemblerReviewFlag = members.some((m) => m.assemblerReviewFlags.length > 0);
 
-    // Status: Complete only if ALL members Complete
     const status: "Open" | "Complete" = members.every((m) => m.status === "Complete")
       ? "Complete"
       : "Open";
 
-    // Routing + active step from representative
     const routingGrid = buildRoutingGrid(rep.steps);
+    const currentStep = buildCurrentStep(rep.steps);
     const activeStep = buildActiveStep(rep.steps);
 
-    // Vendor: representative member's override
+    // State-model violation: Open batch with no non-terminal step
+    if (status === "Open" && currentStep === null) {
+      const refId = `B-${batchId}`;
+      openWithNoCurrentStep.push({ refId, kind: "Batch" });
+      logger.warn(
+        { batchId, memberWoIds: members.map((m) => m.workOrderId) },
+        "OperationsView: Open batch has no non-terminal step (state-model violation)",
+      );
+    }
+
     const vendorId = rep.vendorOverrideId ?? rep.part.defaultVendorId ?? null;
     const vendorName =
       rep.vendorOverride?.vendorName ?? rep.part.defaultVendor?.vendorName ?? null;
 
-    // Sub-status from representative active step
-    const subStatus = getSubStatus(rep.steps);
+    const subStatus = currentStep?.subStatusName ?? null;
 
-    // effectivePlanned using representative member's batch
     const planned = effectivePlanned(rep, rep.batch).toString();
 
-    // Readiness from representative (Assembly only)
-    const readiness =
-      rep.part.partType === "Assembly"
-        ? { complete: 0, total: 0 } // placeholder; not computable without children query
-        : null;
+    // Readiness: aggregate across all Assembly members
+    let readiness: { complete: number; total: number } | null = null;
+    if (rep.part.partType === "Assembly") {
+      let complete = 0;
+      let total = 0;
+      for (const m of members) {
+        const r = readinessByWo.get(m.workOrderId);
+        if (r != null) {
+          complete += r.complete;
+          total += r.total;
+        }
+      }
+      readiness = { complete, total };
+    }
+    const readinessDeficiency =
+      readiness != null ? readiness.total - readiness.complete : null;
 
     rows.push({
       kind: "Batch",
@@ -238,9 +245,10 @@ export function buildOperationsRows(
       planned,
       status,
       routingGrid,
+      currentStep,
       activeStep,
-      currentProcessCode: activeStep?.processCode ?? null,
-      currentProcessName: activeStep?.processName ?? null,
+      currentProcessCode: currentStep?.processCode ?? null,
+      currentProcessName: currentStep?.processName ?? null,
       subStatus,
       vendorId,
       vendorName,
@@ -251,7 +259,7 @@ export function buildOperationsRows(
       hasSupplyOrderException,
       hasOpenAssemblerReviewFlag,
       readiness,
-      readinessDeficiency: null,
+      readinessDeficiency,
     });
   }
 
@@ -271,22 +279,34 @@ export function buildOperationsRows(
       : null;
 
     const hasOpenDcf = dcfWoIds.has(wo.workOrderId);
-    const hasSupplyOrderException =
-      wo.supplyOrderAllocations[0]?.supplyOrderLine.hasException ?? false;
+    const hasSupplyOrderException = hasSupplyExceptionWoIds.has(wo.workOrderId);
     const hasOpenAssemblerReviewFlag = wo.assemblerReviewFlags.length > 0;
 
     const lat = lastActivityByWo.get(wo.workOrderId);
     const routingGrid = buildRoutingGrid(wo.steps);
+    const currentStep = buildCurrentStep(wo.steps);
     const activeStep = buildActiveStep(wo.steps);
+
+    // State-model violation
+    if (wo.status === "Open" && currentStep === null) {
+      const refId = `WO-${wo.workOrderId}`;
+      openWithNoCurrentStep.push({ refId, kind: "WorkOrder" });
+      logger.warn(
+        { workOrderId: wo.workOrderId },
+        "OperationsView: Open WO has no non-terminal step (state-model violation)",
+      );
+    }
 
     const vendorId = wo.vendorOverrideId ?? wo.part.defaultVendorId ?? null;
     const vendorName =
       wo.vendorOverride?.vendorName ?? wo.part.defaultVendor?.vendorName ?? null;
 
-    const subStatus = getSubStatus(wo.steps);
-
-    // effectivePlanned: standalone WO, no batch
+    const subStatus = currentStep?.subStatusName ?? null;
     const planned = effectivePlanned(wo, null).toString();
+
+    const readiness = readinessByWo.get(wo.workOrderId) ?? null;
+    const readinessDeficiency =
+      readiness != null ? readiness.total - readiness.complete : null;
 
     rows.push({
       kind: "WorkOrder",
@@ -305,9 +325,10 @@ export function buildOperationsRows(
       planned,
       status: wo.status as "Open" | "Complete",
       routingGrid,
+      currentStep,
       activeStep,
-      currentProcessCode: activeStep?.processCode ?? null,
-      currentProcessName: activeStep?.processName ?? null,
+      currentProcessCode: currentStep?.processCode ?? null,
+      currentProcessName: currentStep?.processName ?? null,
       subStatus,
       vendorId,
       vendorName,
@@ -317,8 +338,8 @@ export function buildOperationsRows(
       hasOpenDcf,
       hasSupplyOrderException,
       hasOpenAssemblerReviewFlag,
-      readiness: null,
-      readinessDeficiency: null,
+      readiness,
+      readinessDeficiency,
     });
   }
 
@@ -329,7 +350,7 @@ export function buildOperationsRows(
     );
   }
 
-  return { rows, divergentBatchIds };
+  return { rows, divergentBatchIds, openWithNoCurrentStep };
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -338,6 +359,7 @@ type StepLike = {
   workOrderStepId: number;
   stepIndex: number;
   state: StepState;
+  completedQty: unknown;
   subStatusNote: string | null;
   processType: { processTypeId: number; processCode: string; processName: string };
   subStatus: { processTypeSubStatusId: number; subStatusName: string } | null;
@@ -356,34 +378,9 @@ function buildRoutingGrid(steps: readonly StepLike[]): RoutingStepInfo[] {
   }));
 }
 
-function buildActiveStep(steps: readonly StepLike[]): ActiveStepInfo | null {
-  const raw = [...steps]
-    .filter((s) => s.state === "Ready" || s.state === "Started" || s.state === "Blocked")
-    .sort((a, b) => a.stepIndex - b.stepIndex)[0];
-
-  if (!raw) return null;
-  return {
-    workOrderStepId: raw.workOrderStepId,
-    processTypeId: raw.processType.processTypeId,
-    processCode: raw.processType.processCode,
-    processName: raw.processType.processName,
-    state: raw.state,
-    subStatusId: raw.subStatus?.processTypeSubStatusId ?? null,
-    subStatusName: raw.subStatus?.subStatusName ?? null,
-    subStatusNote: raw.subStatusNote,
-  };
-}
-
-function getActiveProcessCode(steps: readonly StepLike[]): string | null {
-  const active = [...steps]
-    .filter((s) => s.state === "Ready" || s.state === "Started" || s.state === "Blocked")
-    .sort((a, b) => a.stepIndex - b.stepIndex)[0];
-  return active?.processType.processCode ?? null;
-}
-
-function getSubStatus(steps: readonly StepLike[]): string | null {
-  const raw = [...steps]
-    .filter((s) => s.state === "Ready" || s.state === "Started" || s.state === "Blocked")
-    .sort((a, b) => a.stepIndex - b.stepIndex)[0];
-  return raw?.subStatus?.subStatusName ?? null;
+/** Returns a stable string key for divergence comparison: "stepIndex:state" or null. */
+function currentStepKey(steps: readonly StepLike[]): string | null {
+  const cs = buildCurrentStep(steps);
+  if (cs == null) return null;
+  return `${cs.stepIndex}:${cs.state}`;
 }

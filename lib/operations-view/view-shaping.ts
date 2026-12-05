@@ -190,13 +190,13 @@ export function shapeOperationsRows(
           matches = row.isBlocked;
           break;
         case "Ready":
-          matches = row.activeStep?.state === "Ready";
+          matches = row.currentStep?.state === "Ready";
           break;
         case "Started":
-          matches = row.activeStep?.state === "Started";
+          matches = row.currentStep?.state === "Started";
           break;
         case "Waiting":
-          matches = row.activeStep?.state === "Waiting";
+          matches = row.currentStep?.state === "Waiting";
           break;
         default: {
           const _exhaustive: never = sf;
@@ -303,8 +303,8 @@ export function shapeOperationsRows(
 // ── Sorting ───────────────────────────────────────────────────────────────────
 
 function defaultSortKey(row: OperationsShapedRow): [number, number, number, number, string] {
-  // Tier 0: Blocked, Tier 1: Ready, Tier 2: other
-  const tier = row.isBlocked ? 0 : row.activeStep?.state === "Ready" ? 1 : 2;
+  // Tier 0: Blocked, Tier 1: current step is Ready, Tier 2: other
+  const tier = row.isBlocked ? 0 : row.currentStep?.state === "Ready" ? 1 : 2;
   const pri = row.priority ?? Infinity; // nulls last
   const due = row.dueDate != null ? new Date(row.dueDate).getTime() : Infinity;
   return [tier, 0, pri, due, row.refId];

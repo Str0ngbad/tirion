@@ -1,6 +1,6 @@
 # Tirion — Operations Lens Spec (Foreman View)
 
-**Owner decisions applied 2026-12-05.** See DECISION_LOG.md Entry 3.
+**Owner decisions applied 2026-12-05.** See DECISION_LOG.md Entry 11.
 
 ## Purpose
 

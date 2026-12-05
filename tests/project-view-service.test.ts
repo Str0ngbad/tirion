@@ -206,7 +206,7 @@ describe("getProjectViewData", () => {
     expect(result.rows[0]!.blockerSummary?.status).toBe("PendingResolution");
   });
 
-  it("does NOT throw when WO has >1 supplyOrderAllocation — uses lowest id allocation", async () => {
+  it("does NOT throw when WO has >1 supplyOrderAllocation; materialEta uses lowest id; exception detected on any allocation", async () => {
     const wo = makeWO({
       workOrderId: 1,
       supplyOrderAllocations: [
@@ -216,9 +216,9 @@ describe("getProjectViewData", () => {
     });
     setupMocks([wo]);
     const result = await getProjectViewData();
-    // Should not throw; uses allocation id=1 (lowest)
     expect(result.rows[0]!.materialEta.eta).toBe(new Date("2026-06-01").toISOString());
-    expect(result.rows[0]!.hasSupplyOrderException).toBe(false); // id=1 has no exception
+    // Supply exception is now detected across ALL allocations (id=2 has exception=true)
+    expect(result.rows[0]!.hasSupplyOrderException).toBe(true);
   });
 
   it("sets materialEta.received true when RECEIVE step is Complete", async () => {

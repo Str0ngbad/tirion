@@ -113,6 +113,10 @@ export type ManagementWoLookups = {
   lastActivityByWo: Map<number, Date>;
   stepToWo: Map<number, number>;
   batchToWoIds: Map<number, number[]>;
+  /** Assembly WOs only: immediate non-Cancelled children complete/total counts. */
+  readinessByWo: Map<number, { complete: number; total: number }>;
+  /** WOs with at least one supply-order allocation whose line hasException=true. */
+  hasSupplyExceptionWoIds: Set<number>;
 };
 
 // ─── Loader ───────────────────────────────────────────────────────────────────
@@ -149,6 +153,8 @@ export async function loadManagementWoRows(
         lastActivityByWo: new Map(),
         stepToWo: new Map(),
         batchToWoIds: new Map(),
+        readinessByWo: new Map(),
+        hasSupplyExceptionWoIds: new Set(),
       },
     };
   }
@@ -272,6 +278,36 @@ export async function loadManagementWoRows(
     }
   }
 
+  // ── readiness (Assembly WOs, immediate non-Cancelled children) ───────────────
+  const woById = new Map(wos.map((w) => [w.workOrderId, w]));
+  const childrenByParent = new Map<number, number[]>();
+  for (const wo of wos) {
+    if (wo.parentWoId != null) {
+      const siblings = childrenByParent.get(wo.parentWoId) ?? [];
+      siblings.push(wo.workOrderId);
+      childrenByParent.set(wo.parentWoId, siblings);
+    }
+  }
+  const readinessByWo = new Map<number, { complete: number; total: number }>();
+  for (const wo of wos) {
+    if (wo.part.partType !== "Assembly") continue;
+    const kids = (childrenByParent.get(wo.workOrderId) ?? [])
+      .map((id) => woById.get(id))
+      .filter((c): c is ManagementWORow => c != null && c.status !== "Cancelled");
+    readinessByWo.set(wo.workOrderId, {
+      complete: kids.filter((c) => c.status === "Complete").length,
+      total: kids.length,
+    });
+  }
+
+  // ── supply-order exception: any allocation with hasException ─────────────────
+  const hasSupplyExceptionWoIds = new Set<number>();
+  for (const wo of wos) {
+    if (wo.supplyOrderAllocations.some((a) => a.supplyOrderLine.hasException)) {
+      hasSupplyExceptionWoIds.add(wo.workOrderId);
+    }
+  }
+
   return {
     wos,
     lookups: {
@@ -284,6 +320,8 @@ export async function loadManagementWoRows(
       lastActivityByWo,
       stepToWo,
       batchToWoIds,
+      readinessByWo,
+      hasSupplyExceptionWoIds,
     },
   };
 }
