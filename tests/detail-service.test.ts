@@ -329,8 +329,8 @@ describe("getWorkOrderDetail", () => {
     expect(bc!.batchId).toBe(5);
     expect(bc!.batchStatus).toBe("Active");
     expect(bc!.memberCount).toBe(2); // 2 non-cancelled members
-    // MAX priority across non-cancelled members: max(3, 7) = 7
-    expect(bc!.batchPriority).toBe(7);
+    // MIN priority across non-cancelled members (lower = more urgent): min(3, 7) = 3
+    expect(bc!.batchPriority).toBe(3);
     // MIN due date across non-cancelled members: Aug < Sep
     expect(bc!.batchDueDate).toEqual(new Date("2026-08-01"));
     expect(bc!.members).toHaveLength(2);

@@ -115,3 +115,9 @@ export {
   StepStateNotActionableError,
   StepOrderViolationError,
 } from "@/lib/errors/step-completion-errors";
+export {
+  WorkOrderNotFoundError,
+  WorkOrderStepMismatchError,
+  WorkOrderStepTerminalError,
+  WorkOrderPriorityGatingError,
+} from "@/lib/errors/work-order-errors";
