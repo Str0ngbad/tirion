@@ -77,5 +77,7 @@ export type OperationsViewData = {
   diagnostics: {
     /** Batch IDs whose members diverged on (currentStep.stepIndex, currentStep.state). */
     divergentBatchIds: number[];
+    /** refIds of Open WOs/batches with no non-terminal step (state-model violation). */
+    openWithNoCurrentStep: string[];
   };
 };

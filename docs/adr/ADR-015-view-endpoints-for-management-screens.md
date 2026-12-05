@@ -73,6 +73,17 @@ data without additional requests. The `data` key always holds the primary displa
 sibling keys hold stable lookup tables the client needs to render cells (project colors,
 process labels, etc.).
 
+## Measured payload sizes
+
+**Project View** (`GET /api/v1/project-view`), dev data, 511 rows / 10 projects:
+~806 KB raw, ~35 KB gzipped, warm median ~370 ms.
+
+**Operations Lens** (`GET /api/v1/operations-view`), dev data, 302 rows (9 batch / 293 WO):
+~406 KB raw, ~22 KB gzipped, warm range 262–353 ms.
+
+Both measured against the Neon dev branch, 3 sequential warm requests after one
+warmup, same Node process, local dev server.
+
 ## Alternatives considered
 
 - **Multiple granular endpoints with client-side assembly:** Standard REST
