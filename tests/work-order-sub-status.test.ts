@@ -25,7 +25,14 @@ import {
 import { WorkOrderStepNotFoundError } from "@/lib/errors/wo-notes";
 import { InvalidSubStatusError } from "@/lib/errors/purchasing-errors";
 
-const mockPrisma = prisma as unknown as Record<string, ReturnType<typeof vi.fn>>;
+const mockPrisma = prisma as unknown as {
+  workOrderStep: { findUnique: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn> };
+  processTypeSubStatus: { findUnique: ReturnType<typeof vi.fn> };
+  auditAction: { findUniqueOrThrow: ReturnType<typeof vi.fn> };
+  auditLog: { create: ReturnType<typeof vi.fn> };
+  workOrder: { findMany: ReturnType<typeof vi.fn> };
+  $transaction: ReturnType<typeof vi.fn>;
+};
 
 const AUDIT_ACTION = { auditActionId: 55 };
 
@@ -70,52 +77,44 @@ function makeStep(overrides: Partial<{
 describe("updateStepSubStatus", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    (mockPrisma.auditAction as ReturnType<typeof vi.fn>).findUniqueOrThrow =
-      vi.fn().mockResolvedValue(AUDIT_ACTION);
-    (prisma.$transaction as ReturnType<typeof vi.fn>).mockImplementation(
+    mockPrisma.auditAction.findUniqueOrThrow.mockResolvedValue(AUDIT_ACTION);
+    mockPrisma.$transaction.mockImplementation(
       async (fn: (tx: typeof prisma) => Promise<unknown>) => fn(prisma)
     );
-    (mockPrisma.workOrderStep as ReturnType<typeof vi.fn>).update = vi.fn().mockResolvedValue({});
-    (mockPrisma.auditLog as ReturnType<typeof vi.fn>).create = vi.fn().mockResolvedValue({});
+    mockPrisma.workOrderStep.update.mockResolvedValue({});
+    mockPrisma.auditLog.create.mockResolvedValue({});
   });
 
   it("throws WorkOrderStepNotFoundError when step does not exist", async () => {
-    (mockPrisma.workOrderStep as ReturnType<typeof vi.fn>).findUnique = vi.fn().mockResolvedValue(null);
+    mockPrisma.workOrderStep.findUnique.mockResolvedValue(null);
     await expect(updateStepSubStatus(1, 999, null, null, 1)).rejects.toBeInstanceOf(WorkOrderStepNotFoundError);
   });
 
   it("throws WorkOrderStepMismatchError when step belongs to a different WO", async () => {
-    (mockPrisma.workOrderStep as ReturnType<typeof vi.fn>).findUnique =
-      vi.fn().mockResolvedValue(makeStep({ workOrderId: 99 }));
+    mockPrisma.workOrderStep.findUnique.mockResolvedValue(makeStep({ workOrderId: 99 }));
     await expect(updateStepSubStatus(1, 100, null, null, 1)).rejects.toBeInstanceOf(WorkOrderStepMismatchError);
   });
 
   it("throws WorkOrderStepTerminalError for Complete step", async () => {
-    (mockPrisma.workOrderStep as ReturnType<typeof vi.fn>).findUnique =
-      vi.fn().mockResolvedValue(makeStep({ state: "Complete" }));
+    mockPrisma.workOrderStep.findUnique.mockResolvedValue(makeStep({ state: "Complete" }));
     await expect(updateStepSubStatus(1, 100, null, null, 1)).rejects.toBeInstanceOf(WorkOrderStepTerminalError);
   });
 
   it("throws WorkOrderStepTerminalError for Skipped step", async () => {
-    (mockPrisma.workOrderStep as ReturnType<typeof vi.fn>).findUnique =
-      vi.fn().mockResolvedValue(makeStep({ state: "Skipped" }));
+    mockPrisma.workOrderStep.findUnique.mockResolvedValue(makeStep({ state: "Skipped" }));
     await expect(updateStepSubStatus(1, 100, null, null, 1)).rejects.toBeInstanceOf(WorkOrderStepTerminalError);
   });
 
   it("throws InvalidSubStatusError when subStatusId belongs to wrong process", async () => {
-    (mockPrisma.workOrderStep as ReturnType<typeof vi.fn>).findUnique =
-      vi.fn().mockResolvedValue(makeStep({ processTypeId: 10 }));
+    mockPrisma.workOrderStep.findUnique.mockResolvedValue(makeStep({ processTypeId: 10 }));
     // subStatus belongs to a different processTypeId
-    (mockPrisma.processTypeSubStatus as ReturnType<typeof vi.fn>).findUnique =
-      vi.fn().mockResolvedValue({ processTypeSubStatusId: 5, processTypeId: 99 });
+    mockPrisma.processTypeSubStatus.findUnique.mockResolvedValue({ processTypeSubStatusId: 5, processTypeId: 99 });
     await expect(updateStepSubStatus(1, 100, 5, null, 1)).rejects.toBeInstanceOf(InvalidSubStatusError);
   });
 
   it("sets sub-status on standalone WO, writes step-scoped audit", async () => {
-    (mockPrisma.workOrderStep as ReturnType<typeof vi.fn>).findUnique =
-      vi.fn().mockResolvedValue(makeStep({ batchId: null }));
-    (mockPrisma.processTypeSubStatus as ReturnType<typeof vi.fn>).findUnique =
-      vi.fn().mockResolvedValue({ processTypeSubStatusId: 5, processTypeId: 10 });
+    mockPrisma.workOrderStep.findUnique.mockResolvedValue(makeStep({ batchId: null }));
+    mockPrisma.processTypeSubStatus.findUnique.mockResolvedValue({ processTypeSubStatusId: 5, processTypeId: 10 });
 
     const result = await updateStepSubStatus(1, 100, 5, "some note", 1);
     expect(result.subStatusId).toBe(5);
@@ -130,8 +129,7 @@ describe("updateStepSubStatus", () => {
   });
 
   it("clears sub-status (subStatusId=null) on standalone WO", async () => {
-    (mockPrisma.workOrderStep as ReturnType<typeof vi.fn>).findUnique =
-      vi.fn().mockResolvedValue(makeStep());
+    mockPrisma.workOrderStep.findUnique.mockResolvedValue(makeStep());
     const result = await updateStepSubStatus(1, 100, null, null, 1);
     expect(result.subStatusId).toBeNull();
     expect(mockPrisma.workOrderStep.update).toHaveBeenCalledWith(
@@ -140,17 +138,14 @@ describe("updateStepSubStatus", () => {
   });
 
   it("cascades to all non-Cancelled batch members, writes batch-scoped audit", async () => {
-    (mockPrisma.workOrderStep as ReturnType<typeof vi.fn>).findUnique =
-      vi.fn().mockResolvedValue(makeStep({ batchId: 7 }));
-    (mockPrisma.processTypeSubStatus as ReturnType<typeof vi.fn>).findUnique =
-      vi.fn().mockResolvedValue(null); // clearing
+    mockPrisma.workOrderStep.findUnique.mockResolvedValue(makeStep({ batchId: 7 }));
+    mockPrisma.processTypeSubStatus.findUnique.mockResolvedValue(null); // clearing
 
     // Mock returns only the non-Cancelled members (matches the { status: { not: "Cancelled" } } query)
-    (mockPrisma.workOrder as ReturnType<typeof vi.fn>).findMany =
-      vi.fn().mockResolvedValue([
-        { workOrderId: 1, status: "Open", steps: [{ workOrderStepId: 100, state: "Ready", processType: { processCode: "MACHINE" } }] },
-        { workOrderId: 2, status: "Open", steps: [{ workOrderStepId: 101, state: "Ready", processType: { processCode: "MACHINE" } }] },
-      ]);
+    mockPrisma.workOrder.findMany.mockResolvedValue([
+      { workOrderId: 1, status: "Open", steps: [{ workOrderStepId: 100, state: "Ready", processType: { processCode: "MACHINE" } }] },
+      { workOrderId: 2, status: "Open", steps: [{ workOrderStepId: 101, state: "Ready", processType: { processCode: "MACHINE" } }] },
+    ]);
 
     const result = await updateStepSubStatus(1, 100, null, null, 1);
     expect(result.batchId).toBe(7);
@@ -167,16 +162,13 @@ describe("updateStepSubStatus", () => {
   });
 
   it("skips terminal steps in batch cascade", async () => {
-    (mockPrisma.workOrderStep as ReturnType<typeof vi.fn>).findUnique =
-      vi.fn().mockResolvedValue(makeStep({ batchId: 7 }));
-    (mockPrisma.processTypeSubStatus as ReturnType<typeof vi.fn>).findUnique =
-      vi.fn().mockResolvedValue(null);
+    mockPrisma.workOrderStep.findUnique.mockResolvedValue(makeStep({ batchId: 7 }));
+    mockPrisma.processTypeSubStatus.findUnique.mockResolvedValue(null);
 
-    (mockPrisma.workOrder as ReturnType<typeof vi.fn>).findMany =
-      vi.fn().mockResolvedValue([
-        { workOrderId: 1, status: "Open", steps: [{ workOrderStepId: 100, state: "Ready", processType: { processCode: "MACHINE" } }] },
-        { workOrderId: 2, status: "Open", steps: [{ workOrderStepId: 101, state: "Complete", processType: { processCode: "MACHINE" } }] },
-      ]);
+    mockPrisma.workOrder.findMany.mockResolvedValue([
+      { workOrderId: 1, status: "Open", steps: [{ workOrderStepId: 100, state: "Ready", processType: { processCode: "MACHINE" } }] },
+      { workOrderId: 2, status: "Open", steps: [{ workOrderStepId: 101, state: "Complete", processType: { processCode: "MACHINE" } }] },
+    ]);
 
     await updateStepSubStatus(1, 100, null, null, 1);
     // Only 1 non-terminal step updated

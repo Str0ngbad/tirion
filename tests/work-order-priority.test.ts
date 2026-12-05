@@ -7,7 +7,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("@/lib/db/client", () => ({
   prisma: {
-    workOrder: { findMany: vi.fn() },
+    workOrder: { findMany: vi.fn(), update: vi.fn() },
     productionBatch: { update: vi.fn() },
     auditAction: { findUniqueOrThrow: vi.fn() },
     auditLog: { create: vi.fn() },
@@ -19,7 +19,13 @@ import { prisma } from "@/lib/db/client";
 import { deriveBatchPriority, setWorkOrderPriority } from "@/lib/work-orders/priority";
 import { WorkOrderPriorityGatingError } from "@/lib/errors/work-order-errors";
 
-const mockPrisma = prisma as unknown as Record<string, ReturnType<typeof vi.fn>>;
+const mockPrisma = prisma as unknown as {
+  workOrder: { findMany: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn> };
+  productionBatch: { update: ReturnType<typeof vi.fn> };
+  auditAction: { findUniqueOrThrow: ReturnType<typeof vi.fn> };
+  auditLog: { create: ReturnType<typeof vi.fn> };
+  $transaction: ReturnType<typeof vi.fn>;
+};
 
 describe("deriveBatchPriority", () => {
   it("returns null when all members have null priority", () => {
@@ -75,14 +81,13 @@ describe("setWorkOrderPriority", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    (mockPrisma.auditAction as ReturnType<typeof vi.fn>).findUniqueOrThrow =
-      vi.fn().mockResolvedValue(mockAuditAction);
-    (prisma.$transaction as ReturnType<typeof vi.fn>).mockImplementation(
+    mockPrisma.auditAction.findUniqueOrThrow.mockResolvedValue(mockAuditAction);
+    mockPrisma.$transaction.mockImplementation(
       async (fn: (tx: typeof prisma) => Promise<unknown>) => fn(prisma)
     );
-    (mockPrisma.workOrder as ReturnType<typeof vi.fn>).update = vi.fn().mockResolvedValue({});
-    (mockPrisma.auditLog as ReturnType<typeof vi.fn>).create = vi.fn().mockResolvedValue({});
-    (mockPrisma.productionBatch as ReturnType<typeof vi.fn>).update = vi.fn().mockResolvedValue({});
+    mockPrisma.workOrder.update.mockResolvedValue({});
+    mockPrisma.auditLog.create.mockResolvedValue({});
+    mockPrisma.productionBatch.update.mockResolvedValue({});
   });
 
   it("returns empty array for empty input", async () => {
@@ -92,29 +97,28 @@ describe("setWorkOrderPriority", () => {
   });
 
   it("throws WorkOrderPriorityGatingError if WO not found", async () => {
-    (mockPrisma.workOrder as ReturnType<typeof vi.fn>).findMany = vi.fn().mockResolvedValue([]);
+    mockPrisma.workOrder.findMany.mockResolvedValue([]);
     await expect(setWorkOrderPriority([99], 1, 1)).rejects.toBeInstanceOf(WorkOrderPriorityGatingError);
   });
 
   it("throws WorkOrderPriorityGatingError for Complete WO", async () => {
-    (mockPrisma.workOrder as ReturnType<typeof vi.fn>).findMany = vi.fn().mockResolvedValue([
+    mockPrisma.workOrder.findMany.mockResolvedValue([
       { workOrderId: 1, status: "Complete", batchId: null, vendorOverrideId: null },
     ]);
     await expect(setWorkOrderPriority([1], 1, 1)).rejects.toBeInstanceOf(WorkOrderPriorityGatingError);
   });
 
   it("throws WorkOrderPriorityGatingError for Cancelled WO", async () => {
-    (mockPrisma.workOrder as ReturnType<typeof vi.fn>).findMany = vi.fn().mockResolvedValue([
+    mockPrisma.workOrder.findMany.mockResolvedValue([
       { workOrderId: 1, status: "Cancelled", batchId: null, vendorOverrideId: null },
     ]);
     await expect(setWorkOrderPriority([1], 1, 1)).rejects.toBeInstanceOf(WorkOrderPriorityGatingError);
   });
 
   it("sets priority on an Open standalone WO", async () => {
-    (mockPrisma.workOrder as ReturnType<typeof vi.fn>).findMany = vi.fn()
-      .mockResolvedValueOnce([
-        { workOrderId: 1, status: "Open", batchId: null, vendorOverrideId: null },
-      ]);
+    mockPrisma.workOrder.findMany.mockResolvedValueOnce([
+      { workOrderId: 1, status: "Open", batchId: null, vendorOverrideId: null },
+    ]);
     const result = await setWorkOrderPriority([1], 3, 1);
     expect(result).toHaveLength(1);
     expect(result[0]).toMatchObject({ workOrderId: 1, priority: 3, batchId: null });
@@ -124,10 +128,9 @@ describe("setWorkOrderPriority", () => {
   });
 
   it("clears priority (null) on an Unreleased WO", async () => {
-    (mockPrisma.workOrder as ReturnType<typeof vi.fn>).findMany = vi.fn()
-      .mockResolvedValueOnce([
-        { workOrderId: 2, status: "Unreleased", batchId: null, vendorOverrideId: null },
-      ]);
+    mockPrisma.workOrder.findMany.mockResolvedValueOnce([
+      { workOrderId: 2, status: "Unreleased", batchId: null, vendorOverrideId: null },
+    ]);
     const result = await setWorkOrderPriority([2], null, 1);
     expect(result[0]?.priority).toBeNull();
     expect(mockPrisma.workOrder.update).toHaveBeenCalledWith(
@@ -136,7 +139,7 @@ describe("setWorkOrderPriority", () => {
   });
 
   it("recomputes batch priority after updating a batched WO", async () => {
-    (mockPrisma.workOrder as ReturnType<typeof vi.fn>).findMany = vi.fn()
+    mockPrisma.workOrder.findMany
       // First call: the WO we're updating
       .mockResolvedValueOnce([
         { workOrderId: 10, status: "Open", batchId: 7, vendorOverrideId: null },
@@ -154,11 +157,10 @@ describe("setWorkOrderPriority", () => {
   });
 
   it("writes one AuditLog entry per WO (not per batch)", async () => {
-    (mockPrisma.workOrder as ReturnType<typeof vi.fn>).findMany = vi.fn()
-      .mockResolvedValueOnce([
-        { workOrderId: 10, status: "Open", batchId: null, vendorOverrideId: null },
-        { workOrderId: 11, status: "Open", batchId: null, vendorOverrideId: null },
-      ]);
+    mockPrisma.workOrder.findMany.mockResolvedValueOnce([
+      { workOrderId: 10, status: "Open", batchId: null, vendorOverrideId: null },
+      { workOrderId: 11, status: "Open", batchId: null, vendorOverrideId: null },
+    ]);
     await setWorkOrderPriority([10, 11], 4, 1);
     expect(mockPrisma.auditLog.create).toHaveBeenCalledTimes(2);
   });
