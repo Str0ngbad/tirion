@@ -160,7 +160,7 @@ export function shapeOperationsRows(
     // Project Focus: keep only rows that include the focused project
     const focusId = state.projectFocusId!;
     filtered = filtered.filter((row) => {
-      if (!row.projectIds.includes(focusId)) {
+      if (!row.projects.some((p) => p.projectId === focusId)) {
         hiddenCount++;
         return false;
       }
@@ -248,7 +248,7 @@ export function shapeOperationsRows(
         row.refId.toLowerCase().includes(q) ||
         row.partNumber.toLowerCase().includes(q) ||
         row.partName.toLowerCase().includes(q) ||
-        row.projectNumbers.some((pn) => pn.toLowerCase().includes(q));
+        row.projects.some((p) => p.projectNumber.toLowerCase().includes(q));
       if (!matches) {
         hiddenCount++;
         return false;

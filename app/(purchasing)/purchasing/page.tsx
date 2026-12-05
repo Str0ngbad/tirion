@@ -1132,21 +1132,6 @@ export default function PurchasingPage() {
 
   // ─── Loading / error states ───────────────────────────────────────────────
 
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center h-40 text-muted-foreground text-sm">
-        Loading purchasing data…
-      </div>
-    );
-  }
-  if (error) {
-    return (
-      <div className="flex items-center justify-center h-40 text-destructive text-sm">
-        Failed to load purchasing data. Please refresh.
-      </div>
-    );
-  }
-
   // ─── Render ───────────────────────────────────────────────────────────────
 
   return (
@@ -1325,7 +1310,15 @@ export default function PurchasingPage() {
 
         {/* Left: list */}
         <div ref={scrollContainerRef} className="flex-1 min-w-0 overflow-auto">
-          {filteredRows.length === 0 ? (
+          {isLoading ? (
+            <div className="flex items-center justify-center h-full text-muted-foreground text-sm">
+              Loading purchasing data…
+            </div>
+          ) : error ? (
+            <div className="flex items-center justify-center h-full text-destructive text-sm">
+              Failed to load purchasing data. Please refresh.
+            </div>
+          ) : filteredRows.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full gap-3 text-muted-foreground/50 px-8 text-center py-16">
               <p className="text-sm">
                 {rows.length === 0
