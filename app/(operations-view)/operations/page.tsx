@@ -614,21 +614,24 @@ function OperationsContent() {
           </Select>
         </div>
 
-        {/* Project Focus */}
+        {/* Project Focus — sentinel "__none__"; Radix throws on SelectItem value="" */}
         <div className="flex items-center gap-1">
           <Select
-            value={shapingState.projectFocusId != null ? String(shapingState.projectFocusId) : ""}
+            value={shapingState.projectFocusId != null ? String(shapingState.projectFocusId) : "__none__"}
             onValueChange={(v) =>
               setShapingState((prev) => ({
                 ...prev,
-                projectFocusId: v ? parseInt(v, 10) : null,
+                projectFocusId: v === "__none__" ? null : parseInt(v, 10),
               }))
             }
           >
             <SelectTrigger className="h-7 w-[160px] text-xs">
-              <SelectValue placeholder="Project Focus…" />
+              <SelectValue />
             </SelectTrigger>
             <SelectContent>
+              <SelectItem value="__none__" className="text-xs text-muted-foreground">
+                Project Focus…
+              </SelectItem>
               {projects.map((p) => (
                 <SelectItem key={p.projectId} value={String(p.projectId)} className="text-xs">
                   {p.projectNumber}
@@ -732,21 +735,21 @@ function OperationsContent() {
           </DropdownMenuContent>
         </DropdownMenu>
 
-        {/* State filter */}
+        {/* State filter — use sentinel "__any__"; Radix throws on SelectItem value="" */}
         <Select
-          value={shapingState.stateFilter ?? ""}
+          value={shapingState.stateFilter ?? "__any__"}
           onValueChange={(v) =>
             setShapingState((prev) => ({
               ...prev,
-              stateFilter: (v || null) as OperationsViewShapingState["stateFilter"],
+              stateFilter: (v === "__any__" ? null : v) as OperationsViewShapingState["stateFilter"],
             }))
           }
         >
           <SelectTrigger className="h-7 w-[110px] text-xs">
-            <SelectValue placeholder="Any State" />
+            <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="" className="text-xs">Any State</SelectItem>
+            <SelectItem value="__any__" className="text-xs">Any State</SelectItem>
             <SelectItem value="Blocked" className="text-xs">Blocked</SelectItem>
             <SelectItem value="Ready" className="text-xs">Ready</SelectItem>
             <SelectItem value="Started" className="text-xs">Started</SelectItem>
