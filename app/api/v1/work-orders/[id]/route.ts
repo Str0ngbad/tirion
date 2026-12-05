@@ -60,8 +60,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         workOrderId: result.workOrderId,
         priority: null,
         vendorOverrideId: result.vendorOverrideId,
-        batchId: null,
-        affectedWorkOrderIds: [workOrderId],
+        batchId: result.batchId,
+        affectedWorkOrderIds: result.affectedWorkOrderIds,
       },
     });
   } catch (err) {

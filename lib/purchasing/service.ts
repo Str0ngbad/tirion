@@ -197,6 +197,8 @@ export async function markOnHand(
 export type SetVendorOverrideResult = {
   workOrderId: number;
   vendorOverrideId: number | null;
+  batchId: number | null;
+  affectedWorkOrderIds: number[];
 };
 
 export async function setVendorOverride(
@@ -274,7 +276,7 @@ export async function setVendorOverride(
       });
     });
 
-    return { workOrderId, vendorOverrideId: vendorId };
+    return { workOrderId, vendorOverrideId: vendorId, batchId: wo.batchId, affectedWorkOrderIds: memberWOs.map((m) => m.workOrderId) };
   }
 
   // Standalone WO — update only this WO.
@@ -299,7 +301,7 @@ export async function setVendorOverride(
     return updated;
   });
 
-  return { workOrderId: result.workOrderId, vendorOverrideId: result.vendorOverrideId };
+  return { workOrderId: result.workOrderId, vendorOverrideId: result.vendorOverrideId, batchId: null, affectedWorkOrderIds: [workOrderId] };
 }
 
 // ─── getPurchasingViewData ────────────────────────────────────────────────────

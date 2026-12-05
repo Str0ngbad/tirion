@@ -615,13 +615,15 @@ function SubStatusEditCell({
     enabled: !!activeStep,
   });
 
+  const NONE_SENTINEL = "__none__";
+
   function handleOpen(val: boolean) {
     if (val && activeStep) {
-      setDraftId(activeStep.subStatusId !== null ? String(activeStep.subStatusId) : "");
+      setDraftId(activeStep.subStatusId !== null ? String(activeStep.subStatusId) : NONE_SENTINEL);
       setDraftNote(activeStep.subStatusNote ?? "");
     }
     if (!val && activeStep) {
-      const id = draftId ? parseInt(draftId, 10) : null;
+      const id = draftId === NONE_SENTINEL ? null : parseInt(draftId, 10);
       const note = draftNote.trim() || null;
       if (id !== activeStep.subStatusId || note !== (activeStep.subStatusNote ?? null)) {
         onSave(row.workOrderId, activeStep.workOrderStepId, id, note);
@@ -654,7 +656,7 @@ function SubStatusEditCell({
             <SelectValue placeholder="None" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="">None</SelectItem>
+            <SelectItem value={NONE_SENTINEL}>None</SelectItem>
             {(subStatusOptions ?? []).map((s) => (
               <SelectItem key={s.processTypeSubStatusId} value={String(s.processTypeSubStatusId)}>
                 {s.subStatusName}
@@ -780,8 +782,11 @@ function ProjectViewContent() {
 
   const handleVendorChange = useCallback((workOrderId: number, vendorOverrideId: number | null) => {
     patchVendor.mutate({ workOrderId, vendorOverrideId }, {
-      onSuccess: () => {
-        // vendor override is WO-scoped, no batch
+      onSuccess: (result) => {
+        const { batchId, affectedWorkOrderIds } = result.data;
+        if (batchId && affectedWorkOrderIds.length > 1) {
+          toast.success(`Applied to batch ${batchId} · ${affectedWorkOrderIds.length} WOs`);
+        }
       },
       onError: (err) => {
         toast.error(err instanceof Error ? err.message : "Failed to update vendor");

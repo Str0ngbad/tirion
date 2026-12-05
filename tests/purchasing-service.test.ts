@@ -664,7 +664,7 @@ describe("setVendorOverride", () => {
 
     const result = await setVendorOverride(1, 20, 99);
 
-    expect(result).toEqual({ workOrderId: 1, vendorOverrideId: 20 });
+    expect(result).toEqual({ workOrderId: 1, vendorOverrideId: 20, batchId: null, affectedWorkOrderIds: [1] });
     expect(txUpdate).toHaveBeenCalledWith(
       expect.objectContaining({ data: { vendorOverrideId: 20 } })
     );
@@ -689,7 +689,7 @@ describe("setVendorOverride", () => {
 
     const result = await setVendorOverride(1, null, 99);
 
-    expect(result).toEqual({ workOrderId: 1, vendorOverrideId: null });
+    expect(result).toEqual({ workOrderId: 1, vendorOverrideId: null, batchId: null, affectedWorkOrderIds: [1] });
     expect(txAuditCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ auditActionId: 202, newValue: { vendorOverrideId: null } }),
@@ -757,7 +757,7 @@ describe("setVendorOverride", () => {
     const result = await setVendorOverride(1, 20, 99);
 
     // Return value reflects the entry WO + new override.
-    expect(result).toEqual({ workOrderId: 1, vendorOverrideId: 20 });
+    expect(result).toEqual({ workOrderId: 1, vendorOverrideId: 20, batchId: 42, affectedWorkOrderIds: [1, 2] });
 
     // updateMany must cover all batch members, not just WO 1.
     expect(txUpdateMany).toHaveBeenCalledWith({
