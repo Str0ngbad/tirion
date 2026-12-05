@@ -326,3 +326,6 @@ design (see `lib/work-orders/step-completion.ts` comment, step 6). This made the
 vacuous-truth promotion untraceable in the audit trail, since the Ready transition was
 system-derived at Open time and left no AuditLog record. The new guard prevents the
 situation from recurring, but does not backfill audit history for prior promotions.
+
+
+**Schema comment stripping incident (fc3acc0, 2026-12-04):** `fc3acc0` rewrote `prisma/schema.prisma` with a full-file `Write` to add one `/// UNUSED` annotation, silently dropping ~105 doc comments that weren't in the context window. Carried to `main` by the two-day squash (`155e87e`). Restored in `b50d4b4` from pre-squash baseline `02bd54d`. Guardrails: `CLAUDE.md` Edit-not-Write rule + `gate_schema_comments` pre-commit hook (blocks staged drops below HEAD `//` count unless `SCHEMA_COMMENT_DROP_OK=1`). **Lesson:** Hooks enforce; docs advise.
