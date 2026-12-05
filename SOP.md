@@ -303,6 +303,8 @@ bash scripts/merge-branch.sh finish <branch>
 2. Runs `npx tsc --noEmit` and `npm test` — any failure stops.
 3. If new migrations exist and `--test-db-migrated` was not passed: stops and
    prints the migrate command. Apply it, then re-run with `--test-db-migrated`.
+3b. If `prisma/seed.ts` changed on the branch: prints a notice — run
+   `npx prisma db seed` against dev (and the test DB) before exercising the app.
 4. `git push -u origin <branch>` and verifies remote sha == local sha — backup;
    keeps commit hashes cited in DEVIATIONS/DECISION_LOG reachable on origin.
 5. `git switch main; git pull --ff-only origin main; git merge --squash <branch>`.
