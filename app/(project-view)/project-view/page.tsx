@@ -78,6 +78,7 @@ import {
   RoutingAnchorExpanded,
 } from "@/components/lens/routing-cells";
 import { PROJECT_COLOR_MAP } from "@/components/batching/project-chip";
+import { ProjectKeyChip } from "@/components/lens/project-key-chip";
 import { CURRENT_USER_ID } from "@/lib/api/client";
 
 // ─── localStorage persistence ─────────────────────────────────────────────────
@@ -942,19 +943,9 @@ function ProjectViewContent() {
     switch (columnId) {
       case "project": {
         // Show topLevelRef (e.g. "12470.01") with the project color (fix 3)
-        const colorEntry = row.projectColor
-          ? PROJECT_COLOR_MAP[row.projectColor as keyof typeof PROJECT_COLOR_MAP]
-          : undefined;
-        const bg = colorEntry?.hex ?? "#6b7280";
-        const textColor = colorEntry?.text === "black" ? "#000" : "#fff";
         return (
           <span className="inline-flex items-center gap-1">
-            <span
-              className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium shrink-0 font-mono"
-              style={{ backgroundColor: bg, color: textColor }}
-            >
-              {row.topLevelRef}
-            </span>
+            <ProjectKeyChip projectNumber={row.topLevelRef} color={row.projectColor} />
             {row.batchId != null && (
               <button
                 data-testid="batch-marker"

@@ -513,3 +513,45 @@ describe("shapeOperationsRows — readinessDeficiency sort with real (non-null) 
     expect(result.flatRows.map((r) => r.readinessDeficiency)).toEqual([1, 3, 5]);
   });
 });
+
+// ── priorityMax filter — default and boundary ─────────────────────────────────
+
+describe("shapeOperationsRows — priorityMax filter", () => {
+  it("default state (priorityMax: null) includes null-priority and all priority rows", () => {
+    const rows = [
+      makeRow({ priority: null }),
+      makeRow({ priority: 1 }),
+      makeRow({ priority: 10 }),
+    ];
+    const result = shapeOperationsRows(rows, state({ groupBy: "None" }));
+    if (result.groupBy !== "None") throw new Error();
+    expect(result.flatRows).toHaveLength(3);
+    expect(result.hiddenCount).toBe(0);
+  });
+
+  it("priorityMax=5 excludes null-priority rows and rows with priority > 5", () => {
+    const rows = [
+      makeRow({ priority: null }),
+      makeRow({ priority: 3 }),
+      makeRow({ priority: 5 }),
+      makeRow({ priority: 7 }),
+    ];
+    const result = shapeOperationsRows(rows, state({ priorityMax: 5, groupBy: "None" }));
+    if (result.groupBy !== "None") throw new Error();
+    expect(result.flatRows.map((r) => r.priority)).toEqual([3, 5]);
+    expect(result.hiddenCount).toBe(2);
+  });
+
+  it("priorityMax=0 (stale bug value) would filter everything — loadSession must reject it", () => {
+    // This test documents the shaping behaviour: priorityMax=0 excludes ALL rows
+    // (every row has priority > 0 or null). The fix lives in loadSession validation,
+    // not in the shaping function. Shaping is intentionally unchanged.
+    const rows = [
+      makeRow({ priority: 1 }),
+      makeRow({ priority: 5 }),
+    ];
+    const result = shapeOperationsRows(rows, state({ priorityMax: 0, groupBy: "None" }));
+    if (result.groupBy !== "None") throw new Error();
+    expect(result.flatRows).toHaveLength(0);
+  });
+});
