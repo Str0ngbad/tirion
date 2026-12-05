@@ -15,7 +15,7 @@ export type AnchorFilter =
   | "Includes"
   | "Pending"
   | "Ready for Anchor"
-  | "Blocked for Anchor";
+  | "Waiting for Anchor";
 
 // States that mean the anchored step is "pending" (not yet terminal)
 const TERMINAL_STEP_STATES = new Set<StepState>(["Complete", "Skipped"]);
@@ -42,7 +42,7 @@ function rowMatchesAnchorFilter(
       return !TERMINAL_STEP_STATES.has(step.state);
     case "Ready for Anchor":
       return READY_ANCHOR_STATES.has(step.state);
-    case "Blocked for Anchor":
+    case "Waiting for Anchor":
       return step.state === "Waiting";
     default: {
       const _exhaustive: never = filter;

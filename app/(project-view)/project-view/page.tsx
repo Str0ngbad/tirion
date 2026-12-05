@@ -38,7 +38,6 @@ import {
   computeExpandedRoutingColWidth,
   COMPACT_PILL_W,
   COMPACT_GAP,
-  COMPACT_RING_OUTSET,
   CHIP_H_PAD,
   CHIP_GAP,
   CELL_PAD,
@@ -67,7 +66,7 @@ const ANCHOR_FILTERS: AnchorFilter[] = [
   "Includes",
   "Pending",
   "Ready for Anchor",
-  "Blocked for Anchor",
+  "Waiting for Anchor",
 ];
 
 type PersistedPrefs = {
@@ -241,16 +240,6 @@ function RoutingAnchorCompact({
   return (
     <div className="inline-flex items-center" style={{ width: totalW }}>
       <div className="relative h-3.5 w-full">
-        {/* Faint band behind anchor slot */}
-        <div
-          className="absolute inset-y-0 bg-primary/[0.08] rounded-sm"
-          style={{ left: anchorLeft - COMPACT_RING_OUTSET / 2, width: anchorPillW + COMPACT_RING_OUTSET }}
-        />
-        {/* 1px guide line at anchor slot center */}
-        <div
-          className="absolute inset-y-0 w-px bg-primary/20"
-          style={{ left: anchorLeft + anchorPillW / 2 }}
-        />
         {/* Pre zone: right-aligned */}
         <div
           className="absolute flex items-center justify-end gap-0.5 inset-y-0"
@@ -361,16 +350,6 @@ function RoutingAnchorExpanded({
   return (
     <div className="inline-flex items-center" style={{ width: totalW }}>
       <div className="relative h-5 w-full">
-        {/* Faint band behind anchor slot */}
-        <div
-          className="absolute inset-y-0 bg-primary/[0.08] rounded-sm"
-          style={{ left: anchorLeft - 2, width: anchorWidth + 4 }}
-        />
-        {/* 1px guide line at anchor slot center */}
-        <div
-          className="absolute inset-y-0 w-px bg-primary/20"
-          style={{ left: anchorLeft + anchorWidth / 2 }}
-        />
         {/* Pre zone: right-aligned */}
         <div
           className="absolute inset-y-0 flex items-center justify-end gap-0.5"

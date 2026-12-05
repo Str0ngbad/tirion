@@ -371,10 +371,10 @@ data set; this rule was confirmed before build.)
 - Column header shows "Routing · <ProcessCode>" when anchor is active.
 - "None" anchor mode falls back to standard inline routing display.
 
-**Anchor emphasis:** a faint vertical band (`bg-primary/[0.08]`) behind the
-anchor slot on every row, plus a 1px guide line (`bg-primary/20`) at the slot
-center. The anchored pill/chip keeps its normal step-state styling. Do NOT use
-a ring for anchor emphasis — ring = Active state indicator.
+**Anchor emphasis:** The anchored step is identified by vertical alignment;
+no additional emphasis treatment in Rev 1 (owner decision 2026-12-04: not
+visible and not needed — alignment alone identifies the anchor slot). The
+anchored pill/chip keeps its normal step-state styling.
 
 **Rows without the anchored process** (routing lacks that step): full routing
 rendered left-aligned from column start, `opacity-40` (clearly distinct from,
@@ -394,7 +394,7 @@ only when an anchor is active). Five options:
 | Includes | Anchored process present (any step state) |
 | Pending | Present and anchored step not Complete/Skipped |
 | Ready for Anchor | Anchored step in Ready, Started, or Blocked |
-| Blocked for Anchor | Anchored step in Waiting |
+| Waiting for Anchor | Anchored step in Waiting |
 
 **Default filter on anchor selection:** Pending. This shows the work that is
 still live at that anchor process — the most common load-planning view.

@@ -3625,9 +3625,11 @@ pass.
   still available but not the default.
 
 - **Filter set confirmed.** Five filters built as specified:
-  None | Includes | Pending | Ready for Anchor | Blocked for Anchor.
+  None | Includes | Pending | Ready for Anchor | Waiting for Anchor.
   State membership: Ready for Anchor = {Ready, Started, Blocked};
-  Blocked for Anchor = {Waiting}; Pending = not {Complete, Skipped}.
+  Waiting for Anchor = {Waiting}; Pending = not {Complete, Skipped}.
+  ("Blocked for Anchor" renamed to "Waiting for Anchor" to avoid confusion
+  with the Blocker entity and to mirror the exact step state tested.)
 
 - **Operations Lens keeps flat filter.** Ops Lens is process-organized; flat
   excluding behavior is correct there. The BOM-preserving rule is specific to
@@ -3635,6 +3637,13 @@ pass.
 
 - **PV-22 blocked rows override filter.** Blocked rows are always kept, never
   marked context, regardless of filter or anchor state.
+
+- **Anchor band and guide line removed (AF-11).** Original spec/AF-11 called
+  for a visual emphasis treatment on the anchor slot (band + guide line).
+  Owner decision: not visible and not needed — vertical alignment alone
+  identifies the anchor. Elements deleted; `COMPACT_RING_OUTSET` import removed.
+  AF-11 updated: "The anchored step is identified by vertical alignment; no
+  additional emphasis treatment in Rev 1."
 
 ### Resolution
 

@@ -99,14 +99,12 @@ limiting may become valuable.
 
 ### Anchored Step Visual Emphasis
 
-The anchored step, where it appears in each row's routing, is visually
-emphasized:
-- Bolder column treatment (background highlight, thicker border, or similar)
-- Step state still visible (Ready, Started, Complete, Skipped, Blocked)
-
-The visual emphasis makes the anchored step the visual centerpiece of the
-routing display, supporting the user's mental model of "this is what I'm
-focused on."
+The anchored step is identified by vertical alignment across rows — the
+pre/anchor/post layout is the visual signal. No additional emphasis treatment
+(band, ring, or background highlight) is applied in Rev 1 (owner decision
+2026-12-04: not visible and not needed; vertical alignment alone identifies
+the anchor slot). Step state styling (Ready, Started, Complete, Skipped,
+Blocked) is unchanged.
 
 ---
 
@@ -123,7 +121,7 @@ Five filter options in Rev 1:
 | None | No anchor-relative filtering. Default. Rows shown per other view filters |
 | Anchor Pending | Anchored step exists on this WO and is not Complete (Waiting / Ready / Started / Blocked). Excludes Skipped and Complete |
 | Ready for Anchor | All prerequisites for the anchored step are Complete or Skipped. The anchored step itself is in Ready, Started, or Blocked state (explicitly NOT Waiting) |
-| Blocked for Anchor | Anchored step exists on this WO and at least one prerequisite step is not Complete or Skipped. The anchored step itself is in Waiting state |
+| Waiting for Anchor | Anchored step exists on this WO and at least one prerequisite step is not Complete or Skipped. The anchored step itself is in Waiting state |
 | Includes Anchor | Anchored process appears anywhere in this WO's routing, regardless of state. Broadest filter |
 
 ### Filter Taxonomy
@@ -136,14 +134,14 @@ Includes Anchor (broadest — all routing-includes)
   │     [no filter for this in Rev 1; covered by Includes Anchor minus Pending]
   └─ Anchor Pending (anchor exists, not yet Complete or Skipped)
        ├─ Ready for Anchor (prerequisites met)
-       └─ Blocked for Anchor (prerequisites not met)
+       └─ Waiting for Anchor (prerequisites not met)
 ```
 
 The user picks the filter matching their current focus:
 - "What WOs include this process at all?" → Includes Anchor
 - "What WOs still need this process done?" → Anchor Pending
 - "What's actively ready or in progress at this process?" → Ready for Anchor
-- "What's stuck before reaching this process?" → Blocked for Anchor
+- "What's stuck before reaching this process?" → Waiting for Anchor
 
 ### Filter Activation Without Anchor
 
@@ -177,7 +175,7 @@ The user has actively narrowed scope to "anchored-step-relevant rows," and
 non-applicable rows are out of scope by definition.
 
 This applies to all four anchor-relative filters (Anchor Pending, Ready for
-Anchor, Blocked for Anchor, Includes Anchor).
+Anchor, Waiting for Anchor, Includes Anchor).
 
 ### Summary
 
@@ -259,9 +257,9 @@ is the anchored target, same as for any single WO.
 | AF-6 | Pre/post-anchor step count limiting is NOT a Rev 1 feature; full routing path is always displayed when an anchor is active |
 | AF-7 | When anchor is active and no filter applied, non-applicable rows are de-emphasized (not excluded) |
 | AF-8 | When anchor is active and any filter applied, non-applicable rows are excluded |
-| AF-9 | Filter dropdown options form a hierarchy: Includes Anchor ⊃ Anchor Pending ⊃ {Ready for Anchor ∪ Blocked for Anchor} |
+| AF-9 | Filter dropdown options form a hierarchy: Includes Anchor ⊃ Anchor Pending ⊃ {Ready for Anchor ∪ Waiting for Anchor} |
 | AF-10 | Anchor selection is per-session; not persisted across sessions in Rev 1 |
-| AF-11 | The anchored step is visually emphasized in the routing display where it appears |
+| AF-11 | The anchored step is identified by vertical alignment; no additional emphasis treatment in Rev 1 (owner decision 2026-12-04) |
 
 ---
 
@@ -278,7 +276,7 @@ WorkOrderStep and routing data:
 - Ready for Anchor filter: WOs where the matching step exists, all
   lower-stepIndex steps are Complete or Skipped, and the matching step's
   state is Ready, Started, or Blocked (not Waiting)
-- Blocked for Anchor filter: WOs where the matching step exists and at
+- Waiting for Anchor filter: WOs where the matching step exists and at
   least one lower-stepIndex step is not Complete or Skipped (matching
   step is in Waiting state)
 - Includes Anchor filter: WOs where the matching step exists in routing
@@ -317,17 +315,17 @@ These are query-layer concerns, no new persisted state required.
 - The filter taxonomy (Anchor Pending as a superset of Ready/Blocked for
   Anchor) enables progressive narrowing. A user can start with Anchor
   Pending to see all the work that still needs the anchored step, then
-  narrow to Ready for Anchor or Blocked for Anchor depending on what they
+  narrow to Ready for Anchor or Waiting for Anchor depending on what they
   want to act on.
 
 - Anchor + Filter for Operations Lens works particularly well with the
   existing Blocked-first sort. A manager anchored on Machine with filter
   "Ready for Anchor" sees actionable machining work; the same manager with
-  filter "Blocked for Anchor" sees what's stuck and needs attention.
+  filter "Waiting for Anchor" sees what's stuck and needs attention.
 
 - The system intentionally does not introduce per-anchor visual styling
-  (e.g., different colors for different anchors). The single "anchored
-  step is emphasized" treatment is consistent regardless of which process
+  (e.g., different colors for different anchors). Vertical alignment is
+  the sole anchor signal in Rev 1, consistent regardless of which process
   is anchored. This keeps the visual vocabulary simple.
 
 ---
@@ -336,7 +334,10 @@ These are query-layer concerns, no new persisted state required.
 
 - Persist anchor + filter selection per-user across sessions
 - Pre/post-anchor step count limiting (when ProcessType count grows)
-- Multiple simultaneous anchors (compound focus)
+- Multiple simultaneous anchors (compound focus) — value scales with routing
+  variability; low value for this shop (Machine reliably precedes Blacken, so
+  aligned pills already answer the compound question visually); justify with
+  customer data before building (owner note 2026-12-04)
 - Anchor-aware sort options (e.g., "sort by anchored step state ascending")
 - Per-anchor visual styling for users who configure many views
 - Integration with operational lens grids (would require rethinking lens
