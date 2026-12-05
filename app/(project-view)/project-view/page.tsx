@@ -7,6 +7,7 @@ import {
   shapeRows,
   DEFAULT_VIEW_SHAPING_STATE,
   type ViewShapingState,
+  type AnchorFilter,
 } from "@/lib/project-view/view-shaping";
 import { findMatches } from "@/lib/project-view/find";
 import {
@@ -59,6 +60,15 @@ import { CURRENT_USER_ID } from "@/lib/api/client";
 const PREFS_KEY = `pv_prefs_${CURRENT_USER_ID}`;
 const SESSION_PANEL_KEY = `pv_panel_wo_${CURRENT_USER_ID}`;
 const SESSION_ANCHOR_KEY = `pv_anchor_${CURRENT_USER_ID}`;
+const SESSION_ANCHOR_FILTER_KEY = `pv_anchor_filter_${CURRENT_USER_ID}`;
+
+const ANCHOR_FILTERS: AnchorFilter[] = [
+  "None",
+  "Includes",
+  "Pending",
+  "Ready for Anchor",
+  "Blocked for Anchor",
+];
 
 type PersistedPrefs = {
   visibleCols: string[];
@@ -548,6 +558,14 @@ function ProjectViewContent() {
     try { return sessionStorage.getItem(SESSION_ANCHOR_KEY) ?? null; } catch { return null; }
   });
 
+  const [anchorFilter, setAnchorFilter] = useState<AnchorFilter>(() => {
+    if (typeof window === "undefined") return "Pending";
+    try {
+      const stored = sessionStorage.getItem(SESSION_ANCHOR_FILTER_KEY);
+      return (ANCHOR_FILTERS.includes(stored as AnchorFilter) ? stored : "Pending") as AnchorFilter;
+    } catch { return "Pending"; }
+  });
+
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   // ─── Preferences: load then persist ───────────────────────────────────────
@@ -586,6 +604,10 @@ function ProjectViewContent() {
     } catch {}
   }, [anchorCode]);
 
+  useEffect(() => {
+    try { sessionStorage.setItem(SESSION_ANCHOR_FILTER_KEY, anchorFilter); } catch {}
+  }, [anchorFilter]);
+
   // ─── Deep link: ?project=<id> isolates that project on first load ──────────
   const deepLinkApplied = useRef(false);
   useEffect(() => {
@@ -622,8 +644,11 @@ function ProjectViewContent() {
   const rawRows = useMemo(() => data?.data ?? [], [data]);
 
   const { visibleRows, hiddenCount } = useMemo(
-    () => shapeRows(rawRows, shapingState),
-    [rawRows, shapingState]
+    () => shapeRows(rawRows, {
+      ...shapingState,
+      anchor: anchorCode ? { code: anchorCode, filter: anchorFilter } : null,
+    }),
+    [rawRows, shapingState, anchorCode, anchorFilter]
   );
 
   // ─── Find ──────────────────────────────────────────────────────────────────
@@ -977,6 +1002,7 @@ function ProjectViewContent() {
     if (row.status === "Cancelled") classes.push("opacity-40");
     if (row.status === "Complete") classes.push("opacity-60");
     if (row.status === "Unreleased") classes.push("text-muted-foreground/70");
+    if (row.isAnchorContext) classes.push("opacity-40");
     const highlight = findHighlightClass(row);
     if (highlight) classes.push(highlight);
     return classes.join(" ");
@@ -1061,7 +1087,7 @@ function ProjectViewContent() {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="w-40">
                 <DropdownMenuItem
-                  onSelect={() => setAnchorCode(null)}
+                  onSelect={() => { setAnchorCode(null); setAnchorFilter("None"); }}
                   className={!anchorCode ? "font-medium" : ""}
                 >
                   None
@@ -1069,7 +1095,7 @@ function ProjectViewContent() {
                 {anchorOptions.map((opt) => (
                   <DropdownMenuItem
                     key={opt.code}
-                    onSelect={() => setAnchorCode(opt.code)}
+                    onSelect={() => { setAnchorCode(opt.code); if (opt.code !== anchorCode) setAnchorFilter("Pending"); }}
                     className={anchorCode === opt.code ? "font-medium" : ""}
                   >
                     {opt.name}
@@ -1077,6 +1103,31 @@ function ProjectViewContent() {
                 ))}
               </DropdownMenuContent>
             </DropdownMenu>
+
+            {/* Anchor filter — only shown when an anchor is selected */}
+            {anchorCode && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    className="flex items-center gap-1 px-2 py-1 text-xs rounded-md border border-primary/30 bg-primary/10 text-primary hover:bg-primary/15 transition-colors"
+                  >
+                    Filter: {anchorFilter}
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="w-48">
+                  {ANCHOR_FILTERS.map((f) => (
+                    <DropdownMenuItem
+                      key={f}
+                      onSelect={() => setAnchorFilter(f)}
+                      className={anchorFilter === f ? "font-medium" : ""}
+                    >
+                      {f}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
 
             {/* Show Complete */}
             <div className="flex items-center gap-1.5">

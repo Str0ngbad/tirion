@@ -3604,3 +3604,62 @@ slot math, expanded width math with arbitrary process name. tsc clean; 499
 pass.
 
 ---
+## 2026-12-04 — Anchor filters: BOM-preserving, default Pending (OD-7 resolved)
+
+**Commit:** (this commit)
+**Deviates from:** `spec/project_view_spec.md` (Anchor View section prior to this entry), `spec/anchor_filter_spec.md` (AF-8 exclusion behavior, None default)
+**Phase:** 9 (Project View)
+
+**Owner decisions recorded (2026-12-04):**
+
+- **BOM-preserving filter (not flat exclusion).** The original AF-8 specified
+  a flat excluding filter — rows that do not match are hidden. Owner decision:
+  Project View preserves BOM context. A row is kept if it matches OR if any
+  descendant matches. Non-matching ancestors are kept as context (`opacity-40`).
+  This aligns with the Design Principle ("Project View never fragments BOM
+  structure") and was the correct behavior for the management surface.
+
+- **Default filter = Pending (not None).** Original spec defaulted to None on
+  anchor selection. Owner decision: Pending is the useful default — it shows
+  all in-flight work at that anchor step. None (all rows, unanchored dimmed) is
+  still available but not the default.
+
+- **Filter set confirmed.** Five filters built as specified:
+  None | Includes | Pending | Ready for Anchor | Blocked for Anchor.
+  State membership: Ready for Anchor = {Ready, Started, Blocked};
+  Blocked for Anchor = {Waiting}; Pending = not {Complete, Skipped}.
+
+- **Operations Lens keeps flat filter.** Ops Lens is process-organized; flat
+  excluding behavior is correct there. The BOM-preserving rule is specific to
+  Project View.
+
+- **PV-22 blocked rows override filter.** Blocked rows are always kept, never
+  marked context, regardless of filter or anchor state.
+
+### Resolution
+
+OD-7 closed. DECISION_LOG Entry 8 added. `spec/project_view_spec.md` Anchor
+View section updated with filter table, BOM-preserving rule, and Ops Lens
+difference. `lib/project-view/view-shaping.ts` and `tests/view-shaping.test.ts`
+implement the logic. UI filter dropdown wired beside anchor selector.
+
+### Dev data verification (default view — Open WOs only)
+
+BLACKEN + Pending: 168 raw-visible → 24 matching, 9 context ancestors, 135 hidden
+MACHINE + Ready for Anchor: 168 raw-visible → 17 matching, 14 context ancestors, 137 hidden
+
+### Files affected
+
+`lib/project-view/view-shaping.ts`, `tests/view-shaping.test.ts`,
+`tests/project-view-view-shaping.test.ts`, `app/(project-view)/project-view/page.tsx`,
+`spec/project_view_spec.md`, `DECISION_LOG.md`, `DEVIATIONS.md`
+
+### Tests reconciled?
+
+21 view-shaping tests added covering all 5 filter memberships, BOM-preserving
+ancestor logic (grandchild match, non-matching sibling leaf, toggle-hidden
+ancestor not resurrected), PV-22 blocked override, and hiddenCount accumulation.
+Prior view-shaping tests updated to include `anchor: null` in explicit state.
+tsc clean; 527 tests pass.
+
+---

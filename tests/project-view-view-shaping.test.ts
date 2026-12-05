@@ -75,6 +75,7 @@ describe("shapeRows", () => {
       showComplete: false,
       showUnreleased: false,
       showCancelled: false,
+      anchor: null,
     };
     const { visibleRows, hiddenCount } = shapeRows(rows, state);
     expect(visibleRows).toHaveLength(1);
@@ -110,6 +111,7 @@ describe("shapeRows", () => {
       showComplete: false,
       showUnreleased: true,
       showCancelled: false,
+      anchor: null,
     };
     const { hiddenCount } = shapeRows(rows, state);
     // 2 from hidden project + 1 Complete = 3 hidden

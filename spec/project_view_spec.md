@@ -385,19 +385,46 @@ opacity wrapper).
 **Detail panel:** step selection is unchanged by anchoring — it still defaults
 to the active step.
 
-**Filter selector** (Cycle 2c-2b, deferred per OD-7): anchor filters interact
-non-trivially with BOM structure. See `open-questions.md` OD-7 for the
-dim-in-place vs. BOM-preserving-filter decision. Filters are not wired in this
-cycle.
+**Anchor filter selector** lives immediately beside the anchor selector (shown
+only when an anchor is active). Five options:
+
+| Filter | Keeps row when… |
+|---|---|
+| None | All rows; unanchored rows dimmed (`opacity-40`) |
+| Includes | Anchored process present (any step state) |
+| Pending | Present and anchored step not Complete/Skipped |
+| Ready for Anchor | Anchored step in Ready, Started, or Blocked |
+| Blocked for Anchor | Anchored step in Waiting |
+
+**Default filter on anchor selection:** Pending. This shows the work that is
+still live at that anchor process — the most common load-planning view.
+
+**BOM-preserving filter:** When filter ≠ None, Project View preserves BOM
+context instead of showing only matching rows in isolation. A row is kept if:
+- It matches the filter, **or**
+- It is a visible ancestor (after show-toggle stage) of a matching row (kept
+  as context, `opacity-40`)
+
+PV-22 blocked rows are always kept and never marked context regardless of filter.
+Non-matching rows whose project-toggle or show-toggle already hid them are **not**
+resurrected — the anchor filter can only narrow the post-toggle visible set,
+never widen it.
+
+`indentDepth` is computed from the final visible set (after anchor filter),
+so BOM indents remain correct for context-only ancestor rows.
+
+**Clearing the anchor** resets the filter to None. The filter is stored in
+sessionStorage alongside the anchor code (key `pv_anchor_filter_<userId>`).
+
+**Operations Lens difference:** Operations Lens uses a flat (excluding) filter —
+rows that do not match are hidden outright, with no BOM-preserving ancestor
+context kept. This is the correct behavior for a process-focused lens where
+BOM structure is not the primary organizing principle.
 
 **Anchor + non-lens processes:** All nine ProcessTypes are anchor-eligible.
 Anchoring makes Project View (and Operations Lens) the cross-process
 coordination surface — managers anchor on Weld to coordinate welding work,
 anchor on Blacken to track outside-vendor blackening status, etc.
-
-**Indent interaction:** Anchoring alone does not collapse indents (anchor is
-visual layout, not tree fragmentation). Anchor-relative filters, when
-eventually added, would collapse indents — that is the deferred OD-7 decision.
 
 ---
 
