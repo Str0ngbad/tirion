@@ -3704,3 +3704,36 @@ DEVIATIONS entry above for full detail.
 21 view-shaping tests added. tsc clean; 527 pass.
 
 ---
+
+## 2026-12-04 — sub-status note max raised 200→500 chars to match machining/assembly lenses
+
+**Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
+**Spec section:** spec/project_view_spec.md
+**Discovered by:** Inline-edit implementation — found that machining lens (500) and assembly
+lens (500) both use 500-char limit; original project_view_spec.md said 200.
+**Status:** Resolved — spec updated.
+**Commit:** 1ee193e (spec change); deviation footer was incorrectly placed in 8fee5fc; rationale
+applies to 1ee193e.
+
+### What was discovered
+
+`spec/project_view_spec.md` §Inline Edits originally specified subStatusNote ≤200 chars.
+Machining and assembly lens specs both use 500 chars. For the management surface to remain
+consistent with lens-level behavior (a management-surface note is surfaced in the lens and
+must fit), the limit was harmonized to 500 chars.
+
+### Resolution
+
+`spec/project_view_spec.md` updated to ≤500. `SubStatusEditCell` textarea uses `maxLength={500}`.
+No data migration needed — existing notes are under 200 chars.
+
+### Files affected
+
+`spec/project_view_spec.md`, `app/(project-view)/project-view/page.tsx`
+
+### Tests reconciled?
+
+No test for note-length enforcement at the API layer (Zod schema uses `.max(500)` in the step
+PATCH route). No behavioral change to test logic.
+
+---
