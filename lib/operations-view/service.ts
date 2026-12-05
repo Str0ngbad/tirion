@@ -46,12 +46,20 @@ export async function getOperationsViewData(): Promise<OperationsViewData> {
   }));
 
   if (wos.length === 0) {
-    return { data: [], projects, processTypes, diagnostics: { divergentBatchIds: [] } };
+    return { data: [], projects, processTypes, diagnostics: { divergentBatchIds: [], openWithNoCurrentStep: [] } };
   }
 
-  const { rows, divergentBatchIds } = buildOperationsRows(wos, lookups);
+  const { rows, divergentBatchIds, openWithNoCurrentStep } = buildOperationsRows(wos, lookups);
 
-  return { data: rows, projects, processTypes, diagnostics: { divergentBatchIds } };
+  return {
+    data: rows,
+    projects,
+    processTypes,
+    diagnostics: {
+      divergentBatchIds,
+      openWithNoCurrentStep: openWithNoCurrentStep.map((x) => x.refId),
+    },
+  };
 }
 
 // ─── Pure row assembly (exported for unit tests) ──────────────────────────────
@@ -359,7 +367,6 @@ type StepLike = {
   workOrderStepId: number;
   stepIndex: number;
   state: StepState;
-  completedQty: unknown;
   subStatusNote: string | null;
   processType: { processTypeId: number; processCode: string; processName: string };
   subStatus: { processTypeSubStatusId: number; subStatusName: string } | null;

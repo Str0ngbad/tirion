@@ -70,6 +70,7 @@ export const NAV_ITEMS: NavItem[] = [
     hiddenForRoles: ["Operator"],
     surfaces: [
       { slug: "project-view", label: "Project View", href: "/project-view" },
+      { slug: "operations", label: "Operations Lens", href: "/operations" },
     ],
   },
   {

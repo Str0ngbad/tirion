@@ -1,0 +1,844 @@
+"use client";
+
+import React, {
+  useState,
+  useMemo,
+  useCallback,
+  useRef,
+  useEffect,
+  Suspense,
+} from "react";
+import { useOperationsViewData } from "@/lib/api/operations-view";
+import {
+  shapeOperationsRows,
+  DEFAULT_OPERATIONS_STATE,
+  type OperationsViewShapingState,
+  type SortKey,
+  type OperationsGroup,
+  type OperationsShapedRow,
+} from "@/lib/operations-view/view-shaping";
+import {
+  DetailPanel,
+  type DetailPanelEntity,
+} from "@/components/detail-panel/detail-panel";
+import { IndicatorCell } from "@/components/lens/indicator-cell";
+import { formatDate, formatPriority } from "@/lib/lens/date-utils";
+import { LensGrid, type LensGroup } from "@/components/lens/lens-grid";
+import type { LensColumnMeta } from "@/lib/lens/types";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
+import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuCheckboxItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Columns3, ChevronDown, ChevronRight, X } from "lucide-react";
+import { PROCESS_TYPE_META, type ProcessTypeKey } from "@/lib/process-types";
+import { stepVisual } from "@/lib/routing/step-visual";
+import {
+  computeCompactRoutingColWidth,
+  computeExpandedRoutingColWidth,
+} from "@/lib/routing/routing-column-width";
+import {
+  RoutingCompact,
+  RoutingExpanded,
+} from "@/components/lens/routing-cells";
+import { CURRENT_USER_ID } from "@/lib/api/client";
+import type { OperationsRow } from "@/lib/operations-view/types";
+
+// ─── SessionStorage persistence ───────────────────────────────────────────────
+
+const OV_SESSION_KEY = `ov_session_${CURRENT_USER_ID}`;
+
+type PersistedOvState = {
+  showComplete: boolean;
+  groupBy: "CurrentProcess" | "None";
+  projectFocusId: number | null;
+  priorityMax: number | null;
+  dueWithinDays: number | null;
+  processCodes: string[] | null;
+  stateFilter: "Blocked" | "Ready" | "Started" | "Waiting" | null;
+  routingMode: "Compact" | "Expanded";
+  visibleCols: string[];
+  columnOrder: string[];
+};
+
+function loadSession(): Partial<PersistedOvState> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = sessionStorage.getItem(OV_SESSION_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as Partial<PersistedOvState>;
+  } catch {
+    return {};
+  }
+}
+
+// ─── Column definitions ───────────────────────────────────────────────────────
+
+const OV_COLUMNS: LensColumnMeta[] = [
+  { id: "ref",            label: "Ref",             width: 90,  align: "left",   sortable: true,  filterable: false, dataType: "text" },
+  { id: "partNumber",     label: "Part #",          width: 140, align: "left",   sortable: true,  filterable: false, dataType: "text" },
+  { id: "partName",       label: "Part Name",       width: 200, align: "left",   sortable: false, filterable: false, dataType: "text" },
+  { id: "projects",       label: "Projects",        width: 100, align: "left",   sortable: false, filterable: false, dataType: "text" },
+  { id: "priority",       label: "Priority",        width: 65,  align: "center", sortable: true,  filterable: false, dataType: "numeric" },
+  { id: "dueDate",        label: "Due Date",        width: 90,  align: "left",   sortable: true,  filterable: false, dataType: "text" },
+  { id: "projectDueDate", label: "Proj Due",        width: 90,  align: "left",   sortable: true,  filterable: false, dataType: "text" },
+  { id: "demand",         label: "Demand",          width: 65,  align: "right",  sortable: false, filterable: false, dataType: "numeric" },
+  { id: "planned",        label: "Planned",         width: 65,  align: "right",  sortable: false, filterable: false, dataType: "numeric" },
+  { id: "currentStep",    label: "Current Step",    width: 150, align: "left",   sortable: false, filterable: false, dataType: "text" },
+  { id: "subStatus",      label: "Sub-Status",      width: 120, align: "left",   sortable: false, filterable: false, dataType: "text" },
+  { id: "lastActivity",   label: "Last Activity",   width: 95,  align: "left",   sortable: true,  filterable: false, dataType: "text" },
+  { id: "routing",        label: "Routing",         width: 220, align: "left",   sortable: false, filterable: false, dataType: "text", noMenu: true },
+  { id: "indicators",     label: "",                width: 44,  align: "left",   sortable: false, filterable: false, dataType: "text", noDrag: true, noMenu: true },
+];
+
+const OV_HIDDEN_BY_DEFAULT = new Set(["projectDueDate", "planned", "subStatus", "lastActivity"]);
+const OV_PICKER_EXCLUDED = new Set(["indicators"]);
+
+const OV_DEFAULT_VISIBLE = new Set<string>(
+  OV_COLUMNS.filter((c) => !OV_HIDDEN_BY_DEFAULT.has(c.id)).map((c) => c.id),
+);
+
+// Map column id → SortKey
+const COLUMN_SORT_KEY: Partial<Record<string, SortKey>> = {
+  ref: "refId",
+  partNumber: "partNumber",
+  priority: "priority",
+  dueDate: "dueDate",
+  projectDueDate: "projectDueDate",
+  lastActivity: "lastActivityAt",
+};
+
+// ─── Current Step cell ────────────────────────────────────────────────────────
+
+function CurrentStepCell({ row }: { row: OperationsShapedRow }) {
+  const cs = row.currentStep;
+  if (!cs) {
+    return <span className="text-muted-foreground/40 text-xs">—</span>;
+  }
+  const meta = PROCESS_TYPE_META[cs.processName as ProcessTypeKey];
+  const cssVar = meta ? `var(${meta.cssVar})` : "#6b7280";
+  const visual = stepVisual(cs.state);
+  return (
+    <span
+      className={[
+        "inline-flex items-center gap-1 text-xs",
+        visual.isDeemph ? "opacity-50" : "",
+      ].join(" ")}
+    >
+      <span className="h-2 w-2 rounded-sm shrink-0" style={{ backgroundColor: cssVar }} />
+      <span className="text-foreground/80">{cs.processName}</span>
+      <span className="text-muted-foreground">· {cs.state}</span>
+    </span>
+  );
+}
+
+// ─── Column picker ─────────────────────────────────────────────────────────────
+
+function ColumnPicker({
+  visibleCols,
+  onToggle,
+}: {
+  visibleCols: Set<string>;
+  onToggle: (id: string) => void;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" size="sm" className="h-7 gap-1 text-xs px-2">
+          <Columns3 className="h-3 w-3" />
+          Columns
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-44">
+        {OV_COLUMNS.filter((c) => !OV_PICKER_EXCLUDED.has(c.id)).map((col) => (
+          <DropdownMenuCheckboxItem
+            key={col.id}
+            checked={visibleCols.has(col.id)}
+            onCheckedChange={() => onToggle(col.id)}
+          >
+            {col.label || col.id}
+          </DropdownMenuCheckboxItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+// ─── Group header ──────────────────────────────────────────────────────────────
+
+function GroupHeader({
+  group,
+  expanded,
+  onToggle,
+}: {
+  group: OperationsGroup;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  const meta = group.processCode
+    ? PROCESS_TYPE_META[group.processName as ProcessTypeKey]
+    : null;
+  const cssVar = meta ? `var(${meta.cssVar})` : undefined;
+
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      className="flex items-center gap-2 w-full px-3 py-1 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
+    >
+      {expanded ? (
+        <ChevronDown className="h-3 w-3 shrink-0" />
+      ) : (
+        <ChevronRight className="h-3 w-3 shrink-0" />
+      )}
+      {cssVar && (
+        <span className="h-2 w-2 rounded-sm shrink-0" style={{ backgroundColor: cssVar }} />
+      )}
+      <span className="font-semibold text-foreground">{group.processName}</span>
+      <span className="text-muted-foreground">
+        {group.rowCount} row{group.rowCount !== 1 ? "s" : ""}
+        {group.blockedCount > 0 && (
+          <span className="ml-1.5 text-destructive font-medium">
+            · {group.blockedCount} blocked
+          </span>
+        )}
+      </span>
+    </button>
+  );
+}
+
+// ─── Main content ──────────────────────────────────────────────────────────────
+
+function OperationsContent() {
+  const { data, isLoading, isError } = useOperationsViewData();
+
+  const [openEntity, setOpenEntity] = useState<DetailPanelEntity | null>(null);
+  const [shapingState, setShapingState] = useState<OperationsViewShapingState>(
+    DEFAULT_OPERATIONS_STATE,
+  );
+  const [prefsLoaded, setPrefsLoaded] = useState(false);
+  const [routingMode, setRoutingMode] = useState<"Compact" | "Expanded">("Compact");
+  const [visibleCols, setVisibleCols] = useState<Set<string>>(OV_DEFAULT_VISIBLE);
+  const [columnOrder, setColumnOrder] = useState<string[]>(OV_COLUMNS.map((c) => c.id));
+  // Collapse state: set of processCode keys that are collapsed (default all expanded)
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string | null>>(new Set());
+
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+
+  // Sort state: null = default, otherwise { key, dir }
+  const [sortOverride, setSortOverride] = useState<{ key: SortKey; dir: "asc" | "desc" } | null>(
+    null,
+  );
+
+  // ── Load persisted session state on mount ──────────────────────────────────
+  useEffect(() => {
+    const saved = loadSession();
+    setShapingState((prev) => ({
+      ...prev,
+      showComplete: saved.showComplete ?? prev.showComplete,
+      groupBy: saved.groupBy ?? prev.groupBy,
+      projectFocusId: saved.projectFocusId ?? prev.projectFocusId,
+      priorityMax: saved.priorityMax ?? prev.priorityMax,
+      dueWithinDays: saved.dueWithinDays ?? prev.dueWithinDays,
+      processCodes: saved.processCodes ?? prev.processCodes,
+      stateFilter: saved.stateFilter ?? prev.stateFilter,
+    }));
+    if (saved.routingMode) setRoutingMode(saved.routingMode);
+    if (saved.visibleCols) setVisibleCols(new Set(saved.visibleCols));
+    if (saved.columnOrder) setColumnOrder(saved.columnOrder);
+    setPrefsLoaded(true);
+  }, []);
+
+  // ── Persist session state when changed (after mount) ──────────────────────
+  useEffect(() => {
+    if (!prefsLoaded) return;
+    try {
+      const toSave: PersistedOvState = {
+        showComplete: shapingState.showComplete,
+        groupBy: shapingState.groupBy,
+        projectFocusId: shapingState.projectFocusId,
+        priorityMax: shapingState.priorityMax,
+        dueWithinDays: shapingState.dueWithinDays,
+        processCodes: shapingState.processCodes,
+        stateFilter: shapingState.stateFilter,
+        routingMode,
+        visibleCols: [...visibleCols],
+        columnOrder,
+      };
+      sessionStorage.setItem(OV_SESSION_KEY, JSON.stringify(toSave));
+    } catch {}
+  }, [prefsLoaded, shapingState, routingMode, visibleCols, columnOrder]);
+
+  // ── Raw rows ───────────────────────────────────────────────────────────────
+  const rows = useMemo<OperationsRow[]>(() => data?.data ?? [], [data]);
+
+  // ── Routing column width ───────────────────────────────────────────────────
+  const routingColWidth = useMemo(() => {
+    if (routingMode === "Compact") {
+      const maxSteps = rows.reduce((m, r) => Math.max(m, r.routingGrid.length), 0);
+      return computeCompactRoutingColWidth(maxSteps);
+    }
+    const canvas = typeof document !== "undefined" ? document.createElement("canvas") : null;
+    const ctx = canvas?.getContext("2d") ?? null;
+    if (!ctx) return 120;
+    ctx.font = "500 10px ui-sans-serif, system-ui, sans-serif";
+    return computeExpandedRoutingColWidth(
+      rows.map((r) => ({ routingGrid: r.routingGrid })),
+      (name) => ctx.measureText(name).width,
+    );
+  }, [rows, routingMode]);
+
+  // ── Shape rows ──────────────────────────────────────────────────────────────
+  const stateWithSort: OperationsViewShapingState = useMemo(
+    () => ({ ...shapingState, sort: sortOverride }),
+    [shapingState, sortOverride],
+  );
+
+  const shaped = useMemo(
+    () => shapeOperationsRows(rows, stateWithSort),
+    [rows, stateWithSort],
+  );
+
+  // ── Build LensGrid groups or flat rows ─────────────────────────────────────
+  const lensGroups = useMemo<LensGroup<OperationsShapedRow>[] | undefined>(() => {
+    if (shaped.groupBy !== "CurrentProcess") return undefined;
+    return shaped.groups.map(
+      (g): LensGroup<OperationsShapedRow> => ({
+        key: g.processCode ?? "__complete__",
+        rows: g.rows,
+        expanded: !collapsedGroups.has(g.processCode),
+        renderHeader: (_rows, expanded, onToggle) => (
+          <GroupHeader group={g} expanded={expanded} onToggle={onToggle} />
+        ),
+      }),
+    );
+  }, [shaped, collapsedGroups]);
+
+  const flatRows = useMemo<OperationsShapedRow[] | undefined>(() => {
+    if (shaped.groupBy !== "None") return undefined;
+    return shaped.flatRows;
+  }, [shaped]);
+
+  const hiddenCount = shaped.hiddenCount;
+
+  // ── Column definitions with dynamic routing width ─────────────────────────
+  const visibleColumns = useMemo<LensColumnMeta[]>(() => {
+    const withWidth = OV_COLUMNS.map((c) =>
+      c.id === "routing" ? { ...c, width: routingColWidth } : c,
+    );
+    const visible = withWidth.filter((c) => visibleCols.has(c.id));
+    return [...visible].sort((a, b) => columnOrder.indexOf(a.id) - columnOrder.indexOf(b.id));
+  }, [visibleCols, columnOrder, routingColWidth]);
+
+  // ── Handlers ──────────────────────────────────────────────────────────────
+  const closePanel = useCallback(() => setOpenEntity(null), []);
+
+  const handleRowClick = useCallback((row: OperationsShapedRow) => {
+    if (row.kind === "Batch") {
+      // Batch rows → first member WO with management surface
+      const memberId = row.memberWorkOrderIds[0];
+      if (memberId == null) return;
+      const entity: DetailPanelEntity = { type: "workOrder", id: memberId };
+      setOpenEntity((prev) =>
+        prev?.type === "workOrder" && prev.id === memberId ? null : entity,
+      );
+    } else {
+      const entity: DetailPanelEntity = { type: "workOrder", id: row.memberWorkOrderIds[0]! };
+      setOpenEntity((prev) =>
+        prev?.type === "workOrder" && prev.id === entity.id ? null : entity,
+      );
+    }
+  }, []);
+
+  const getRowKey = useCallback((row: OperationsShapedRow) => row.refId, []);
+
+  const isRowSelected = useCallback(
+    (row: OperationsShapedRow) => {
+      if (!openEntity) return false;
+      return row.memberWorkOrderIds.includes(openEntity.id as number);
+    },
+    [openEntity],
+  );
+
+  const getRowClassName = useCallback((row: OperationsShapedRow): string => {
+    const classes: string[] = [];
+    if (row.isBlocked) classes.push("bg-destructive/5");
+    if (row.currentStep?.state === "Waiting") classes.push("opacity-60");
+    return classes.join(" ");
+  }, []);
+
+  const toggleCol = useCallback((id: string) => {
+    setVisibleCols((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const handleColumnReorder = useCallback((newOrder: string[]) => {
+    setColumnOrder(newOrder);
+  }, []);
+
+  // Header sort cycle: null → asc → desc → null
+  const handleSortSet = useCallback(
+    (columnId: string, direction: "asc" | "desc") => {
+      const key = COLUMN_SORT_KEY[columnId];
+      if (!key) return;
+      setSortOverride({ key, dir: direction });
+    },
+    [],
+  );
+
+  const handleClearSort = useCallback((columnId: string) => {
+    const key = COLUMN_SORT_KEY[columnId];
+    if (!key) return;
+    setSortOverride((prev) => (prev?.key === key ? null : prev));
+  }, []);
+
+  // ── Cell renderer ──────────────────────────────────────────────────────────
+  const renderCell = useCallback(
+    (row: OperationsShapedRow, columnId: string): React.ReactNode => {
+      switch (columnId) {
+        case "ref":
+          if (row.kind === "Batch") {
+            return (
+              <span className="inline-flex items-center gap-1 text-xs font-mono">
+                <span
+                  data-testid="batch-marker"
+                  className="inline-flex items-center justify-center h-4 w-4 rounded-sm text-[9px] font-bold bg-muted text-muted-foreground shrink-0"
+                >
+                  B
+                </span>
+                {row.refId.replace("B-", "")}
+              </span>
+            );
+          }
+          return <span className="text-xs font-mono">{row.refId}</span>;
+
+        case "partNumber":
+          return <span className="text-xs font-mono">{row.partNumber}</span>;
+
+        case "partName":
+          return <span className="text-xs">{row.partName}</span>;
+
+        case "projects":
+          return (
+            <span className="text-xs text-muted-foreground">
+              {row.projectNumbers.join(", ")}
+            </span>
+          );
+
+        case "priority": {
+          const pStr = formatPriority(row.priority);
+          return pStr != null ? (
+            <span className="text-xs tabular-nums font-medium">{pStr}</span>
+          ) : (
+            <span className="text-muted-foreground/40 text-xs">—</span>
+          );
+        }
+
+        case "dueDate":
+          return row.dueDate ? (
+            <span className="text-xs tabular-nums">{formatDate(row.dueDate)}</span>
+          ) : (
+            <span className="text-muted-foreground/40 text-xs">—</span>
+          );
+
+        case "projectDueDate":
+          return row.projectDueDate ? (
+            <span className="text-xs tabular-nums">{formatDate(row.projectDueDate)}</span>
+          ) : (
+            <span className="text-muted-foreground/40 text-xs">—</span>
+          );
+
+        case "demand":
+          return <span className="text-xs tabular-nums">{row.demand}</span>;
+
+        case "planned":
+          return <span className="text-xs tabular-nums">{row.planned}</span>;
+
+        case "currentStep":
+          return <CurrentStepCell row={row} />;
+
+        case "subStatus":
+          return row.subStatus ? (
+            <span className="text-xs text-muted-foreground">{row.subStatus}</span>
+          ) : (
+            <span className="text-muted-foreground/40 text-xs">—</span>
+          );
+
+        case "lastActivity":
+          return row.lastActivityAt ? (
+            <span className="text-xs tabular-nums text-muted-foreground">
+              {formatDate(row.lastActivityAt)}
+            </span>
+          ) : (
+            <span className="text-muted-foreground/40 text-xs">—</span>
+          );
+
+        case "routing":
+          return routingMode === "Compact" ? (
+            <RoutingCompact steps={row.routingGrid} />
+          ) : (
+            <RoutingExpanded steps={row.routingGrid} />
+          );
+
+        case "indicators": {
+          const indicators: Parameters<typeof IndicatorCell>[0]["indicators"] = [];
+          if (row.isBlocked) indicators.push({ type: "red" as const, label: "Blocker open" });
+          else if (row.hasOpenDcf) indicators.push({ type: "yellow" as const, label: "DCF open" });
+          else if (row.hasSupplyOrderException)
+            indicators.push({ type: "white" as const, label: "Supply order exception" });
+          if (row.hasOpenAssemblerReviewFlag)
+            indicators.push({ type: "amber" as const, label: "Assembler review" });
+          return <IndicatorCell indicators={indicators} />;
+        }
+
+        default:
+          return null;
+      }
+    },
+    [routingMode],
+  );
+
+  // ── Sorts array for LensGrid header ───────────────────────────────────────
+  const sortsForGrid = useMemo(() => {
+    if (!sortOverride) return [];
+    // Find column id that maps to this sort key
+    const colId = Object.entries(COLUMN_SORT_KEY).find(
+      ([, k]) => k === sortOverride.key,
+    )?.[0];
+    if (!colId) return [];
+    return [{ column: colId, direction: sortOverride.dir as "asc" | "desc" }];
+  }, [sortOverride]);
+
+  // ── Filter state display ───────────────────────────────────────────────────
+  const activeFilterCount = useMemo(() => {
+    let n = 0;
+    if (shapingState.projectFocusId != null) n++;
+    if (shapingState.priorityMax != null) n++;
+    if (shapingState.dueWithinDays != null) n++;
+    if (shapingState.processCodes != null && shapingState.processCodes.length > 0) n++;
+    if (shapingState.stateFilter != null) n++;
+    return n;
+  }, [shapingState]);
+
+  const clearFilters = useCallback(() => {
+    setShapingState((prev) => ({
+      ...prev,
+      projectFocusId: null,
+      priorityMax: null,
+      dueWithinDays: null,
+      processCodes: null,
+      stateFilter: null,
+    }));
+    setSortOverride(null);
+  }, []);
+
+  // ── Projects and process types for dropdowns ──────────────────────────────
+  const projects = data?.projects ?? [];
+  const processTypes = data?.processTypes ?? [];
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center h-full text-muted-foreground text-sm">
+        Loading…
+      </div>
+    );
+  }
+  if (isError) {
+    return (
+      <div className="flex items-center justify-center h-full text-destructive text-sm">
+        Failed to load operations data.
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col h-full overflow-hidden">
+      {/* ── Toolbar ────────────────────────────────────────────────────────── */}
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b bg-background shrink-0">
+        {/* Show Complete */}
+        <div className="flex items-center gap-1.5">
+          <Switch
+            id="ov-show-complete"
+            checked={shapingState.showComplete}
+            onCheckedChange={(v) =>
+              setShapingState((prev) => ({ ...prev, showComplete: v }))
+            }
+            className="h-4 w-7"
+          />
+          <Label htmlFor="ov-show-complete" className="text-xs text-muted-foreground cursor-pointer">
+            Show Complete
+          </Label>
+        </div>
+
+        <div className="h-4 w-px bg-border" />
+
+        {/* Group by */}
+        <div className="flex items-center gap-1.5">
+          <span className="text-xs text-muted-foreground">Group:</span>
+          <Select
+            value={shapingState.groupBy}
+            onValueChange={(v) =>
+              setShapingState((prev) => ({
+                ...prev,
+                groupBy: v as "CurrentProcess" | "None",
+              }))
+            }
+          >
+            <SelectTrigger className="h-7 w-[140px] text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="CurrentProcess" className="text-xs">
+                Current Process
+              </SelectItem>
+              <SelectItem value="None" className="text-xs">
+                None
+              </SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        {/* Project Focus */}
+        <div className="flex items-center gap-1">
+          <Select
+            value={shapingState.projectFocusId != null ? String(shapingState.projectFocusId) : ""}
+            onValueChange={(v) =>
+              setShapingState((prev) => ({
+                ...prev,
+                projectFocusId: v ? parseInt(v, 10) : null,
+              }))
+            }
+          >
+            <SelectTrigger className="h-7 w-[160px] text-xs">
+              <SelectValue placeholder="Project Focus…" />
+            </SelectTrigger>
+            <SelectContent>
+              {projects.map((p) => (
+                <SelectItem key={p.projectId} value={String(p.projectId)} className="text-xs">
+                  {p.projectNumber}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {shapingState.projectFocusId != null && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 w-7 p-0"
+              onClick={() =>
+                setShapingState((prev) => ({ ...prev, projectFocusId: null }))
+              }
+            >
+              <X className="h-3 w-3" />
+            </Button>
+          )}
+        </div>
+
+        {/* Priority ≤ */}
+        <div className="flex items-center gap-1">
+          <span className="text-xs text-muted-foreground shrink-0">Priority ≤</span>
+          <Input
+            type="number"
+            step={0.1}
+            min={0}
+            placeholder="—"
+            value={shapingState.priorityMax ?? ""}
+            onChange={(e) => {
+              const v = e.target.value === "" ? null : parseFloat(e.target.value);
+              setShapingState((prev) => ({ ...prev, priorityMax: isNaN(v as number) ? null : v }));
+            }}
+            className="h-7 w-16 text-xs"
+          />
+        </div>
+
+        {/* Due within N days */}
+        <div className="flex items-center gap-1">
+          <span className="text-xs text-muted-foreground shrink-0">Due within</span>
+          <Input
+            type="number"
+            step={1}
+            min={1}
+            placeholder="—"
+            value={shapingState.dueWithinDays ?? ""}
+            onChange={(e) => {
+              const v = e.target.value === "" ? null : parseInt(e.target.value, 10);
+              setShapingState((prev) => ({ ...prev, dueWithinDays: isNaN(v as number) ? null : v }));
+            }}
+            className="h-7 w-16 text-xs"
+          />
+          <span className="text-xs text-muted-foreground">d</span>
+        </div>
+
+        {/* Current Process multi-select */}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="sm" className="h-7 text-xs px-2">
+              {shapingState.processCodes == null || shapingState.processCodes.length === 0
+                ? "All Processes"
+                : `${shapingState.processCodes.length} process${shapingState.processCodes.length !== 1 ? "es" : ""}`}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-48">
+            {processTypes.map((pt) => {
+              const meta = PROCESS_TYPE_META[pt.processName as ProcessTypeKey];
+              const isChecked =
+                shapingState.processCodes == null ||
+                shapingState.processCodes.includes(pt.processCode);
+              return (
+                <DropdownMenuCheckboxItem
+                  key={pt.processCode}
+                  checked={isChecked}
+                  onCheckedChange={(checked) => {
+                    setShapingState((prev) => {
+                      const allCodes = processTypes.map((p) => p.processCode);
+                      const current = prev.processCodes ?? allCodes;
+                      const next = checked
+                        ? [...current, pt.processCode]
+                        : current.filter((c) => c !== pt.processCode);
+                      return {
+                        ...prev,
+                        processCodes: next.length === allCodes.length ? null : next,
+                      };
+                    });
+                  }}
+                  className="text-xs gap-2"
+                >
+                  {meta && (
+                    <span
+                      className="h-2 w-2 rounded-sm shrink-0"
+                      style={{ backgroundColor: `var(${meta.cssVar})` }}
+                    />
+                  )}
+                  {pt.processName}
+                </DropdownMenuCheckboxItem>
+              );
+            })}
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        {/* State filter */}
+        <Select
+          value={shapingState.stateFilter ?? ""}
+          onValueChange={(v) =>
+            setShapingState((prev) => ({
+              ...prev,
+              stateFilter: (v || null) as OperationsViewShapingState["stateFilter"],
+            }))
+          }
+        >
+          <SelectTrigger className="h-7 w-[110px] text-xs">
+            <SelectValue placeholder="Any State" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="" className="text-xs">Any State</SelectItem>
+            <SelectItem value="Blocked" className="text-xs">Blocked</SelectItem>
+            <SelectItem value="Ready" className="text-xs">Ready</SelectItem>
+            <SelectItem value="Started" className="text-xs">Started</SelectItem>
+            <SelectItem value="Waiting" className="text-xs">Waiting</SelectItem>
+          </SelectContent>
+        </Select>
+
+        {/* Hidden count + Clear */}
+        <div className="ml-auto flex items-center gap-2">
+          {hiddenCount > 0 && (
+            <span className="text-xs text-muted-foreground">{hiddenCount} hidden</span>
+          )}
+          {(activeFilterCount > 0 || sortOverride != null) && (
+            <Button variant="ghost" size="sm" className="h-7 text-xs px-2" onClick={clearFilters}>
+              <X className="h-3 w-3 mr-1" />
+              Clear filters
+            </Button>
+          )}
+
+          {/* Default sort indicator */}
+          {sortOverride == null && (
+            <span className="text-xs text-muted-foreground hidden sm:block">
+              Default: Blocked → Ready → Priority → Due
+            </span>
+          )}
+
+          {/* Routing mode toggle */}
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-7 text-xs px-2"
+            onClick={() => setRoutingMode((m) => (m === "Compact" ? "Expanded" : "Compact"))}
+          >
+            {routingMode === "Compact" ? "Compact" : "Expanded"}
+          </Button>
+
+          <ColumnPicker visibleCols={visibleCols} onToggle={toggleCol} />
+        </div>
+      </div>
+
+      {/* ── Grid + detail panel ────────────────────────────────────────────── */}
+      <div className="flex flex-1 overflow-hidden">
+        <div ref={scrollContainerRef} className="flex-1 overflow-auto">
+          <LensGrid
+            rows={flatRows}
+            groups={lensGroups}
+            columns={visibleColumns}
+            sorts={sortsForGrid}
+            filters={[]}
+            scrollContainerRef={scrollContainerRef}
+            renderCell={renderCell}
+            getRowKey={getRowKey}
+            isRowSelected={isRowSelected}
+            onRowClick={handleRowClick}
+            getRowClassName={getRowClassName}
+            onColumnReorder={handleColumnReorder}
+            onSortSet={handleSortSet}
+            onClearThisSort={handleClearSort}
+            onHideColumn={toggleCol}
+          />
+        </div>
+
+        {openEntity && (
+          <div className="shrink-0 w-[420px] border-l overflow-auto">
+            <DetailPanel
+              entity={openEntity}
+              surface="management"
+              onClose={closePanel}
+              initialSectionId={
+                openEntity.type === "workOrder"
+                  ? (() => {
+                      const row = (flatRows ?? (lensGroups?.flatMap((g) => g.rows) ?? [])).find(
+                        (r) => r.memberWorkOrderIds.includes(openEntity.id as number),
+                      );
+                      const cs = row?.currentStep;
+                      if (!cs) return undefined;
+                      return `section-step-${cs.workOrderStepId}`;
+                    })()
+                  : undefined
+              }
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default function OperationsPage() {
+  return (
+    <Suspense>
+      <OperationsContent />
+    </Suspense>
+  );
+}
