@@ -14,6 +14,13 @@
  * Rules differ across lenses — wrappers NOT created. This generic function
  * implements the management-surface contract and exists independently.
  * See DEVIATIONS.md / report-back for the full comparison table.
+ *
+ * Audit action by process code (uses existing lens action where one exists):
+ *   MACHINE  → MachineSubStatusUpdated
+ *   ASSEMBLE → AssemblySubStatusUpdated
+ *   PURCHASE → SubStatusChanged
+ *   RECEIVE  → ReceiveSubStatusUpdated
+ *   (other)  → StepSubStatusUpdated
  */
 
 import { Prisma } from "@prisma/client";
@@ -25,7 +32,20 @@ import {
   WorkOrderStepTerminalError,
 } from "@/lib/errors/work-order-errors";
 
+// Steps that cannot be edited (terminal states).
 const TERMINAL_STEP_STATES = new Set(["Complete", "Skipped"]);
+
+// Steps eligible for sub-status edits. Waiting and Blocked are excluded
+// per owner decision: sub-status is an in-flight annotation.
+const EDITABLE_STEP_STATES = new Set(["Ready", "Started", "Blocked"]);
+
+// Audit action name by process code; falls back to the generic management-surface action.
+const AUDIT_ACTION_BY_PROCESS: Record<string, string> = {
+  MACHINE: "MachineSubStatusUpdated",
+  ASSEMBLE: "AssemblySubStatusUpdated",
+  PURCHASE: "SubStatusChanged",
+  RECEIVE: "ReceiveSubStatusUpdated",
+};
 
 export type UpdateStepSubStatusResult = {
   workOrderStepId: number;
@@ -74,7 +94,9 @@ export async function updateStepSubStatus(
   if (step.workOrder.workOrderId !== workOrderId) {
     throw new WorkOrderStepMismatchError(workOrderStepId, workOrderId);
   }
-  if (TERMINAL_STEP_STATES.has(step.state)) {
+  // Gate: only Ready, Started, or Blocked steps are editable.
+  // Complete and Skipped → terminal (409). Waiting → not in-flight (409).
+  if (!EDITABLE_STEP_STATES.has(step.state)) {
     throw new WorkOrderStepTerminalError(workOrderStepId, step.state);
   }
 
@@ -88,8 +110,9 @@ export async function updateStepSubStatus(
     }
   }
 
+  const actionName = AUDIT_ACTION_BY_PROCESS[step.processType.processCode] ?? "StepSubStatusUpdated";
   const auditAction = await prisma.auditAction.findUniqueOrThrow({
-    where: { actionName: "StepSubStatusUpdated" },
+    where: { actionName },
   });
 
   const wo = step.workOrder;
@@ -112,7 +135,7 @@ export async function updateStepSubStatus(
     await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       for (const member of members) {
         const memberStep = member.steps.find((s) => s.processType.processCode === processCode);
-        if (!memberStep || TERMINAL_STEP_STATES.has(memberStep.state)) continue;
+        if (!memberStep || !EDITABLE_STEP_STATES.has(memberStep.state)) continue;
         await tx.workOrderStep.update({
           where: { workOrderStepId: memberStep.workOrderStepId },
           data: { subStatusId, subStatusNote: note },

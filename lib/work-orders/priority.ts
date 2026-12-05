@@ -4,13 +4,12 @@
  *
  * Batch priority = lowest non-null priority among non-Cancelled members
  * (most urgent member drives the batch). See deriveBatchPriority below.
+ * ProductionBatch.priority is UNUSED — computed on-read by all consumers;
+ * setWorkOrderPriority does NOT write it. Drop the column in Rev 2.
  *
  * Prior-art note (Commit 1 — 2026-12-04):
- *   blacken/service.ts, distribution/service.ts, and detail/wo-detail-service.ts
- *   all used Math.max for batch priority, which is WRONG (highest number = least
- *   urgent). Those sites have been switched to deriveBatchPriority (Math.min).
- *   ProductionBatch.priority was not being written at batch-create time (stays null);
- *   this service now writes it on every priority update.
+ *   Several lens services used Math.max for batch priority (WRONG — highest
+ *   number = least urgent). All fixed to use deriveBatchPriority (Math.min).
  */
 
 import { Prisma } from "@prisma/client";
@@ -47,7 +46,7 @@ export function deriveBatchPriority(
  * Sets or clears priority on one or more work orders (bulk).
  * Every WO must be Unreleased or Open (409 otherwise).
  * One AuditLog entry per WO, one transaction for all.
- * If the WO belongs to a batch, also recomputes and updates ProductionBatch.priority.
+ * ProductionBatch.priority is NOT written — it is derived on-read by consumers.
  */
 export async function setWorkOrderPriority(
   workOrderIds: number[],
@@ -77,9 +76,6 @@ export async function setWorkOrderPriority(
     where: { actionName: "WOPrioritySet" },
   });
 
-  // Collect unique batchIds to recompute after update
-  const batchIds = [...new Set(wos.map((w) => w.batchId).filter((b): b is number => b !== null))];
-
   await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     for (const wo of wos) {
       await tx.workOrder.update({
@@ -96,19 +92,8 @@ export async function setWorkOrderPriority(
         },
       });
     }
-
-    // Recompute batch priority for any affected batches
-    for (const batchId of batchIds) {
-      const members = await tx.workOrder.findMany({
-        where: { batchId },
-        select: { priority: true, status: true, workOrderId: true },
-      });
-      const newBatchPriority = deriveBatchPriority(members);
-      await tx.productionBatch.update({
-        where: { batchId },
-        data: { priority: newBatchPriority },
-      });
-    }
+    // ProductionBatch.priority is not written here — batch priority is derived
+    // on-read by all consumers via deriveBatchPriority. See file header.
   });
 
   return wos.map((wo) => ({

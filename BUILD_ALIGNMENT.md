@@ -165,3 +165,29 @@ artifact match the decision.
   status filters, flag filters, flat sort (by Priority, Due Date, Readiness
   Deficiency, etc.), and Search Filter mode. These belong in a lens that
   explicitly fragments and re-sorts WOs by operational dimension.
+
+---
+
+## Sub-status Implementation Split (Phase 9 Inline Edits)
+
+- **Status:** Two implementations exist; converge in Phase 9 close patch-back.
+- `updateStepSubStatus` in `lib/work-orders/sub-status.ts` is the generic
+  management-surface function (takes `workOrderStepId` directly, process-agnostic,
+  used by PATCH `/api/v1/work-orders/{id}/steps/{stepId}`).
+- Four lens-specific functions also exist: `updateMachiningSubStatus`,
+  `updateAssemblySubStatus`, `updateSubStatus` (purchasing), `updateReceiveSubStatus`.
+- **Rule differences (inventory — why wrappers were not created):**
+
+  | Lens | Note | Batch cascade | WO status gate | Input type |
+  |------|------|---------------|----------------|------------|
+  | Machining | ✓ | ✓ | Open only | workOrderId |
+  | Assembly | ✓ | ✗ | Open + project Active | workOrderId |
+  | Purchasing | ✗ | ✓ | Open + project Active | workOrderId |
+  | Receiving | ✓ | ✓ | None | workOrderId (reason enum) |
+  | Generic (mgmt) | ✓ | ✓ | Ready/Started/Blocked gate | workOrderStepId |
+
+- **Convergence plan (Phase 9 close patch-back):** lens functions become thin
+  wrappers around the generic implementation; the differences in note handling,
+  batch behavior, WO status gate, and input type are incidental (not a reason to
+  maintain five separate implementations). The generic function's per-step gate
+  is intentional and retained as the canonical gate.

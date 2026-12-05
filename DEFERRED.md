@@ -163,3 +163,14 @@ separate rather than consolidated into thin wrappers. Revisit consolidation
 in Rev 2 when the API contracts stabilize; evaluate whether a single generic
 implementation can serve both management and lens surfaces without compromising
 lens-specific guards.
+
+## Drop ProductionBatch.priority column (Rev 2)
+
+`ProductionBatch.priority` is a vestigial column. It was never written at
+batch-create time, and `setWorkOrderPriority` no longer writes it either.
+All consumers compute batch priority on-read via `deriveBatchPriority`.
+The column is annotated in `prisma/schema.prisma` as UNUSED.
+
+**Deferred:** Rev 2 database cleanup pass. Requires a migration:
+`ALTER TABLE production_batch DROP COLUMN priority;`
+and removal of the `priority` field from the Prisma model.

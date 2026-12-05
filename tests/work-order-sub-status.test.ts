@@ -105,6 +105,25 @@ describe("updateStepSubStatus", () => {
     await expect(updateStepSubStatus(1, 100, null, null, 1)).rejects.toBeInstanceOf(WorkOrderStepTerminalError);
   });
 
+  it("throws WorkOrderStepTerminalError for Waiting step (not in-flight)", async () => {
+    mockPrisma.workOrderStep.findUnique.mockResolvedValue(makeStep({ state: "Waiting" }));
+    await expect(updateStepSubStatus(1, 100, null, null, 1)).rejects.toBeInstanceOf(WorkOrderStepTerminalError);
+  });
+
+  it("allows Blocked step (in-flight, owner decision)", async () => {
+    mockPrisma.workOrderStep.findUnique.mockResolvedValue(makeStep({ state: "Blocked" }));
+    mockPrisma.processTypeSubStatus.findUnique.mockResolvedValue({ processTypeSubStatusId: 5, processTypeId: 10 });
+    const result = await updateStepSubStatus(1, 100, 5, null, 1);
+    expect(result.subStatusId).toBe(5);
+  });
+
+  it("allows Started step", async () => {
+    mockPrisma.workOrderStep.findUnique.mockResolvedValue(makeStep({ state: "Started" }));
+    mockPrisma.processTypeSubStatus.findUnique.mockResolvedValue({ processTypeSubStatusId: 5, processTypeId: 10 });
+    const result = await updateStepSubStatus(1, 100, 5, null, 1);
+    expect(result.subStatusId).toBe(5);
+  });
+
   it("throws InvalidSubStatusError when subStatusId belongs to wrong process", async () => {
     mockPrisma.workOrderStep.findUnique.mockResolvedValue(makeStep({ processTypeId: 10 }));
     // subStatus belongs to a different processTypeId
@@ -125,6 +144,25 @@ describe("updateStepSubStatus", () => {
       expect.objectContaining({
         data: expect.objectContaining({ entityType: "WorkOrderStep" }),
       })
+    );
+  });
+
+  it.each([
+    ["MACHINE", "MachineSubStatusUpdated"],
+    ["ASSEMBLE", "AssemblySubStatusUpdated"],
+    ["PURCHASE", "SubStatusChanged"],
+    ["RECEIVE", "ReceiveSubStatusUpdated"],
+    ["DISTRIBUTE", "StepSubStatusUpdated"],
+  ])("uses correct audit action for processCode %s", async (processCode, expectedAction) => {
+    mockPrisma.workOrderStep.findUnique.mockResolvedValue(
+      makeStep({ processCode, processTypeId: 10 })
+    );
+    mockPrisma.processTypeSubStatus.findUnique.mockResolvedValue(null); // clearing
+
+    await updateStepSubStatus(1, 100, null, null, 1);
+
+    expect(mockPrisma.auditAction.findUniqueOrThrow).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { actionName: expectedAction } })
     );
   });
 

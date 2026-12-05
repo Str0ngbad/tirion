@@ -138,22 +138,13 @@ describe("setWorkOrderPriority", () => {
     );
   });
 
-  it("recomputes batch priority after updating a batched WO", async () => {
-    mockPrisma.workOrder.findMany
-      // First call: the WO we're updating
-      .mockResolvedValueOnce([
-        { workOrderId: 10, status: "Open", batchId: 7, vendorOverrideId: null },
-      ])
-      // Second call (inside tx): batch members for recompute
-      .mockResolvedValueOnce([
-        { workOrderId: 10, priority: 5, status: "Open" },
-        { workOrderId: 11, priority: 2, status: "Open" },
-      ]);
+  it("does NOT write ProductionBatch.priority (derived on read, not stored)", async () => {
+    mockPrisma.workOrder.findMany.mockResolvedValueOnce([
+      { workOrderId: 10, status: "Open", batchId: 7, vendorOverrideId: null },
+    ]);
     await setWorkOrderPriority([10], 5, 1);
-    expect(mockPrisma.productionBatch.update).toHaveBeenCalledWith({
-      where: { batchId: 7 },
-      data: { priority: 2 }, // min(5, 2) = 2
-    });
+    // Batch priority is derived on-read via deriveBatchPriority; never written.
+    expect(mockPrisma.productionBatch.update).not.toHaveBeenCalled();
   });
 
   it("writes one AuditLog entry per WO (not per batch)", async () => {

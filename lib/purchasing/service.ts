@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
+import { deriveBatchPriority } from "@/lib/work-orders/priority";
 import {
   PurchaseStepNotFoundError,
   PurchaseStepNotActiveError,
@@ -421,11 +422,7 @@ export async function getPurchasingViewData(): Promise<PurchasingRow[]> {
     );
     const plannedQty =
       batch.plannedQuantity !== null ? batch.plannedQuantity : demandQty;
-    const priority = members.reduce(
-      (max: number | null, w) =>
-        w.priority === null ? max : max === null ? w.priority : Math.max(max, w.priority),
-      null as number | null
-    );
+    const priority = deriveBatchPriority(members);
     const dueDate = members.reduce(
       (min: Date | null, w) =>
         w.dueDate === null ? min : min === null ? w.dueDate : w.dueDate < min ? w.dueDate : min,

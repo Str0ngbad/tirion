@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
+import { deriveBatchPriority } from "@/lib/work-orders/priority";
 import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
 import { effectivePlanned } from "@/lib/work-orders/planned-quantity";
 import {
@@ -97,11 +98,7 @@ export async function getMachiningViewData(): Promise<MachiningRow[]> {
     if (!machineStep) continue;
 
     const totalQty = members.reduce((sum, m) => sum.add(m.quantity), new Prisma.Decimal(0));
-    const priority = members.reduce(
-      (max: number | null, m) =>
-        m.priority === null ? max : max === null ? m.priority : Math.max(max, m.priority),
-      null as number | null
-    );
+    const priority = deriveBatchPriority(members);
     const dueDate = members.reduce(
       (min: Date | null, m) =>
         m.dueDate === null ? min : min === null ? m.dueDate : m.dueDate < min ? m.dueDate : min,

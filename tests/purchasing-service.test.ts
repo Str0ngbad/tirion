@@ -275,7 +275,7 @@ describe("getPurchasingViewData", () => {
     expect(row.batchId).toBe(42);
     expect(row.workOrderIds).toHaveLength(2);
     expect(row.demandQty.toString()).toBe("10"); // 5 + 5
-    expect(row.priority).toBe(2); // MAX of 1 and 2
+    expect(row.priority).toBe(1); // MIN of 1 and 2 (most urgent member drives batch)
     expect(row.dueDate).toEqual(new Date("2025-11-01")); // MIN
   });
 });
