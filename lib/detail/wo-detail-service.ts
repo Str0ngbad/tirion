@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db/client";
+import { deriveBatchPriority } from "@/lib/work-orders/priority";
 import {
   buildPartLayer,
   buildPartAuditLog,
@@ -183,14 +184,8 @@ export async function getWorkOrderDetail(
     const nonCancelled = wo.batch.memberWOs.filter(
       (m) => m.status !== "Cancelled"
     );
-    const priorities = nonCancelled
-      .map((m) => m.priority)
-      .filter((p): p is number => p !== null);
-    const dueDates = nonCancelled
-      .map((m) => m.dueDate)
-      .filter((d): d is Date => d !== null);
-    const batchPriority =
-      priorities.length > 0 ? Math.max(...priorities) : null;
+    const batchPriority = deriveBatchPriority(nonCancelled);
+    const dueDates = nonCancelled.map((m) => m.dueDate).filter((d): d is Date => d !== null);
     const batchDueDate =
       dueDates.length > 0
         ? new Date(Math.min(...dueDates.map((d) => d.getTime())))
@@ -415,7 +410,7 @@ export async function getWorkOrderDetail(
       projectNumber: wo.project.projectNumber,
       projectColor: wo.project.color,
       topLevelRef: topLevelRef(wo.project.projectNumber, wo.topLevelIndex),
-      priority: wo.priority,
+      priority: wo.priority !== null ? Number(wo.priority) : null,
       dueDate: wo.dueDate,
       demandQty: wo.quantity,
       plannedQty: effectivePlanned(wo, wo.batch ?? null),

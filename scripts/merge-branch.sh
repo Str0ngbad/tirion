@@ -64,6 +64,17 @@ cmd_start() {
   require_clean_tracked
   run git switch main
   run git pull --ff-only origin main
+  local seed_diff_start
+  seed_diff_start=$(git diff --name-only HEAD "origin/main" -- prisma/seed.ts 2>/dev/null || true)
+  if [[ -n "$seed_diff_start" ]]; then
+    echo ""
+    echo "┌─────────────────────────────────────────────────────────────────┐"
+    echo "│  NOTICE: prisma/seed.ts changed since your last pull.           │"
+    echo "│  Run \`npx prisma db seed\` against dev (and the test DB)         │"
+    echo "│  before exercising the app.                                     │"
+    echo "└─────────────────────────────────────────────────────────────────┘"
+    echo ""
+  fi
   run git switch -c "$branch"
   echo ""
   echo "Branch '$branch' created from main. Start work, then run:"
@@ -122,6 +133,19 @@ then re-run prep with --test-db-migrated"
     fi
   else
     echo "No migrations on this branch."
+  fi
+
+  # 4b. seed drift check
+  local seed_diff_prep
+  seed_diff_prep=$(git diff --name-only "main...$branch" -- prisma/seed.ts)
+  if [[ -n "$seed_diff_prep" ]]; then
+    echo ""
+    echo "┌─────────────────────────────────────────────────────────────────┐"
+    echo "│  NOTICE: prisma/seed.ts changed on this branch.                │"
+    echo "│  Run \`npx prisma db seed\` against dev (and the test DB)         │"
+    echo "│  before exercising the app.                                     │"
+    echo "└─────────────────────────────────────────────────────────────────┘"
+    echo ""
   fi
 
   # 5. push branch and verify

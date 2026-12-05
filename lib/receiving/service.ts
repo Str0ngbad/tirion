@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
+import { deriveBatchPriority } from "@/lib/work-orders/priority";
 import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
 import { effectivePlanned } from "@/lib/work-orders/planned-quantity";
 import { stampStaged, stampStagedFields } from "@/lib/work-orders/step-distribution";
@@ -117,11 +118,7 @@ export async function getReceivingViewData(): Promise<ReceivingViewData> {
     const receiptStatus = deriveReceiptStatus(receiveStep);
 
     const totalQty = members.reduce((sum, m) => sum.add(m.quantity), new Prisma.Decimal(0));
-    const priority = members.reduce(
-      (max: number | null, m) =>
-        m.priority === null ? max : max === null ? m.priority : Math.max(max, m.priority),
-      null as number | null
-    );
+    const priority = deriveBatchPriority(members);
     const dueDate = members.reduce(
       (min: Date | null, m) =>
         m.dueDate === null ? min : min === null ? m.dueDate : m.dueDate < min ? m.dueDate : min,
@@ -219,7 +216,7 @@ export async function getReceivingViewData(): Promise<ReceivingViewData> {
       exceptionNote: line.exceptionNote ?? null,
       receiptStatus,
       nextProcess: deriveNextProcess(wo.steps, RECEIVE_CODE),
-      priority: wo.priority,
+      priority: wo.priority !== null ? Number(wo.priority) : null,
       dueDate: wo.dueDate,
       quantity: effectivePlanned(wo, null),
       routingSteps: wo.steps.map((s) => ({

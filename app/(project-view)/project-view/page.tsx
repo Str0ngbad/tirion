@@ -2,10 +2,16 @@
 
 import React, { useState, useMemo, useCallback, useRef, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { useProjectViewData } from "@/lib/api/project-view";
+import { useProjectViewData, usePatchWorkOrderPriority, usePatchWorkOrderVendor, usePatchStepSubStatus } from "@/lib/api/project-view";
+import { useVendors } from "@/lib/api/vendors";
+import { apiFetch } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/client-error";
+import { useQuery } from "@tanstack/react-query";
+import { toast } from "sonner";
 import {
   shapeRows,
   DEFAULT_VIEW_SHAPING_STATE,
+  ANCHOR_FILTER_LABELS,
   type ViewShapingState,
   type AnchorFilter,
 } from "@/lib/project-view/view-shaping";
@@ -16,7 +22,7 @@ import {
 } from "@/components/detail-panel/detail-panel";
 import { ProjectBadge } from "@/components/lens/project-badge";
 import { IndicatorCell } from "@/components/lens/indicator-cell";
-import { formatDate } from "@/lib/lens/date-utils";
+import { formatDate, formatPriority } from "@/lib/lens/date-utils";
 import { LensGrid } from "@/components/lens/lens-grid";
 import type { LensColumnMeta } from "@/lib/lens/types";
 import { Switch } from "@/components/ui/switch";
@@ -28,6 +34,20 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Columns3, Eye, EyeOff, LayoutGrid, Maximize2, Search, X, ChevronUp, ChevronDown } from "lucide-react";
 import type { ProjectViewRow, ProjectInfo, StatusSignal, RoutingStepInfo } from "@/lib/project-view/types";
 import type { ShapedRow } from "@/lib/project-view/view-shaping";
@@ -504,6 +524,268 @@ function BatchMemberExpansion({ row, allRows }: { row: ProjectViewRow; allRows: 
   );
 }
 
+// ─── Inline-edit: Priority cell ──────────────────────────────────────────────
+
+function PriorityEditCell({
+  row,
+  onSave,
+}: {
+  row: ProjectViewRow;
+  onSave: (workOrderId: number, priority: number | null) => void;
+}) {
+  const isTerminal = row.status === "Complete" || row.status === "Cancelled";
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  function startEdit(e: React.MouseEvent) {
+    e.stopPropagation();
+    if (isTerminal) return;
+    setDraft(row.priority !== null ? String(row.priority) : "");
+    setEditing(true);
+    setTimeout(() => inputRef.current?.select(), 0);
+  }
+
+  function commit() {
+    setEditing(false);
+    const trimmed = draft.trim();
+    if (trimmed === "") {
+      if (row.priority !== null) onSave(row.workOrderId, null);
+      return;
+    }
+    const n = parseFloat(trimmed);
+    if (isNaN(n) || n <= 0) return;
+    if (n !== row.priority) onSave(row.workOrderId, n);
+  }
+
+  if (editing) {
+    return (
+      <input
+        ref={inputRef}
+        type="number"
+        step="0.1"
+        min="0.1"
+        className="w-12 h-5 text-center text-xs tabular-nums rounded border border-border bg-background focus:outline-none focus:ring-1 focus:ring-ring"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") { e.currentTarget.blur(); }
+          if (e.key === "Escape") { setEditing(false); }
+        }}
+        autoFocus
+      />
+    );
+  }
+
+  const formatted = formatPriority(row.priority);
+
+  return (
+    <button
+      type="button"
+      onClick={startEdit}
+      title={isTerminal ? "Cannot edit priority: work order is Complete or Cancelled" : "Click to edit priority"}
+      className={[
+        "tabular-nums text-xs rounded px-1 min-w-[2rem] text-center transition-colors",
+        isTerminal ? "cursor-default" : "hover:bg-muted/60 cursor-pointer",
+      ].join(" ")}
+    >
+      {formatted !== null ? `P${formatted}` : (
+        <span className="text-muted-foreground/40">—</span>
+      )}
+    </button>
+  );
+}
+
+// ─── Inline-edit: Sub-Status cell ────────────────────────────────────────────
+
+type SubStatusOption = { processTypeSubStatusId: number; subStatusName: string };
+
+function SubStatusEditCell({
+  row,
+  onSave,
+}: {
+  row: ProjectViewRow;
+  onSave: (workOrderId: number, workOrderStepId: number, subStatusId: number | null, note: string | null) => void;
+}) {
+  const activeStep = row.activeStep;
+  const [open, setOpen] = useState(false);
+  const [draftId, setDraftId] = useState<string>("");
+  const [draftNote, setDraftNote] = useState("");
+
+  const { data: subStatusOptions } = useQuery<SubStatusOption[]>({
+    queryKey: ["process-type-sub-statuses", activeStep?.processTypeId],
+    queryFn: () =>
+      apiFetch<{ data: SubStatusOption[] }>(
+        `/api/v1/process-type-sub-statuses?processTypeId=${activeStep!.processTypeId}`
+      ).then((r) => r.data),
+    enabled: !!activeStep,
+  });
+
+  const NONE_SENTINEL = "__none__";
+
+  function handleOpen(val: boolean) {
+    if (val && activeStep) {
+      setDraftId(activeStep.subStatusId !== null ? String(activeStep.subStatusId) : NONE_SENTINEL);
+      setDraftNote(activeStep.subStatusNote ?? "");
+    }
+    if (!val && activeStep) {
+      const id = draftId === NONE_SENTINEL ? null : parseInt(draftId, 10);
+      const note = draftNote.trim() || null;
+      if (id !== activeStep.subStatusId || note !== (activeStep.subStatusNote ?? null)) {
+        onSave(row.workOrderId, activeStep.workOrderStepId, id, note);
+      }
+    }
+    setOpen(val);
+  }
+
+  const EDITABLE_STEP_STATES = new Set(["Ready", "Started", "Blocked"]);
+  const stepEditable = !!activeStep && EDITABLE_STEP_STATES.has(activeStep.state);
+
+  if (!activeStep) {
+    return (
+      <span
+        className="text-muted-foreground/40 text-xs"
+        onClick={(e) => e.stopPropagation()}
+      >
+        —
+      </span>
+    );
+  }
+
+  if (!stepEditable) {
+    return (
+      <span
+        className="text-xs truncate cursor-default"
+        title={`Step is ${activeStep.state} — sub-status can only be edited when Ready, Started, or Blocked`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {row.subStatus ?? <span className="text-muted-foreground/40">—</span>}
+      </span>
+    );
+  }
+
+  return (
+    <Popover open={open} onOpenChange={handleOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="text-xs text-left truncate hover:bg-muted/60 rounded px-1 transition-colors max-w-full"
+          title="Click to edit sub-status"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {row.subStatus ?? <span className="text-muted-foreground/40">—</span>}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="w-64 p-3 space-y-2" align="start">
+        <div className="text-xs font-medium text-muted-foreground mb-1">
+          {activeStep.processName} sub-status
+        </div>
+        <Select value={draftId} onValueChange={setDraftId}>
+          <SelectTrigger className="h-7 text-xs">
+            <SelectValue placeholder="None" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={NONE_SENTINEL}>None</SelectItem>
+            {(subStatusOptions ?? []).map((s) => (
+              <SelectItem key={s.processTypeSubStatusId} value={String(s.processTypeSubStatusId)}>
+                {s.subStatusName}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Textarea
+          className="text-xs h-16 resize-none"
+          placeholder="Note (optional)"
+          value={draftNote}
+          maxLength={500}
+          onChange={(e) => setDraftNote(e.target.value)}
+        />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+// ─── Inline-edit: Vendor cell ─────────────────────────────────────────────────
+
+function VendorEditCell({
+  row,
+  onSave,
+}: {
+  row: ProjectViewRow;
+  onSave: (workOrderId: number, vendorOverrideId: number | null) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const { data: vendors } = useVendors({ active: "true" });
+
+  // Editable only when WO has a purchase step that isn't Complete/Cancelled
+  const hasPurchaseStep = row.routingGrid.some(
+    (s) => s.processCode === "PURCHASE" && s.state !== "Complete" && s.state !== "Skipped"
+  );
+
+  if (!hasPurchaseStep) {
+    const readOnlyTitle = "No active purchase step — vendor cannot be edited";
+    return row.vendorName ? (
+      <span
+        className="text-xs truncate cursor-default"
+        title={readOnlyTitle}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {row.vendorName}
+      </span>
+    ) : (
+      <span
+        className="text-muted-foreground/40 text-xs cursor-default"
+        title={readOnlyTitle}
+        onClick={(e) => e.stopPropagation()}
+      >
+        —
+      </span>
+    );
+  }
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="text-xs text-left truncate hover:bg-muted/60 rounded px-1 transition-colors max-w-full"
+          title="Click to set vendor override"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {row.vendorName ?? <span className="text-muted-foreground/40">—</span>}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="w-56 p-2 space-y-1" align="start">
+        <div className="text-xs font-medium text-muted-foreground mb-1">Vendor override</div>
+        <div className="max-h-48 overflow-y-auto space-y-0.5">
+          <button
+            type="button"
+            className="w-full text-left text-xs px-2 py-1 rounded hover:bg-muted transition-colors text-muted-foreground"
+            onClick={() => { onSave(row.workOrderId, null); setOpen(false); }}
+          >
+            Clear
+          </button>
+          {(vendors ?? []).filter((v) => v.isActive).map((v) => (
+            <button
+              key={v.vendorId}
+              type="button"
+              className={[
+                "w-full text-left text-xs px-2 py-1 rounded hover:bg-muted transition-colors",
+                row.vendorId === v.vendorId ? "font-medium" : "",
+              ].join(" ")}
+              onClick={() => { onSave(row.workOrderId, v.vendorId); setOpen(false); }}
+            >
+              {v.vendorName}
+            </button>
+          ))}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 // ─── Main page ────────────────────────────────────────────────────────────────
 
 type RoutingMode = "Compact" | "Expanded";
@@ -524,6 +806,61 @@ function ProjectViewContent() {
   const [columnOrder, setColumnOrder] = useState<string[]>(() => PV_COLUMNS.map((c) => c.id));
   const [expandedBatchRows, setExpandedBatchRows] = useState<Set<number>>(new Set());
 
+  // ─── Inline-edit mutations ───────────────────────────────────────────────────
+  const patchPriority = usePatchWorkOrderPriority();
+  const patchVendor = usePatchWorkOrderVendor();
+  const patchSubStatus = usePatchStepSubStatus();
+
+  const handlePriorityChange = useCallback((workOrderId: number, priority: number | null) => {
+    patchPriority.mutate({ workOrderId, priority }, {
+      onSuccess: (result) => {
+        const { batchId, affectedWorkOrderIds } = result.data;
+        if (batchId && affectedWorkOrderIds.length > 1) {
+          toast.success(`Applied to batch ${batchId} · ${affectedWorkOrderIds.length} WOs`);
+        }
+      },
+      onError: (err) => {
+        const msg = err instanceof ApiError && err.errorCode === "VALIDATION_ERROR"
+          ? ((err.details as { issues?: { message: string }[] })?.issues?.[0]?.message ?? err.message)
+          : (err instanceof Error ? err.message : "Failed to update priority");
+        toast.error(msg);
+      },
+    });
+  }, [patchPriority]);
+
+  const handleVendorChange = useCallback((workOrderId: number, vendorOverrideId: number | null) => {
+    patchVendor.mutate({ workOrderId, vendorOverrideId }, {
+      onSuccess: (result) => {
+        const { batchId, affectedWorkOrderIds } = result.data;
+        if (batchId && affectedWorkOrderIds.length > 1) {
+          toast.success(`Applied to batch ${batchId} · ${affectedWorkOrderIds.length} WOs`);
+        }
+      },
+      onError: (err) => {
+        toast.error(err instanceof Error ? err.message : "Failed to update vendor");
+      },
+    });
+  }, [patchVendor]);
+
+  const handleSubStatusChange = useCallback((
+    workOrderId: number,
+    workOrderStepId: number,
+    subStatusId: number | null,
+    note: string | null
+  ) => {
+    patchSubStatus.mutate({ workOrderId, workOrderStepId, subStatusId, subStatusNote: note }, {
+      onSuccess: (result) => {
+        const { batchId, affectedWorkOrderIds } = result.data;
+        if (batchId && affectedWorkOrderIds.length > 1) {
+          toast.success(`Applied to batch ${batchId} · ${affectedWorkOrderIds.length} WOs`);
+        }
+      },
+      onError: (err) => {
+        toast.error(err instanceof Error ? err.message : "Failed to update sub-status");
+      },
+    });
+  }, [patchSubStatus]);
+
   // ─── Find state ─────────────────────────────────────────────────────────────
   const [findOpen, setFindOpen] = useState(false);
   const [findTerm, setFindTerm] = useState("");
@@ -532,18 +869,12 @@ function ProjectViewContent() {
   const findInputRef = useRef<HTMLInputElement>(null);
 
   // ─── Anchor state (sessionStorage only — not persisted across sessions per AF-10) ──
-  const [anchorCode, setAnchorCode] = useState<string | null>(() => {
-    if (typeof window === "undefined") return null;
-    try { return sessionStorage.getItem(SESSION_ANCHOR_KEY) ?? null; } catch { return null; }
-  });
-
-  const [anchorFilter, setAnchorFilter] = useState<AnchorFilter>(() => {
-    if (typeof window === "undefined") return "Pending";
-    try {
-      const stored = sessionStorage.getItem(SESSION_ANCHOR_FILTER_KEY);
-      return (ANCHOR_FILTERS.includes(stored as AnchorFilter) ? stored : "Pending") as AnchorFilter;
-    } catch { return "Pending"; }
-  });
+  // Initialized to defaults (not sessionStorage) so that the SSR render and the
+  // client first render agree, avoiding hydration mismatches. The load effect
+  // below reads sessionStorage after mount and guards saves until loaded.
+  const [anchorLoaded, setAnchorLoaded] = useState(false);
+  const [anchorCode, setAnchorCode] = useState<string | null>(null);
+  const [anchorFilter, setAnchorFilter] = useState<AnchorFilter>("Pending");
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
@@ -576,16 +907,30 @@ function ProjectViewContent() {
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
   }, [prefsLoaded, visibleCols, columnOrder, routingMode]);
 
+  // Load anchor state from sessionStorage after mount (client-only).
   useEffect(() => {
+    try {
+      const code = sessionStorage.getItem(SESSION_ANCHOR_KEY) ?? null;
+      const rawFilter = sessionStorage.getItem(SESSION_ANCHOR_FILTER_KEY);
+      const filter = (ANCHOR_FILTERS.includes(rawFilter as AnchorFilter) ? rawFilter : "Pending") as AnchorFilter;
+      setAnchorCode(code);
+      setAnchorFilter(filter);
+    } catch {}
+    setAnchorLoaded(true);
+  }, []);
+
+  useEffect(() => {
+    if (!anchorLoaded) return;
     try {
       if (anchorCode) sessionStorage.setItem(SESSION_ANCHOR_KEY, anchorCode);
       else sessionStorage.removeItem(SESSION_ANCHOR_KEY);
     } catch {}
-  }, [anchorCode]);
+  }, [anchorLoaded, anchorCode]);
 
   useEffect(() => {
+    if (!anchorLoaded) return;
     try { sessionStorage.setItem(SESSION_ANCHOR_FILTER_KEY, anchorFilter); } catch {}
-  }, [anchorFilter]);
+  }, [anchorLoaded, anchorFilter]);
 
   // ─── Deep link: ?project=<id> isolates that project on first load ──────────
   const deepLinkApplied = useRef(false);
@@ -652,12 +997,12 @@ function ProjectViewContent() {
   // Validate stored anchor code once processTypes arrive — old sessions stored names, not codes.
   const anchorValidated = useRef(false);
   useEffect(() => {
-    if (!data?.processTypes || anchorValidated.current) return;
+    if (!anchorLoaded || !data?.processTypes || anchorValidated.current) return;
     anchorValidated.current = true;
     if (!anchorCode) return;
     const validCodes = new Set(data.processTypes.map((pt) => pt.processCode));
     if (!validCodes.has(anchorCode)) setAnchorCode(null);
-  }, [data?.processTypes, anchorCode]);
+  }, [anchorLoaded, data?.processTypes, anchorCode]);
 
   // Routing column width — deterministic, no DOM measurement while scrolling.
   // Compact: constants from pill geometry (w-5 h-3.5, gap-0.5, ring outset, px-3 cell pad).
@@ -693,7 +1038,7 @@ function ProjectViewContent() {
 
   const visibleColumns = useMemo(() => {
     const anchorName = anchorCode
-      ? (anchorOptions.find((o) => o.code === anchorCode)?.name ?? anchorCode)
+      ? (anchorOptions.find((o) => o.code === anchorCode)?.name ?? null)
       : null;
     const routingLabel = anchorName ? `Routing · ${anchorName}` : "Routing";
     const visible = PV_COLUMNS.map((c) =>
@@ -905,17 +1250,9 @@ function ProjectViewContent() {
           : <RoutingExpanded steps={row.routingGrid} />;
       }
       case "subStatus":
-        return row.subStatus ? (
-          <span className="text-xs text-muted-foreground">{row.subStatus}</span>
-        ) : (
-          <span className="text-muted-foreground/40 text-xs">—</span>
-        );
+        return <SubStatusEditCell row={row} onSave={handleSubStatusChange} />;
       case "priority":
-        return row.priority !== null ? (
-          <span className="tabular-nums text-xs">P{row.priority}</span>
-        ) : (
-          <span className="text-muted-foreground/40 text-xs">—</span>
-        );
+        return <PriorityEditCell row={row} onSave={handlePriorityChange} />;
       case "dueDate":
         return row.dueDate ? (
           <span className="text-xs">{formatDate(row.dueDate)}</span>
@@ -935,11 +1272,7 @@ function ProjectViewContent() {
           <span className="text-muted-foreground/40 text-xs">—</span>
         );
       case "vendor":
-        return row.vendorName ? (
-          <span className="text-xs truncate">{row.vendorName}</span>
-        ) : (
-          <span className="text-muted-foreground/40 text-xs">—</span>
-        );
+        return <VendorEditCell row={row} onSave={handleVendorChange} />;
       case "materialEta":
         return <MaterialEtaCell eta={row.materialEta.eta} received={row.materialEta.received} />;
       case "cumulativeDemand":
@@ -1059,9 +1392,7 @@ function ProjectViewContent() {
                       : "bg-background text-muted-foreground hover:text-foreground",
                   ].join(" ")}
                 >
-                  Anchor: {anchorCode
-                    ? (anchorOptions.find((o) => o.code === anchorCode)?.name ?? anchorCode)
-                    : "None"}
+                  Anchor: {(anchorCode && anchorOptions.find((o) => o.code === anchorCode)?.name) || "None"}
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="w-40">
@@ -1091,7 +1422,7 @@ function ProjectViewContent() {
                     type="button"
                     className="flex items-center gap-1 px-2 py-1 text-xs rounded-md border border-primary/30 bg-primary/10 text-primary hover:bg-primary/15 transition-colors"
                   >
-                    Filter: {anchorFilter}
+                    Filter: {ANCHOR_FILTER_LABELS[anchorFilter]}
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" className="w-48">
@@ -1101,7 +1432,7 @@ function ProjectViewContent() {
                       onSelect={() => setAnchorFilter(f)}
                       className={anchorFilter === f ? "font-medium" : ""}
                     >
-                      {f}
+                      {ANCHOR_FILTER_LABELS[f]}
                     </DropdownMenuItem>
                   ))}
                 </DropdownMenuContent>

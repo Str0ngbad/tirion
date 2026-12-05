@@ -134,3 +134,43 @@ resolving the underlying blocker is deferred to Workstream 3 when the pinned
 blocker area itself is built. The design intent: dismissal removes the row
 from the pinned area for the current user/session while the blocker remains
 open. Full dismissal persistence and multi-user behavior are TBD.
+
+---
+
+## Project View — Atomic priority set for Projects page
+
+The Projects page (project list) could expose a priority field directly on the
+project row (all WOs in the project set to the same priority at once). Currently,
+priority is set per-WO from Project View. Deferred to the Projects page workstream.
+
+---
+
+## Project View — Operations Lens priority reuse
+
+Operations Lens was designed to show and sort by WO priority. The
+`setWorkOrderPriority` service and the PATCH endpoint are ready. The Operations
+Lens column and inline edit cell for priority can reuse the same service and
+endpoint. Deferred until Operations Lens is built (Phase 9+ Workstream 2+).
+
+---
+
+## Project View — Sub-status unification across lenses
+
+The generic `updateStepSubStatus` (management surface) and the per-lens
+sub-status functions (machining, assembly, etc.) differ in four ways:
+note parameter, batch handling, WO status gate, input type. They were kept
+separate rather than consolidated into thin wrappers. Revisit consolidation
+in Rev 2 when the API contracts stabilize; evaluate whether a single generic
+implementation can serve both management and lens surfaces without compromising
+lens-specific guards.
+
+## Drop ProductionBatch.priority column (Rev 2)
+
+`ProductionBatch.priority` is a vestigial column. It was never written at
+batch-create time, and `setWorkOrderPriority` no longer writes it either.
+All consumers compute batch priority on-read via `deriveBatchPriority`.
+The column is annotated in `prisma/schema.prisma` as UNUSED.
+
+**Deferred:** Rev 2 database cleanup pass. Requires a migration:
+`ALTER TABLE production_batch DROP COLUMN priority;`
+and removal of the `priority` field from the Prisma model.

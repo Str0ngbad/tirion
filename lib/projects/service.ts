@@ -653,7 +653,7 @@ export async function compileProject(projectId: number, actingUserId: number) {
         null,
         item.topLevelIndex,
         item.quantity,
-        project.priority,
+        project.priority !== null ? Number(project.priority) : null,
         project.dueDate ?? null,
         projectCompiledAction.auditActionId,
         woCreatedAction.auditActionId,

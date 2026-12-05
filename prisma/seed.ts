@@ -261,6 +261,10 @@ async function seedAuditActions() {
     { actionName: "WorkOrderNoteAdded", category: "WO", description: "Note added to a Work Order" },
     { actionName: "WorkOrderNoteEdited", category: "WO", description: "Work Order note text edited in place" },
     { actionName: "WorkOrderStepNoteAdded", category: "WO", description: "Append-only note added to a Work Order Step (process note)" },
+
+    // Project View inline edits (2) — management surface PATCH endpoints
+    { actionName: "StepSubStatusUpdated", category: "WO", description: "Step sub-status or note updated from the Project View management surface (process-agnostic; keyed on step id)" },
+    { actionName: "WOPrioritySet", category: "WO", description: "WO priority set or cleared from the Project View management surface (lower number = more urgent)" },
   ];
 
   for (const aa of auditActions) {

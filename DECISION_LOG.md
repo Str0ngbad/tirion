@@ -118,3 +118,45 @@ portfolio document is built from this retrospectively.
 - `tests/view-shaping.test.ts` — 21 tests for filter membership and ancestor logic
 - `spec/project_view_spec.md` Anchor View section — filter table, BOM-preserving rule, Ops Lens difference
 - Dev data: BLACKEN+Pending → 24 match / 9 context / 135 hidden; MACHINE+Ready for Anchor → 17 / 14 / 137 (default view, Open WOs only)
+
+---
+
+## Entry 9 — Project View inline edits use process-agnostic PATCH endpoints (ADR-017)
+
+**Decision:** Management-surface inline edits (priority, sub-status, vendor override) use
+process-agnostic PATCH resource endpoints on `/api/v1/work-orders/` rather than
+reusing per-lens action endpoints.
+
+**Reasoning:** Lens-specific endpoints enforce lens-scoped state rules and are
+addressed by process type, not step ID. The management surface is process-agnostic —
+it identifies the step by `workOrderStepId` directly and validates against
+the step's own processType. PATCH on the resource is semantically correct for
+field updates with no additional business-rule pre-conditions beyond status gating.
+
+**Receipt:**
+- `docs/adr/ADR-017-management-surface-patch-endpoints.md`
+- `app/api/v1/work-orders/[id]/route.ts` — priority + vendorOverrideId
+- `app/api/v1/work-orders/[id]/steps/[stepId]/route.ts` — subStatusId + note
+- `lib/work-orders/priority.ts`, `lib/work-orders/sub-status.ts`
+- `spec/project_view_spec.md` Inline Edits section — endpoint table, batch toast spec
+
+---
+
+## Entry 10 — Batch-wide inline edits: toast only, no confirmation dialog
+
+**Decision:** When a batch-wide inline edit (priority, sub-status, vendor override)
+cascades to multiple work orders, the UI shows a toast ("Applied to batch <id> · <n> WOs")
+but does NOT show a confirmation dialog before saving.
+
+**Reasoning:** A batch is a unit — it cannot hold two different sub-statuses, two different
+vendor overrides, or two independent priorities simultaneously. All members receive the same
+value. Because a batch by definition moves as one, asking "are you sure this will update N WOs?"
+adds friction without protecting anything: there is no meaningful choice to protect, and the
+edit is immediately reversible by editing again. The toast provides visibility after the fact,
+which is sufficient.
+
+**Receipt:**
+- `app/(project-view)/project-view/page.tsx` — `handlePriorityChange`, `handleVendorChange`, `handleSubStatusChange`
+- `spec/project_view_spec.md` §Batch toast
+
+---

@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
+import { deriveBatchPriority } from "@/lib/work-orders/priority";
 import {
   PurchaseStepNotFoundError,
   PurchaseStepNotActiveError,
@@ -197,6 +198,8 @@ export async function markOnHand(
 export type SetVendorOverrideResult = {
   workOrderId: number;
   vendorOverrideId: number | null;
+  batchId: number | null;
+  affectedWorkOrderIds: number[];
 };
 
 export async function setVendorOverride(
@@ -274,7 +277,7 @@ export async function setVendorOverride(
       });
     });
 
-    return { workOrderId, vendorOverrideId: vendorId };
+    return { workOrderId, vendorOverrideId: vendorId, batchId: wo.batchId, affectedWorkOrderIds: memberWOs.map((m) => m.workOrderId) };
   }
 
   // Standalone WO — update only this WO.
@@ -299,7 +302,7 @@ export async function setVendorOverride(
     return updated;
   });
 
-  return { workOrderId: result.workOrderId, vendorOverrideId: result.vendorOverrideId };
+  return { workOrderId: result.workOrderId, vendorOverrideId: result.vendorOverrideId, batchId: null, affectedWorkOrderIds: [workOrderId] };
 }
 
 // ─── getPurchasingViewData ────────────────────────────────────────────────────
@@ -419,11 +422,7 @@ export async function getPurchasingViewData(): Promise<PurchasingRow[]> {
     );
     const plannedQty =
       batch.plannedQuantity !== null ? batch.plannedQuantity : demandQty;
-    const priority = members.reduce(
-      (max: number | null, w) =>
-        w.priority === null ? max : max === null ? w.priority : Math.max(max, w.priority),
-      null as number | null
-    );
+    const priority = deriveBatchPriority(members);
     const dueDate = members.reduce(
       (min: Date | null, w) =>
         w.dueDate === null ? min : min === null ? w.dueDate : w.dueDate < min ? w.dueDate : min,
@@ -512,7 +511,7 @@ export async function getPurchasingViewData(): Promise<PurchasingRow[]> {
       vendorOverrideId: wo.vendorOverrideId ?? null,
       defaultVendorId: wo.part.defaultVendor?.vendorId ?? null,
       vendorPartNumber: wo.part.vendorPartNumber ?? null,
-      priority: wo.priority,
+      priority: wo.priority !== null ? Number(wo.priority) : null,
       dueDate: wo.dueDate,
       demandQty: wo.quantity,
       plannedQty: effectivePlanned(wo, null),

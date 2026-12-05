@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
 import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
+import { deriveBatchPriority } from "@/lib/work-orders/priority";
 import {
   WONotDistributionCandidateError,
   DistributionStepNotFoundError,
@@ -130,11 +131,7 @@ export async function getDistributionViewData(): Promise<DistributionRow[]> {
     const totalProduced = deriveBatchProduced(members, distStep.stepIndex);
     if (totalProduced === null) continue;
 
-    const priority = members.reduce(
-      (max: number | null, m) =>
-        m.priority === null ? max : max === null ? m.priority : Math.max(max, m.priority),
-      null as number | null
-    );
+    const priority = deriveBatchPriority(members);
     const dueDate = members.reduce(
       (min: Date | null, m) =>
         m.dueDate === null ? min : min === null ? m.dueDate : m.dueDate < min ? m.dueDate : min,
@@ -198,7 +195,7 @@ export async function getDistributionViewData(): Promise<DistributionRow[]> {
       inStockQty: wo.part.stockCount ?? new Prisma.Decimal(0),
       totalProduced,
       demandQty: wo.quantity,
-      priority: wo.priority,
+      priority: wo.priority !== null ? Number(wo.priority) : null,
       dueDate: wo.dueDate,
       projectNumbers: [wo.project.projectNumber],
       projectColors: { [wo.project.projectNumber]: wo.project.color },

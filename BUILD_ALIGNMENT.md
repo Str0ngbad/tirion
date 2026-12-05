@@ -165,3 +165,55 @@ artifact match the decision.
   status filters, flag filters, flat sort (by Priority, Due Date, Readiness
   Deficiency, etc.), and Search Filter mode. These belong in a lens that
   explicitly fragments and re-sorts WOs by operational dimension.
+
+---
+
+## Process Lens Default Sorts (Phase 9 close patch-back pass)
+
+**Status:** Owed — settle exact sort keys during Phase 9 patch-back; record them in each lens spec.
+
+**Owner principles (2026-12-04):** Sorts are per-lens, driven by what governs each queue — NOT one shared rule.
+
+| Lens | Sort driver | Primary sort | Secondary |
+|------|-------------|-------------|-----------|
+| Machining | Priority-driven (gating process) | Priority ↑ (nulls last) | Due Date |
+| Weld, Blacken, Paint, Assembly, Distribution | Readiness-driven (downstream) | Readiness first | Priority (at most secondary) |
+| Purchasing | Not priority-driven — orders everything ready, usually at once; timing is lead-time / cash-on-hand, not priority | TBD per patch-back | — |
+
+**What "readiness-driven" means:** items waiting on upstream work sort behind items that are
+ready now; within ready items, priority is a secondary tie-breaker at most. The exact field
+mapping (e.g. `activeStep.state`, readiness deficiency score, etc.) is settled in the patch-back.
+
+**Purchasing note:** Because purchasing orders everything that is ready (usually at once), a
+priority sort would not change the queue in practice. Exact sort TBD per patch-back conversation
+with owner.
+
+**Priority column header sort:** wherever a Priority column header is shown, clicking it must
+sort by Priority. Decimal priority gets its first end-to-end exercise in Operations Lens
+(Workstream 2).
+
+---
+
+## Sub-status Implementation Split (Phase 9 Inline Edits)
+
+- **Status:** Two implementations exist; converge in Phase 9 close patch-back.
+- `updateStepSubStatus` in `lib/work-orders/sub-status.ts` is the generic
+  management-surface function (takes `workOrderStepId` directly, process-agnostic,
+  used by PATCH `/api/v1/work-orders/{id}/steps/{stepId}`).
+- Four lens-specific functions also exist: `updateMachiningSubStatus`,
+  `updateAssemblySubStatus`, `updateSubStatus` (purchasing), `updateReceiveSubStatus`.
+- **Rule differences (inventory — why wrappers were not created):**
+
+  | Lens | Note | Batch cascade | WO status gate | Input type |
+  |------|------|---------------|----------------|------------|
+  | Machining | ✓ | ✓ | Open only | workOrderId |
+  | Assembly | ✓ | ✗ | Open + project Active | workOrderId |
+  | Purchasing | ✗ | ✓ | Open + project Active | workOrderId |
+  | Receiving | ✓ | ✓ | None | workOrderId (reason enum) |
+  | Generic (mgmt) | ✓ | ✓ | Ready/Started/Blocked gate | workOrderStepId |
+
+- **Convergence plan (Phase 9 close patch-back):** lens functions become thin
+  wrappers around the generic implementation; the differences in note handling,
+  batch behavior, WO status gate, and input type are incidental (not a reason to
+  maintain five separate implementations). The generic function's per-step gate
+  is intentional and retained as the canonical gate.

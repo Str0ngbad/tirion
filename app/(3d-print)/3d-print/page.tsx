@@ -14,7 +14,7 @@ import {
 } from "@/components/detail-panel/detail-panel";
 import { ProjectBadge } from "@/components/lens/project-badge";
 import { IndicatorCell } from "@/components/lens/indicator-cell";
-import { formatDate, setTitleIfTruncated } from "@/lib/lens/date-utils";
+import { formatDate, formatPriority, setTitleIfTruncated } from "@/lib/lens/date-utils";
 import { LensGrid, type LensGroup } from "@/components/lens/lens-grid";
 import type { LensColumnMeta } from "@/lib/lens/types";
 import { Button } from "@/components/ui/button";
@@ -310,7 +310,7 @@ function Print3DCard({
             <span className="text-[10px] text-muted-foreground">{formatDate(row.dueDate)}</span>
           )}
           {row.priority !== null && (
-            <span className="text-[10px] text-muted-foreground">P{row.priority}</span>
+            <span className="text-[10px] text-muted-foreground">P{formatPriority(row.priority)}</span>
           )}
         </div>
       </div>
@@ -475,7 +475,7 @@ export default function Print3DPage() {
         return <UpstreamStatus purchaseState={row.purchaseStepState} receiveState={row.receiveStepState} />;
       case "priority":
         return row.priority !== null
-          ? <span className="tabular-nums">P{row.priority}</span>
+          ? <span className="tabular-nums">P{formatPriority(row.priority)}</span>
           : <span className="text-muted-foreground/40">—</span>;
       case "dueDate":
         return row.dueDate

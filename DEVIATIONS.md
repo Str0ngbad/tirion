@@ -3139,8 +3139,8 @@ None — spec-only fold; no business-logic or transaction tests apply.
 
 **Phase:** 8
 **Spec ref:** spec/machining_lens_spec.md
-**Commit:** 2c8b42d
 **Status:** Captured — gap note
+**Commit:** 2c8b42d
 
 ### Discovery
 
@@ -3702,5 +3702,89 @@ DEVIATIONS entry above for full detail.
 ### Tests reconciled?
 
 21 view-shaping tests added. tsc clean; 527 pass.
+
+---
+
+## 2026-12-04 — sub-status note max raised 200→500 chars to match machining/assembly lenses
+
+**Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
+**Spec section:** spec/project_view_spec.md
+**Discovered by:** Inline-edit implementation — found that machining lens (500) and assembly
+lens (500) both use 500-char limit; original project_view_spec.md said 200.
+**Status:** Resolved — spec updated.
+**Commit:** 1ee193e (spec change); deviation footer was incorrectly placed in 8fee5fc; rationale
+applies to 1ee193e.
+
+### What was discovered
+
+`spec/project_view_spec.md` §Inline Edits originally specified subStatusNote ≤200 chars.
+Machining and assembly lens specs both use 500 chars. For the management surface to remain
+consistent with lens-level behavior (a management-surface note is surfaced in the lens and
+must fit), the limit was harmonized to 500 chars.
+
+### Resolution
+
+`spec/project_view_spec.md` updated to ≤500. `SubStatusEditCell` textarea uses `maxLength={500}`.
+No data migration needed — existing notes are under 200 chars.
+
+### Files affected
+
+`spec/project_view_spec.md`, `app/(project-view)/project-view/page.tsx`
+
+### Tests reconciled?
+
+No test for note-length enforcement at the API layer (Zod schema uses `.max(500)` in the step
+PATCH route). No behavioral change to test logic.
+
+---
+
+## OD-10 — Priority: Decimal(6,1) instead of Int
+
+**Phase:** 9  
+**Spec reference:** `spec/project_view_spec.md` §Priority editability, `spec/schema.md`  
+**Deviation-Summary:** WorkOrder.priority and Project.priority changed from Int to Decimal(6,1) to allow half-integer priorities  
+**Owner rationale:** Integer priorities require renumbering when inserting work between two adjacent items (e.g. inserting between 1 and 2 requires renumbering 2→3, 3→4, etc.). One decimal place (e.g. 1.5) allows insertion without renumbering — a workflow-significant change for shop floors with many concurrent orders. `ProductionBatch.priority` stays Int (UNUSED — derived on read; will be dropped Rev 2 per DEFERRED.md).
+
+### Technical
+
+- Migration: `20261205035348_priority_decimal_6_1` — `ALTER TABLE "WorkOrder" ALTER COLUMN "priority" TYPE DECIMAL(6,1)` and same for `"Project"`. Existing integer values cast losslessly.
+- API validation: `z.number().positive().refine(/^\d+(\.\d)?$/.test(String(v)))` — rejects >1 decimal place (400).
+- `deriveBatchPriority` widened to accept `Prisma.Decimal | number | null` (uses `Number()` for comparison).
+- All lens services convert `wo.priority` via `Number()` before assigning to row types.
+- Display: `formatPriority(p: number | null)` in `lib/lens/date-utils.ts`; all display sites import it.
+
+### Files affected
+
+`prisma/schema.prisma`, `prisma/migrations/20261205035348_priority_decimal_6_1/migration.sql`, `lib/work-orders/priority.ts`, `lib/project-view/service.ts`, `lib/projects/service.ts`, `lib/lens/date-utils.ts`, `app/(project-view)/project-view/page.tsx`, all lens service files, all lens page files
+
+---
+
+## 2026-12-04 — priority changed from Int to Decimal(6,1) to allow half-integer insertion
+
+**Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
+**Spec section:** spec/project_view_spec.md
+**Discovered by:** Owner walkthrough (inline-edit cycle)
+**Status:** Closed — see OD-10 above for full rationale
+**Commit:** 9e4872fe589da35368bd8a7f754337d9f9716232
+
+### What was discovered
+
+Integer priorities require renumbering adjacent items when inserting work between them. Owner
+decided one decimal place (e.g. 1.5) enables insertion between 1 and 2 without renumbering.
+
+### Resolution
+
+`WorkOrder.priority` and `Project.priority` migrated from `Int?` to `Decimal(6,1)?` via
+migration `20261205035348_priority_decimal_6_1`. API validates ≤1 decimal place. All display
+sites use `formatPriority()` from `lib/lens/date-utils.ts`. See OD-10 for complete details.
+
+### Files affected
+
+See OD-10 above.
+
+### Tests reconciled?
+
+Two new `deriveBatchPriority` tests with `Prisma.Decimal` members added in
+`tests/work-order-priority.test.ts`. All 579 tests passing.
 
 ---

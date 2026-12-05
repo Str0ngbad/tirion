@@ -19,7 +19,7 @@ import {
 import { RoutingPills } from "@/components/batching/routing-pills";
 import { ProjectBadge } from "@/components/lens/project-badge";
 import { IndicatorCell, type Indicator } from "@/components/lens/indicator-cell";
-import { formatDate, formatCardDate, setTitleIfTruncated } from "@/lib/lens/date-utils";
+import { formatDate, formatCardDate, formatPriority, setTitleIfTruncated } from "@/lib/lens/date-utils";
 import { purchaseStepDisplayLabel } from "@/lib/purchasing/display";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -590,7 +590,7 @@ function PurchasingCard({ row, selected, isOpen, subStatuses, onSelectToggle, on
           </span>
           {row.priority !== null && (
             <span className="text-[11px] tabular-nums whitespace-nowrap">
-              <span className="text-muted-foreground text-[10px]">Pri:</span>{" "}{row.priority}
+              <span className="text-muted-foreground text-[10px]">Pri:</span>{" "}{formatPriority(row.priority)}
             </span>
           )}
         </div>
@@ -1111,7 +1111,7 @@ export default function PurchasingPage() {
           return <span className="text-[10px] text-muted-foreground font-medium whitespace-nowrap">Batch: {row.workOrderIds.length}</span>;
         }
         return <ProjectBadge projectNumbers={row.projectNumbers} projectColors={row.projectColors} />;
-      case "priority":      return <span className="text-xs tabular-nums">{row.priority ?? "—"}</span>;
+      case "priority":      return <span className="text-xs tabular-nums">{formatPriority(row.priority) ?? "—"}</span>;
       case "dueDate":       return <span className="text-xs text-muted-foreground">{formatDate(row.dueDate)}</span>;
       case "purchaseState": return <PurchaseStateIcon state={row.purchaseStepState} />;
       case "subStatus":     return <SubStatusBadge name={row.subStatusName} />;
