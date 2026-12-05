@@ -174,3 +174,27 @@ The column is annotated in `prisma/schema.prisma` as UNUSED.
 **Deferred:** Rev 2 database cleanup pass. Requires a migration:
 `ALTER TABLE production_batch DROP COLUMN priority;`
 and removal of the `priority` field from the Prisma model.
+
+---
+
+## Unified Step-Action Endpoint (Rev 2 API surface)
+
+**Held for:** Rev 2
+**Raised:** 2026-12-05, Operations Lens Workstream 2
+
+`POST /api/v1/work-orders/{id}/steps/{stepId}/complete` — a single endpoint that
+dispatches the step-complete action server-side by process type, calling the same
+per-process service the existing endpoints call.
+
+**Rationale:** Rev 1 reuses the per-process endpoints directly (Machining, Weld,
+Assembly, etc.) from the Operations Lens side panel. A unified dispatch endpoint
+adds complexity without changing Rev 1 behavior — the per-process services already
+encapsulate all the state-transition logic. Rev 2, which will have external consumers
+(mobile apps, integrations, AI agents) needing a process-agnostic API surface, is the
+right time to build this.
+
+**What's needed in Rev 2:**
+- Route handler at the unified path
+- Server-side dispatch table mapping stepProcessCode → service function
+- Unified response shape for all process types
+
