@@ -43,6 +43,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Columns3, ChevronDown, ChevronRight, X } from "lucide-react";
+import { ProjectKeyChip } from "@/components/lens/project-key-chip";
 import { PROCESS_TYPE_META, type ProcessTypeKey } from "@/lib/process-types";
 import { stepVisual } from "@/lib/routing/step-visual";
 import {
@@ -55,6 +56,21 @@ import {
 } from "@/components/lens/routing-cells";
 import { CURRENT_USER_ID } from "@/lib/api/client";
 import type { OperationsRow } from "@/lib/operations-view/types";
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+/** Returns number | null; rejects empty, whitespace, NaN, and ≤ 0 values. */
+function parseNullablePositive(raw: string): number | null {
+  if (raw.trim() === "") return null;
+  const n = parseFloat(raw);
+  return isNaN(n) || n <= 0 ? null : n;
+}
+
+function parseNullablePositiveInt(raw: string): number | null {
+  if (raw.trim() === "") return null;
+  const n = parseInt(raw, 10);
+  return isNaN(n) || n < 1 ? null : n;
+}
 
 // ─── SessionStorage persistence ───────────────────────────────────────────────
 
@@ -71,6 +87,7 @@ type PersistedOvState = {
   routingMode: "Compact" | "Expanded";
   visibleCols: string[];
   columnOrder: string[];
+  collapsedGroupKeys: (string | null)[];
 };
 
 function loadSession(): Partial<PersistedOvState> {
@@ -94,7 +111,7 @@ const OV_COLUMNS: LensColumnMeta[] = [
   { id: "priority",       label: "Priority",        width: 65,  align: "center", sortable: true,  filterable: false, dataType: "numeric" },
   { id: "dueDate",        label: "Due Date",        width: 90,  align: "left",   sortable: true,  filterable: false, dataType: "text" },
   { id: "projectDueDate", label: "Proj Due",        width: 90,  align: "left",   sortable: true,  filterable: false, dataType: "text" },
-  { id: "demand",         label: "Demand",          width: 65,  align: "right",  sortable: false, filterable: false, dataType: "numeric" },
+  { id: "demand",         label: "Qty",             width: 65,  align: "right",  sortable: false, filterable: false, dataType: "numeric" },
   { id: "planned",        label: "Planned",         width: 65,  align: "right",  sortable: false, filterable: false, dataType: "numeric" },
   { id: "currentStep",    label: "Current Step",    width: 150, align: "left",   sortable: false, filterable: false, dataType: "text" },
   { id: "subStatus",      label: "Sub-Status",      width: 120, align: "left",   sortable: false, filterable: false, dataType: "text" },
@@ -245,19 +262,29 @@ function OperationsContent() {
   // ── Load persisted session state on mount ──────────────────────────────────
   useEffect(() => {
     const saved = loadSession();
+    // Validate numeric fields: a stale 0 or NaN from a prior bug must not apply the filter
+    const validPriorityMax =
+      typeof saved.priorityMax === "number" && isFinite(saved.priorityMax) && saved.priorityMax > 0
+        ? saved.priorityMax
+        : null;
+    const validDueWithinDays =
+      typeof saved.dueWithinDays === "number" && Number.isInteger(saved.dueWithinDays) && saved.dueWithinDays >= 1
+        ? saved.dueWithinDays
+        : null;
     setShapingState((prev) => ({
       ...prev,
       showComplete: saved.showComplete ?? prev.showComplete,
       groupBy: saved.groupBy ?? prev.groupBy,
       projectFocusId: saved.projectFocusId ?? prev.projectFocusId,
-      priorityMax: saved.priorityMax ?? prev.priorityMax,
-      dueWithinDays: saved.dueWithinDays ?? prev.dueWithinDays,
+      priorityMax: validPriorityMax ?? prev.priorityMax,
+      dueWithinDays: validDueWithinDays ?? prev.dueWithinDays,
       processCodes: saved.processCodes ?? prev.processCodes,
       stateFilter: saved.stateFilter ?? prev.stateFilter,
     }));
     if (saved.routingMode) setRoutingMode(saved.routingMode);
     if (saved.visibleCols) setVisibleCols(new Set(saved.visibleCols));
     if (saved.columnOrder) setColumnOrder(saved.columnOrder);
+    if (saved.collapsedGroupKeys) setCollapsedGroups(new Set(saved.collapsedGroupKeys));
     setPrefsLoaded(true);
   }, []);
 
@@ -276,10 +303,11 @@ function OperationsContent() {
         routingMode,
         visibleCols: [...visibleCols],
         columnOrder,
+        collapsedGroupKeys: [...collapsedGroups],
       };
       sessionStorage.setItem(OV_SESSION_KEY, JSON.stringify(toSave));
     } catch {}
-  }, [prefsLoaded, shapingState, routingMode, visibleCols, columnOrder]);
+  }, [prefsLoaded, shapingState, routingMode, visibleCols, columnOrder, collapsedGroups]);
 
   // ── Raw rows ───────────────────────────────────────────────────────────────
   const rows = useMemo<OperationsRow[]>(() => data?.data ?? [], [data]);
@@ -312,6 +340,15 @@ function OperationsContent() {
   );
 
   // ── Build LensGrid groups or flat rows ─────────────────────────────────────
+  const toggleGroup = useCallback((processCode: string | null) => {
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(processCode)) next.delete(processCode);
+      else next.add(processCode);
+      return next;
+    });
+  }, []);
+
   const lensGroups = useMemo<LensGroup<OperationsShapedRow>[] | undefined>(() => {
     if (shaped.groupBy !== "CurrentProcess") return undefined;
     return shaped.groups.map(
@@ -319,12 +356,14 @@ function OperationsContent() {
         key: g.processCode ?? "__complete__",
         rows: g.rows,
         expanded: !collapsedGroups.has(g.processCode),
-        renderHeader: (_rows, expanded, onToggle) => (
-          <GroupHeader group={g} expanded={expanded} onToggle={onToggle} />
+        // LensGrid passes a no-op for onToggle when `expanded` is caller-controlled;
+        // supply our own toggle so the caret actually works.
+        renderHeader: (_rows, expanded) => (
+          <GroupHeader group={g} expanded={expanded} onToggle={() => toggleGroup(g.processCode)} />
         ),
       }),
     );
-  }, [shaped, collapsedGroups]);
+  }, [shaped, collapsedGroups, toggleGroup]);
 
   const flatRows = useMemo<OperationsShapedRow[] | undefined>(() => {
     if (shaped.groupBy !== "None") return undefined;
@@ -408,6 +447,17 @@ function OperationsContent() {
     setSortOverride((prev) => (prev?.key === key ? null : prev));
   }, []);
 
+  // ── Projects and process types (declared before renderCell for projectById) ──
+  const projects = data?.projects ?? [];
+  const processTypes = data?.processTypes ?? [];
+
+  // Map projectId → project info (for chip colors in projects cell)
+  const projectById = useMemo(() => {
+    const m = new Map<number, (typeof projects)[number]>();
+    for (const p of projects) m.set(p.projectId, p);
+    return m;
+  }, [projects]);
+
   // ── Cell renderer ──────────────────────────────────────────────────────────
   const renderCell = useCallback(
     (row: OperationsShapedRow, columnId: string): React.ReactNode => {
@@ -436,8 +486,12 @@ function OperationsContent() {
 
         case "projects":
           return (
-            <span className="text-xs text-muted-foreground">
-              {row.projectNumbers.join(", ")}
+            <span className="inline-flex flex-wrap gap-0.5">
+              {row.projectIds.map((id, i) => {
+                const p = projectById.get(id);
+                const num = row.projectNumbers[i] ?? String(id);
+                return <ProjectKeyChip key={id} projectNumber={num} color={p?.color ?? null} />;
+              })}
             </span>
           );
 
@@ -511,7 +565,7 @@ function OperationsContent() {
           return null;
       }
     },
-    [routingMode],
+    [routingMode, projectById],
   );
 
   // ── Sorts array for LensGrid header ───────────────────────────────────────
@@ -548,9 +602,6 @@ function OperationsContent() {
     setSortOverride(null);
   }, []);
 
-  // ── Projects and process types for dropdowns ──────────────────────────────
-  const projects = data?.projects ?? [];
-  const processTypes = data?.processTypes ?? [];
 
   if (isLoading) {
     return (
@@ -603,7 +654,7 @@ function OperationsContent() {
             <SelectTrigger className="h-7 w-[140px] text-xs">
               <SelectValue />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent position="popper">
               <SelectItem value="CurrentProcess" className="text-xs">
                 Current Process
               </SelectItem>
@@ -628,9 +679,9 @@ function OperationsContent() {
             <SelectTrigger className="h-7 w-[160px] text-xs">
               <SelectValue />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent position="popper">
               <SelectItem value="__none__" className="text-xs text-muted-foreground">
-                Project Focus…
+                All projects
               </SelectItem>
               {projects.map((p) => (
                 <SelectItem key={p.projectId} value={String(p.projectId)} className="text-xs">
@@ -644,6 +695,7 @@ function OperationsContent() {
               variant="ghost"
               size="sm"
               className="h-7 w-7 p-0"
+              title="Clear project focus"
               onClick={() =>
                 setShapingState((prev) => ({ ...prev, projectFocusId: null }))
               }
@@ -663,8 +715,7 @@ function OperationsContent() {
             placeholder="—"
             value={shapingState.priorityMax ?? ""}
             onChange={(e) => {
-              const v = e.target.value === "" ? null : parseFloat(e.target.value);
-              setShapingState((prev) => ({ ...prev, priorityMax: isNaN(v as number) ? null : v }));
+              setShapingState((prev) => ({ ...prev, priorityMax: parseNullablePositive(e.target.value) }));
             }}
             className="h-7 w-16 text-xs"
           />
@@ -680,8 +731,7 @@ function OperationsContent() {
             placeholder="—"
             value={shapingState.dueWithinDays ?? ""}
             onChange={(e) => {
-              const v = e.target.value === "" ? null : parseInt(e.target.value, 10);
-              setShapingState((prev) => ({ ...prev, dueWithinDays: isNaN(v as number) ? null : v }));
+              setShapingState((prev) => ({ ...prev, dueWithinDays: parseNullablePositiveInt(e.target.value) }));
             }}
             className="h-7 w-16 text-xs"
           />
@@ -748,7 +798,7 @@ function OperationsContent() {
           <SelectTrigger className="h-7 w-[110px] text-xs">
             <SelectValue />
           </SelectTrigger>
-          <SelectContent>
+          <SelectContent position="popper">
             <SelectItem value="__any__" className="text-xs">Any State</SelectItem>
             <SelectItem value="Blocked" className="text-xs">Blocked</SelectItem>
             <SelectItem value="Ready" className="text-xs">Ready</SelectItem>

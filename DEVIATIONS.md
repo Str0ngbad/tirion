@@ -3139,7 +3139,7 @@ None — spec-only fold; no business-logic or transaction tests apply.
 
 **Phase:** 8
 **Spec ref:** spec/machining_lens_spec.md
-**Status:** Captured — gap note
+**Status:** Resolved — working assumption recorded
 **Commit:** 2c8b42d
 
 ### Discovery

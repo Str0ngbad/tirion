@@ -160,11 +160,17 @@ artifact match the decision.
 
 ## Operations Lens (Workstream 2)
 
-- **Status:** Owed.
+- **Status:** Grid and toolbar shipped (Phase 9, prompt 2). Remaining owed items below.
 - Operations Lens must cover the use cases removed from Project View:
   status filters, flag filters, flat sort (by Priority, Due Date, Readiness
   Deficiency, etc.), and Search Filter mode. These belong in a lens that
   explicitly fragments and re-sorts WOs by operational dimension.
+- **Blocked visuals unverified:** Blocked-first sort, red row treatment, and
+  group blocked counts are implemented but unverified — no Blocked WOs exist
+  in dev data until Workstream 3 wires the blocker creation flow. Verify after
+  Workstream 3 ships.
+- **Horizontal-space polish pass owed:** Remove column redundancies and narrow
+  columns once filters and views settle. Owner will run this pass.
 
 ---
 
