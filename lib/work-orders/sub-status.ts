@@ -29,14 +29,15 @@ import { InvalidSubStatusError } from "@/lib/errors/purchasing-errors";
 import { WorkOrderStepNotFoundError } from "@/lib/errors/wo-notes";
 import {
   WorkOrderStepMismatchError,
-  WorkOrderStepTerminalError,
+  WorkOrderStepNotActionableError,
 } from "@/lib/errors/work-order-errors";
 
 // Steps that cannot be edited (terminal states).
 const TERMINAL_STEP_STATES = new Set(["Complete", "Skipped"]);
 
-// Steps eligible for sub-status edits. Waiting and Blocked are excluded
-// per owner decision: sub-status is an in-flight annotation.
+// Steps eligible for sub-status edits: Ready, Started, and Blocked.
+// Waiting (pre-flight), Complete, and Skipped are excluded — sub-status
+// is an in-flight annotation.
 const EDITABLE_STEP_STATES = new Set(["Ready", "Started", "Blocked"]);
 
 // Audit action name by process code; falls back to the generic management-surface action.
@@ -97,7 +98,7 @@ export async function updateStepSubStatus(
   // Gate: only Ready, Started, or Blocked steps are editable.
   // Complete and Skipped → terminal (409). Waiting → not in-flight (409).
   if (!EDITABLE_STEP_STATES.has(step.state)) {
-    throw new WorkOrderStepTerminalError(workOrderStepId, step.state);
+    throw new WorkOrderStepNotActionableError(workOrderStepId, step.state);
   }
 
   // Validate subStatusId belongs to this step's process type

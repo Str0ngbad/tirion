@@ -22,13 +22,13 @@ export class WorkOrderStepMismatchError extends DomainError {
   }
 }
 
-export class WorkOrderStepTerminalError extends DomainError {
+export class WorkOrderStepNotActionableError extends DomainError {
   readonly statusCode = 409;
   readonly errorCode = "CONFLICT";
   readonly details: Record<string, unknown>;
 
   constructor(workOrderStepId: number, state: string) {
-    super(`Step ${workOrderStepId} is in terminal state ${state} and cannot be edited`);
+    super(`Step ${workOrderStepId} is not in-flight (state: ${state}); sub-status edits require Ready, Started, or Blocked`);
     this.details = { workOrderStepId, state };
   }
 }

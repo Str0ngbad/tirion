@@ -118,6 +118,6 @@ export {
 export {
   WorkOrderNotFoundError,
   WorkOrderStepMismatchError,
-  WorkOrderStepTerminalError,
+  WorkOrderStepNotActionableError,
   WorkOrderPriorityGatingError,
 } from "@/lib/errors/work-order-errors";
