@@ -10,6 +10,7 @@ import {
   type OperationsViewShapingState,
 } from "@/lib/operations-view/view-shaping";
 import type { OperationsRow } from "@/lib/operations-view/types";
+import type { CurrentStepInfo } from "@/lib/routing/current-step";
 import type { RoutingStepInfo } from "@/lib/project-view/types";
 
 // ── Fixture helpers ───────────────────────────────────────────────────────────
@@ -33,11 +34,26 @@ function routingStep(
 }
 
 let _id = 0;
+function makeCurrentStep(id: number, state: CurrentStepInfo["state"] = "Ready", processCode = "MACH", processName = "Machine"): CurrentStepInfo {
+  return {
+    workOrderStepId: id * 10,
+    stepIndex: 0,
+    processTypeId: id,
+    processCode,
+    processName,
+    state,
+    subStatusId: null,
+    subStatusName: null,
+    subStatusNote: null,
+  };
+}
+
 function makeRow(
   overrides: Partial<OperationsRow> & { refId?: string } = {},
 ): OperationsRow {
   _id++;
   const id = _id;
+  const defaultCurrentStep = makeCurrentStep(id);
   return {
     kind: "WorkOrder",
     refId: `WO-${id}`,
@@ -55,6 +71,7 @@ function makeRow(
     planned: "10",
     status: "Open",
     routingGrid: [routingStep(id * 10, "MACH", "Machine", "Ready")],
+    currentStep: defaultCurrentStep,
     activeStep: {
       workOrderStepId: id * 10,
       processTypeId: id,
@@ -91,7 +108,7 @@ function state(overrides: Partial<OperationsViewShapingState> = {}): OperationsV
 describe("shapeOperationsRows — default sort", () => {
   it("Blocked rows sort before Ready rows sort before others", () => {
     const rows = [
-      makeRow({ status: "Open", isBlocked: false, activeStep: null }),
+      makeRow({ status: "Open", isBlocked: false, activeStep: null, currentStep: null }),
       makeRow({ status: "Open", isBlocked: true }),
       makeRow({
         status: "Open",
@@ -362,7 +379,11 @@ describe("shapeOperationsRows — stateFilter", () => {
       state: "Ready" as const, subStatusId: null, subStatusName: null, subStatusNote: null,
     };
     const startedStep = { ...readyStep, state: "Started" as const };
-    const rows = [makeRow({ activeStep: readyStep }), makeRow({ activeStep: startedStep })];
+    const startedCurrentStep = makeCurrentStep(999, "Started");
+    const rows = [
+      makeRow({ activeStep: readyStep }),
+      makeRow({ activeStep: startedStep, currentStep: startedCurrentStep }),
+    ];
     const result = shapeOperationsRows(rows, state({ stateFilter: "Ready", groupBy: "None" }));
     if (result.groupBy !== "None") throw new Error();
     expect(result.flatRows).toHaveLength(1);
@@ -435,5 +456,60 @@ describe("shapeOperationsRows — explicit sort", () => {
     if (result.groupBy !== "None") throw new Error();
     expect(result.flatRows[0]!.readinessDeficiency).toBe(3);
     expect(result.flatRows[2]!.readinessDeficiency).toBeNull();
+  });
+});
+
+// ── stateFilter: Waiting ──────────────────────────────────────────────────────
+
+describe("shapeOperationsRows — stateFilter Waiting (currentStep-based)", () => {
+  it("stateFilter=Waiting matches rows whose currentStep.state is Waiting", () => {
+    const waitingStep = makeCurrentStep(99, "Waiting", "WELD", "Weld");
+    const readyStep = makeCurrentStep(98, "Ready", "MACH", "Machine");
+    const rows = [
+      makeRow({ currentStep: waitingStep, currentProcessCode: "WELD", currentProcessName: "Weld" }),
+      makeRow({ currentStep: readyStep }),
+    ];
+    const result = shapeOperationsRows(rows, state({ stateFilter: "Waiting", groupBy: "None" }));
+    if (result.groupBy !== "None") throw new Error();
+    expect(result.flatRows).toHaveLength(1);
+    expect(result.flatRows[0]!.currentStep?.state).toBe("Waiting");
+  });
+
+  it("Waiting row groups under its currentProcessCode", () => {
+    const waitingStep = makeCurrentStep(97, "Waiting", "WELD", "Weld");
+    const rows = [
+      makeRow({ currentStep: waitingStep, currentProcessCode: "WELD", currentProcessName: "Weld" }),
+    ];
+    const result = shapeOperationsRows(rows, state({ groupBy: "CurrentProcess" }));
+    if (result.groupBy !== "CurrentProcess") throw new Error();
+    const weldGroup = result.groups.find((g) => g.processCode === "WELD");
+    expect(weldGroup).toBeDefined();
+    expect(weldGroup!.rowCount).toBe(1);
+  });
+});
+
+// ── readinessDeficiency sort with real values ─────────────────────────────────
+
+describe("shapeOperationsRows — readinessDeficiency sort with real (non-null) values", () => {
+  it("desc sort puts highest deficiency first (most behind)", () => {
+    const rows = [
+      makeRow({ readiness: { complete: 2, total: 5 }, readinessDeficiency: 3 }),
+      makeRow({ readiness: { complete: 4, total: 5 }, readinessDeficiency: 1 }),
+      makeRow({ readiness: { complete: 0, total: 5 }, readinessDeficiency: 5 }),
+    ];
+    const result = shapeOperationsRows(rows, state({ sort: { key: "readinessDeficiency", dir: "desc" }, groupBy: "None" }));
+    if (result.groupBy !== "None") throw new Error();
+    expect(result.flatRows.map((r) => r.readinessDeficiency)).toEqual([5, 3, 1]);
+  });
+
+  it("asc sort puts lowest deficiency first (least behind)", () => {
+    const rows = [
+      makeRow({ readiness: { complete: 2, total: 5 }, readinessDeficiency: 3 }),
+      makeRow({ readiness: { complete: 4, total: 5 }, readinessDeficiency: 1 }),
+      makeRow({ readiness: { complete: 0, total: 5 }, readinessDeficiency: 5 }),
+    ];
+    const result = shapeOperationsRows(rows, state({ sort: { key: "readinessDeficiency", dir: "asc" }, groupBy: "None" }));
+    if (result.groupBy !== "None") throw new Error();
+    expect(result.flatRows.map((r) => r.readinessDeficiency)).toEqual([1, 3, 5]);
   });
 });

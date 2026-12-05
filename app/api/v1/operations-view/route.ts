@@ -4,8 +4,8 @@ import { handleApiError } from "@/lib/api/errors";
 
 export async function GET() {
   try {
-    const { data, projects, processTypes } = await getOperationsViewData();
-    return NextResponse.json({ data, projects, processTypes });
+    const { data, projects, processTypes, diagnostics } = await getOperationsViewData();
+    return NextResponse.json({ data, projects, processTypes, diagnostics });
   } catch (err) {
     return handleApiError(err);
   }

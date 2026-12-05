@@ -105,6 +105,8 @@ function emptyLookups(): ManagementWoLookups {
     lastActivityByWo: new Map(),
     stepToWo: new Map(),
     batchToWoIds: new Map(),
+    readinessByWo: new Map(),
+    hasSupplyExceptionWoIds: new Set(),
   };
 }
 
@@ -226,9 +228,10 @@ describe("buildOperationsRows — blocked flags", () => {
 });
 
 describe("buildOperationsRows — divergence detection", () => {
-  it("flags batches with divergent active step processCode", () => {
+  it("flags batches where members have different (stepIndex, state) keys", () => {
+    // wo1 at stepIndex=0/Ready, wo2 at stepIndex=0/Started → keys differ → divergent
     const wo1 = makeWo(1, { batchId: 80, steps: [step(10, 0, "Ready", "MACH", "Machine")] });
-    const wo2 = makeWo(2, { batchId: 80, steps: [step(20, 0, "Ready", "WELD", "Weld")] });
+    const wo2 = makeWo(2, { batchId: 80, steps: [step(20, 0, "Started", "MACH", "Machine")] });
     const { rows, divergentBatchIds } = buildOperationsRows([wo1, wo2], emptyLookups());
     expect(rows).toHaveLength(1);
     expect(divergentBatchIds).toContain(80);
@@ -255,5 +258,102 @@ describe("buildOperationsRows — standalone WOs", () => {
     const wo = makeWo(3);
     const { rows } = buildOperationsRows([wo], emptyLookups());
     expect(rows[0]!.kind).toBe("WorkOrder");
+  });
+});
+
+describe("buildOperationsRows — readiness", () => {
+  it("WO readiness comes from lookups.readinessByWo", () => {
+    const wo = makeWo(10, { steps: [step(100, 0, "Ready")] });
+    // Override part type inline — makeWo sets "Part"
+    (wo.part as any).partType = "Assembly";
+    const lookups = emptyLookups();
+    lookups.readinessByWo.set(10, { complete: 2, total: 3 });
+    const { rows } = buildOperationsRows([wo], lookups);
+    expect(rows[0]!.readiness).toEqual({ complete: 2, total: 3 });
+    expect(rows[0]!.readinessDeficiency).toBe(1);
+  });
+
+  it("non-Assembly WO has null readiness and readinessDeficiency", () => {
+    const wo = makeWo(11);
+    const { rows } = buildOperationsRows([wo], emptyLookups());
+    expect(rows[0]!.readiness).toBeNull();
+    expect(rows[0]!.readinessDeficiency).toBeNull();
+  });
+
+  it("batch Assembly row sums readiness across non-cancelled members", () => {
+    const wo1 = makeWo(12, { batchId: 90, steps: [step(120, 0, "Ready")] });
+    const wo2 = makeWo(13, { batchId: 90, steps: [step(130, 0, "Ready")] });
+    (wo1.part as any).partType = "Assembly";
+    (wo2.part as any).partType = "Assembly";
+    const lookups = emptyLookups();
+    lookups.readinessByWo.set(12, { complete: 1, total: 2 });
+    lookups.readinessByWo.set(13, { complete: 2, total: 2 });
+    const { rows } = buildOperationsRows([wo1, wo2], lookups);
+    // Batch row (refId B-90)
+    const batchRow = rows.find((r) => r.refId === "B-90")!;
+    expect(batchRow.readiness).toEqual({ complete: 3, total: 4 });
+    expect(batchRow.readinessDeficiency).toBe(1);
+  });
+});
+
+describe("buildOperationsRows — supply exception via lookups", () => {
+  it("WO with exception on second allocation is flagged", () => {
+    const wo = makeWo(20);
+    const lookups = emptyLookups();
+    lookups.hasSupplyExceptionWoIds.add(20);
+    const { rows } = buildOperationsRows([wo], lookups);
+    expect(rows[0]!.hasSupplyOrderException).toBe(true);
+  });
+
+  it("WO without exception is not flagged", () => {
+    const wo = makeWo(21);
+    const { rows } = buildOperationsRows([wo], emptyLookups());
+    expect(rows[0]!.hasSupplyOrderException).toBe(false);
+  });
+});
+
+describe("buildOperationsRows — divergence check (stepIndex + state)", () => {
+  it("same processCode but different state counts as divergent", () => {
+    const wo1 = makeWo(30, { batchId: 100, steps: [step(300, 0, "Ready", "MACH")] });
+    const wo2 = makeWo(31, { batchId: 100, steps: [step(310, 0, "Started", "MACH")] });
+    const { divergentBatchIds } = buildOperationsRows([wo1, wo2], emptyLookups());
+    expect(divergentBatchIds).toContain(100);
+  });
+
+  it("same processCode and same state is NOT divergent", () => {
+    const wo1 = makeWo(32, { batchId: 101, steps: [step(320, 0, "Ready", "MACH")] });
+    const wo2 = makeWo(33, { batchId: 101, steps: [step(330, 0, "Ready", "MACH")] });
+    const { divergentBatchIds } = buildOperationsRows([wo1, wo2], emptyLookups());
+    expect(divergentBatchIds).not.toContain(101);
+  });
+});
+
+describe("buildOperationsRows — currentStep", () => {
+  it("Waiting step appears as currentStep", () => {
+    const wo = makeWo(40, { steps: [step(400, 0, "Waiting", "MACH")] });
+    const { rows } = buildOperationsRows([wo], emptyLookups());
+    expect(rows[0]!.currentStep?.state).toBe("Waiting");
+    expect(rows[0]!.currentProcessCode).toBe("MACH");
+  });
+
+  it("currentStep is null for a fully Complete WO", () => {
+    const wo = makeWo(41, {
+      status: "Complete",
+      steps: [step(410, 0, "Complete", "MACH")],
+    });
+    const { rows } = buildOperationsRows([wo], emptyLookups());
+    expect(rows[0]!.currentStep).toBeNull();
+  });
+
+  it("currentStep skips terminal steps to find lowest non-terminal", () => {
+    const wo = makeWo(42, {
+      steps: [
+        step(420, 0, "Complete", "MACH"),
+        step(421, 1, "Waiting", "WELD", "Weld"),
+      ],
+    });
+    const { rows } = buildOperationsRows([wo], emptyLookups());
+    expect(rows[0]!.currentStep?.processCode).toBe("WELD");
+    expect(rows[0]!.currentStep?.state).toBe("Waiting");
   });
 });

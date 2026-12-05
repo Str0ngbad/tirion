@@ -87,7 +87,6 @@ export async function getProjectViewData(): Promise<ProjectViewData> {
     readinessByWo,
     cumDemandByPart,
     bomOrderMap,
-    woById,
   } = buildProjectViewDerivedData(wos, lookups, openWosForDemand);
 
   // ── build rows ─────────────────────────────────────────────────────────────
@@ -103,6 +102,7 @@ export async function getProjectViewData(): Promise<ProjectViewData> {
       lastActivityByWo,
       cumDemandByPart,
       readinessByWo,
+      hasSupplyExceptionWoIds: lookups.hasSupplyExceptionWoIds,
     }),
   );
 
@@ -154,18 +154,8 @@ function buildProjectViewDerivedData(
     })),
   );
 
-  // readiness (Assembly WOs, immediate children, Cancelled excluded)
-  const woById = new Map(wos.map((w) => [w.workOrderId, w]));
-  const readinessByWo = new Map<number, ReadinessInfo>();
-  for (const wo of wos) {
-    if (wo.part.partType !== "Assembly") continue;
-    const immediateChildren = (childrenByParent.get(wo.workOrderId) ?? [])
-      .map((id) => woById.get(id))
-      .filter((c): c is ManagementWORow => c != null && c.status !== "Cancelled");
-    const total = immediateChildren.length;
-    const complete = immediateChildren.filter((c) => c.status === "Complete").length;
-    readinessByWo.set(wo.workOrderId, { complete, total });
-  }
+  // readiness is computed in the shared loader (lookups.readinessByWo)
+  const readinessByWo = lookups.readinessByWo;
 
   // cumulative demand by partId
   const cumDemandByPart = new Map<number, Prisma.Decimal>();
@@ -186,7 +176,6 @@ function buildProjectViewDerivedData(
     readinessByWo,
     cumDemandByPart,
     bomOrderMap,
-    woById,
   };
 }
 
@@ -203,6 +192,7 @@ type Lookups = {
   lastActivityByWo: Map<number, Date>;
   cumDemandByPart: Map<number, Prisma.Decimal>;
   readinessByWo: Map<number, ReadinessInfo>;
+  hasSupplyExceptionWoIds: Set<number>;
 };
 
 function buildRow(wo: ManagementWORow, lookups: Lookups): ProjectViewRow {
@@ -217,6 +207,7 @@ function buildRow(wo: ManagementWORow, lookups: Lookups): ProjectViewRow {
     lastActivityByWo,
     cumDemandByPart,
     readinessByWo,
+    hasSupplyExceptionWoIds,
   } = lookups;
 
   const bomEntry = bomOrderMap.get(wo.workOrderId) ?? {
@@ -291,7 +282,7 @@ function buildRow(wo: ManagementWORow, lookups: Lookups): ProjectViewRow {
     received: receiveStep?.state === "Complete",
   };
 
-  const hasSupplyOrderException = allocation?.supplyOrderLine.hasException ?? false;
+  const hasSupplyOrderException = hasSupplyExceptionWoIds.has(wo.workOrderId);
   const hasOpenAssemblerReviewFlag = wo.assemblerReviewFlags.length > 0;
 
   const plannedIsBatchLevel = wo.batchId != null;
