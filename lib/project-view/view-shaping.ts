@@ -5,66 +5,21 @@
  */
 
 import type { ProjectViewRow } from "./types";
-import type { StepState } from "@/lib/types/step-state";
-import { anchorPosition } from "@/lib/routing/anchor-layout";
+import {
+  type AnchorFilter,
+  ANCHOR_FILTER_LABELS,
+  routingMatchesAnchorFilter,
+} from "@/lib/routing/anchor-filter";
 
-// ── Anchor filter ─────────────────────────────────────────────────────────────
+export type { AnchorFilter };
+export { ANCHOR_FILTER_LABELS };
 
-export type AnchorFilter =
-  | "None"
-  | "Includes"
-  | "Pending"
-  | "Ready for Anchor"
-  | "Waiting for Anchor";
-
-// States that mean the anchored step is "pending" (not yet terminal)
-const TERMINAL_STEP_STATES = new Set<StepState>(["Complete", "Skipped"]);
-// States for "Ready for Anchor" filter
-const READY_ANCHOR_STATES = new Set<StepState>(["Ready", "Started", "Blocked"]);
-
-// Display labels map spec names (AF filter table) to the short enum values used
-// in the UI. UI shows spec-vocabulary labels; internal code uses short keys.
-export const ANCHOR_FILTER_LABELS: Record<AnchorFilter, string> = {
-  None: "None",
-  Includes: "Includes Anchor",
-  Pending: "Anchor Pending",
-  "Ready for Anchor": "Ready for Anchor",
-  "Waiting for Anchor": "Waiting for Anchor",
-};
-
-// "Ready for Anchor" and "Waiting for Anchor" are keyed off the anchored step's
-// own state rather than an explicit prerequisite scan. This is equivalent to the
-// spec's predecessor-completion definition ONLY because the state model enforces
-// Waiting ⟺ a prerequisite is incomplete (guaranteed by the completeStepAndAdvance
-// step-order guard / StepOrderViolationError, and the Open-transition fix d7c7318).
-// See spec/anchor_filter_spec.md AF-7/AF-8.
 function rowMatchesAnchorFilter(
   row: ProjectViewRow,
   anchorCode: string,
   filter: AnchorFilter,
 ): boolean {
-  if (filter === "None") return true;
-
-  const idx = anchorPosition(row.routingGrid, anchorCode);
-  if (idx === null) return false; // process not present → never matches non-None filter
-
-  const step = row.routingGrid[idx];
-  if (step === undefined) return false;
-
-  switch (filter) {
-    case "Includes":
-      return true; // process is present (idx !== null)
-    case "Pending":
-      return !TERMINAL_STEP_STATES.has(step.state);
-    case "Ready for Anchor":
-      return READY_ANCHOR_STATES.has(step.state);
-    case "Waiting for Anchor":
-      return step.state === "Waiting";
-    default: {
-      const _exhaustive: never = filter;
-      return _exhaustive;
-    }
-  }
+  return routingMatchesAnchorFilter(row.routingGrid, anchorCode, filter);
 }
 
 // ── Shaped row ────────────────────────────────────────────────────────────────
