@@ -160,3 +160,51 @@ which is sufficient.
 - `spec/project_view_spec.md` §Batch toast
 
 ---
+
+---
+
+## Entry 11 — Operations Lens design decisions (2026-12-05)
+
+**Decisions:**
+
+**a. Default Mode (filtering):** Priority threshold and Due Date window are user-set filters
+whose default is None (no filtering). At pure default the lens shows every visible row; the
+default sort (Blocked → Ready → Priority asc → Due Date asc) surfaces what needs attention.
+Filters exist to narrow on demand (e.g., due this week). Prior spec described a default
+"threshold + window" constraint — removed.
+
+**b. Complete WO visibility:** Complete WOs remain in the lens until their project is Archived,
+behind a "Show Complete" toggle, default off. The prior retention-window model was removed.
+"Show All Complete" filter replaced by the toggle.
+
+**c. Routing Grid:** Replaced forward-only/max-5-columns with the full routing path using the
+Project View routing display (compact/expanded modes, `lib/routing/step-visual.ts`, consistent
+with AF-6). Same routing component across both management surfaces.
+
+**d. Grouping:** Group-by toggle added (Current Process | None), default Current Process.
+Complete rows group under "Complete". Column sorts apply within groups when grouped, across
+all rows when not.
+
+**e. Side Panel / execution:** The Operations Lens is the manager's primary action surface.
+Rev 1 grid edits: Priority, Sub-status, Vendor, and a current-step forward action dispatched
+to the existing per-process services (same services the process lenses call). Purchase/Receive
+steps link to their lenses (state driven by supply-order/receipt records). Distribution opens
+the Distribution lens allocation flow. Corrective/backward moves and blockers via the state-edit
+modal (Workstream 3). Prior spec said "does not provide execution controls" — corrected.
+
+**f. Stale corrections:** Priority decimal (Decimal(6,1)), "In Progress" → Started, Sub-State
+free text → sub-status dropdown + note, Planned Quantity → effectivePlanned, anchor_filter_spec
+design note updated (Weld/Blacken/Paint/3D Print DO have execution lenses — built Phase 8;
+Operations Lens is the manager surface, not a substitute lens).
+
+**Reasoning:** The manager keeps state current for processes whose operators don't use the tool.
+A filter-centric default-mode approach would hide data the manager needs at a glance. The sort
+does the work of surfacing urgency; filters are on-demand narrowing tools. Complete WO retention
+via archive (not a time window) is simpler and matches the existing project lifecycle model.
+
+**Receipt:**
+- `spec/operations_lens_spec.md` — full rewrite
+- `spec/anchor_filter_spec.md` — Design Notes section updated
+- `DECISION_LOG.md` — this entry
+- `DEFERRED.md` — unified step-action endpoint entry
+

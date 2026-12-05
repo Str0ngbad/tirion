@@ -294,15 +294,16 @@ These are query-layer concerns, no new persisted state required.
   planners doing comparative analysis. New users may not need it; the
   default None mode keeps the view clean and approachable.
 
-- **Anchor + filter as substitute working surface for non-lens processes.**
-  All 9 Rev 1 ProcessTypes are anchor-eligible, including the four that
-  lack dedicated execution lenses (Weld, Blacken, Paint, 3D Print). For
-  these processes, anchor + filter in the Operations Lens serves as the
-  substitute working surface — a manager can anchor on Weld with filter
-  "Ready for Anchor" to see all WOs ready for welding, then update state
-  via the side panel as work happens. Without dedicated lenses for these
-  processes, anchor support is the operational mechanism that lets
-  management coordinate non-lens work effectively.
+- **Anchor + filter as the manager's working surface for all processes.**
+  All 9 Rev 1 ProcessTypes are anchor-eligible, including Weld, Blacken,
+  Paint, and 3D Print. All 9 ProcessTypes have dedicated execution lenses
+  built in Phase 7–8. For processes whose operators don't use the tool
+  (Weld, Blacken, Paint), the Operations Lens with anchor + filter is the
+  manager's coordination surface — anchor on Weld with filter "Ready for
+  Anchor" to see actionable welding work, then update state via inline
+  edits as work happens (verbal updates from Weld/Paint operators,
+  vendor knowledge for Blacken). The manager, not the operator, keeps
+  state current for these processes from the Operations Lens.
 
 - The decision to remove pre/post-anchor step count limiting (which was in
   the original anchor design) reflects the small Rev 1 ProcessType count
