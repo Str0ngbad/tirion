@@ -151,7 +151,7 @@ export async function getBlackenViewData(): Promise<BlackenRow[]> {
       projectNumbers: [wo.project.projectNumber],
       projectColors: { [wo.project.projectNumber]: wo.project.color ?? null },
       quantity: effectivePlanned(wo, null),
-      priority: wo.priority,
+      priority: wo.priority !== null ? Number(wo.priority) : null,
       dueDate: wo.dueDate,
       blackenStepId: blackenStep.workOrderStepId,
       blackenStepIds: [blackenStep.workOrderStepId],

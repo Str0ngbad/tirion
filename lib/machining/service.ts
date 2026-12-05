@@ -163,7 +163,7 @@ export async function getMachiningViewData(): Promise<MachiningRow[]> {
       projectNumbers: [wo.project.projectNumber],
       projectColors: { [wo.project.projectNumber]: wo.project.color ?? null },
       quantity: effectivePlanned(wo, null),
-      priority: wo.priority,
+      priority: wo.priority !== null ? Number(wo.priority) : null,
       dueDate: wo.dueDate,
       machineStepId: machineStep.workOrderStepId,
       machineStepIds: [machineStep.workOrderStepId],

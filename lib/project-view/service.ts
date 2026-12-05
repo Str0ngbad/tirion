@@ -407,9 +407,9 @@ function buildRow(wo: WORow, lookups: Lookups): ProjectViewRow {
     subStatusName: s.subStatus?.subStatusName ?? null,
   }));
 
-  // active step (lowest stepIndex that is Ready or Started)
+  // active step (lowest stepIndex that is Ready, Started, or Blocked)
   const rawActiveStep = wo.steps
-    .filter((s) => s.state === "Ready" || s.state === "Started")
+    .filter((s) => s.state === "Ready" || s.state === "Started" || s.state === "Blocked")
     .sort((a, b) => a.stepIndex - b.stepIndex)[0];
 
   const activeStep: ActiveStepInfo | null = rawActiveStep
@@ -418,6 +418,7 @@ function buildRow(wo: WORow, lookups: Lookups): ProjectViewRow {
         processTypeId: rawActiveStep.processType.processTypeId,
         processCode: rawActiveStep.processType.processCode,
         processName: rawActiveStep.processType.processName,
+        state: rawActiveStep.state,
         subStatusId: rawActiveStep.subStatus?.processTypeSubStatusId ?? null,
         subStatusName: rawActiveStep.subStatus?.subStatusName ?? null,
         subStatusNote: rawActiveStep.subStatusNote,
@@ -517,7 +518,7 @@ function buildRow(wo: WORow, lookups: Lookups): ProjectViewRow {
     routingGrid,
     activeStep,
     subStatus,
-    priority: wo.priority,
+    priority: wo.priority !== null ? Number(wo.priority) : null,
     dueDate: wo.dueDate?.toISOString() ?? null,
     lastActivityAt: lat?.toISOString() ?? null,
     materialSpecName,

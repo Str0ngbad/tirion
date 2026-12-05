@@ -8,7 +8,15 @@ import { setVendorOverride } from "@/lib/purchasing/service";
 // Exactly ONE of priority or vendorOverrideId must be present (not both, not neither).
 const PatchWorkOrderSchema = z
   .object({
-    priority: z.number().int().nullable().optional(),
+    priority: z
+      .number()
+      .positive()
+      .refine(
+        (v) => /^\d+(\.\d)?$/.test(String(v)),
+        { message: "priority must have at most one decimal place (e.g. 1.5, not 1.25)" }
+      )
+      .nullable()
+      .optional(),
     vendorOverrideId: z.number().int().nullable().optional(),
   })
   .refine(

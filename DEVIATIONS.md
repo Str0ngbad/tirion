@@ -3737,3 +3737,24 @@ No test for note-length enforcement at the API layer (Zod schema uses `.max(500)
 PATCH route). No behavioral change to test logic.
 
 ---
+
+## OD-10 — Priority: Decimal(6,1) instead of Int
+
+**Phase:** 9  
+**Spec reference:** `spec/project_view_spec.md` §Priority editability, `spec/schema.md`  
+**Deviation-Summary:** WorkOrder.priority and Project.priority changed from Int to Decimal(6,1) to allow half-integer priorities  
+**Owner rationale:** Integer priorities require renumbering when inserting work between two adjacent items (e.g. inserting between 1 and 2 requires renumbering 2→3, 3→4, etc.). One decimal place (e.g. 1.5) allows insertion without renumbering — a workflow-significant change for shop floors with many concurrent orders. `ProductionBatch.priority` stays Int (UNUSED — derived on read; will be dropped Rev 2 per DEFERRED.md).
+
+### Technical
+
+- Migration: `20261205035348_priority_decimal_6_1` — `ALTER TABLE "WorkOrder" ALTER COLUMN "priority" TYPE DECIMAL(6,1)` and same for `"Project"`. Existing integer values cast losslessly.
+- API validation: `z.number().positive().refine(/^\d+(\.\d)?$/.test(String(v)))` — rejects >1 decimal place (400).
+- `deriveBatchPriority` widened to accept `Prisma.Decimal | number | null` (uses `Number()` for comparison).
+- All lens services convert `wo.priority` via `Number()` before assigning to row types.
+- Display: `formatPriority(p: number | null)` in `lib/lens/date-utils.ts`; all display sites import it.
+
+### Files affected
+
+`prisma/schema.prisma`, `prisma/migrations/20261205035348_priority_decimal_6_1/migration.sql`, `lib/work-orders/priority.ts`, `lib/project-view/service.ts`, `lib/projects/service.ts`, `lib/lens/date-utils.ts`, `app/(project-view)/project-view/page.tsx`, all lens service files, all lens page files
+
+---

@@ -21,7 +21,7 @@ import {
 } from "@/components/detail-panel/detail-panel";
 import { ProjectBadge } from "@/components/lens/project-badge";
 import { IndicatorCell } from "@/components/lens/indicator-cell";
-import { formatDate } from "@/lib/lens/date-utils";
+import { formatDate, formatPriority } from "@/lib/lens/date-utils";
 import { LensGrid } from "@/components/lens/lens-grid";
 import type { LensColumnMeta } from "@/lib/lens/types";
 import { Switch } from "@/components/ui/switch";
@@ -537,7 +537,8 @@ function PriorityEditCell({
   const [draft, setDraft] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
 
-  function startEdit() {
+  function startEdit(e: React.MouseEvent) {
+    e.stopPropagation();
     if (isTerminal) return;
     setDraft(row.priority !== null ? String(row.priority) : "");
     setEditing(true);
@@ -551,8 +552,8 @@ function PriorityEditCell({
       if (row.priority !== null) onSave(row.workOrderId, null);
       return;
     }
-    const n = parseInt(trimmed, 10);
-    if (isNaN(n)) return;
+    const n = parseFloat(trimmed);
+    if (isNaN(n) || n <= 0) return;
     if (n !== row.priority) onSave(row.workOrderId, n);
   }
 
@@ -560,10 +561,14 @@ function PriorityEditCell({
     return (
       <input
         ref={inputRef}
-        className="w-10 h-5 text-center text-xs tabular-nums rounded border border-border bg-background focus:outline-none focus:ring-1 focus:ring-ring"
+        type="number"
+        step="0.1"
+        min="0.1"
+        className="w-12 h-5 text-center text-xs tabular-nums rounded border border-border bg-background focus:outline-none focus:ring-1 focus:ring-ring"
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
+        onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
           if (e.key === "Enter") { e.currentTarget.blur(); }
           if (e.key === "Escape") { setEditing(false); }
@@ -573,17 +578,19 @@ function PriorityEditCell({
     );
   }
 
+  const formatted = formatPriority(row.priority);
+
   return (
     <button
       type="button"
       onClick={startEdit}
-      title={isTerminal ? undefined : "Click to edit priority"}
+      title={isTerminal ? "Cannot edit priority: work order is Complete or Cancelled" : "Click to edit priority"}
       className={[
         "tabular-nums text-xs rounded px-1 min-w-[2rem] text-center transition-colors",
         isTerminal ? "cursor-default" : "hover:bg-muted/60 cursor-pointer",
       ].join(" ")}
     >
-      {row.priority !== null ? `P${row.priority}` : (
+      {formatted !== null ? `P${formatted}` : (
         <span className="text-muted-foreground/40">—</span>
       )}
     </button>
@@ -632,8 +639,30 @@ function SubStatusEditCell({
     setOpen(val);
   }
 
+  const EDITABLE_STEP_STATES = new Set(["Ready", "Started", "Blocked"]);
+  const stepEditable = !!activeStep && EDITABLE_STEP_STATES.has(activeStep.state);
+
   if (!activeStep) {
-    return <span className="text-muted-foreground/40 text-xs">—</span>;
+    return (
+      <span
+        className="text-muted-foreground/40 text-xs"
+        onClick={(e) => e.stopPropagation()}
+      >
+        —
+      </span>
+    );
+  }
+
+  if (!stepEditable) {
+    return (
+      <span
+        className="text-xs truncate cursor-default"
+        title={`Step is ${activeStep.state} — sub-status can only be edited when Ready, Started, or Blocked`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {row.subStatus ?? <span className="text-muted-foreground/40">—</span>}
+      </span>
+    );
   }
 
   return (
@@ -643,6 +672,7 @@ function SubStatusEditCell({
           type="button"
           className="text-xs text-left truncate hover:bg-muted/60 rounded px-1 transition-colors max-w-full"
           title="Click to edit sub-status"
+          onClick={(e) => e.stopPropagation()}
         >
           {row.subStatus ?? <span className="text-muted-foreground/40">—</span>}
         </button>
@@ -694,10 +724,23 @@ function VendorEditCell({
   );
 
   if (!hasPurchaseStep) {
+    const readOnlyTitle = "No active purchase step — vendor cannot be edited";
     return row.vendorName ? (
-      <span className="text-xs truncate">{row.vendorName}</span>
+      <span
+        className="text-xs truncate cursor-default"
+        title={readOnlyTitle}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {row.vendorName}
+      </span>
     ) : (
-      <span className="text-muted-foreground/40 text-xs">—</span>
+      <span
+        className="text-muted-foreground/40 text-xs cursor-default"
+        title={readOnlyTitle}
+        onClick={(e) => e.stopPropagation()}
+      >
+        —
+      </span>
     );
   }
 
@@ -708,6 +751,7 @@ function VendorEditCell({
           type="button"
           className="text-xs text-left truncate hover:bg-muted/60 rounded px-1 transition-colors max-w-full"
           title="Click to set vendor override"
+          onClick={(e) => e.stopPropagation()}
         >
           {row.vendorName ?? <span className="text-muted-foreground/40">—</span>}
         </button>

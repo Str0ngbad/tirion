@@ -125,7 +125,7 @@ export async function getAssemblyViewData(): Promise<AssemblyRow[]> {
       projectColor: wo.project.color ?? null,
       quantity: effectivePlanned(wo, null),
       cumulativeQty: qtyByPart.get(wo.partId)!,
-      priority: wo.priority,
+      priority: wo.priority !== null ? Number(wo.priority) : null,
       dueDate: wo.dueDate,
       startedAt: assembleStep.startedAt ?? null,
       // Render order: red (Blocker) → amber (Review) → yellow (DCF).

@@ -216,7 +216,7 @@ export async function getReceivingViewData(): Promise<ReceivingViewData> {
       exceptionNote: line.exceptionNote ?? null,
       receiptStatus,
       nextProcess: deriveNextProcess(wo.steps, RECEIVE_CODE),
-      priority: wo.priority,
+      priority: wo.priority !== null ? Number(wo.priority) : null,
       dueDate: wo.dueDate,
       quantity: effectivePlanned(wo, null),
       routingSteps: wo.steps.map((s) => ({

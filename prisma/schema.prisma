@@ -149,7 +149,7 @@ model Project {
   lastEditedAt      DateTime              @default(now())
   lastEditedUserId  Int
   color             String?
-  priority          Int?
+  priority          Decimal?              @db.Decimal(6, 1)
   nextTopLevelIndex Int                   @default(1)
   creator           User                  @relation("ProjectCreator", fields: [creatorUserId], references: [userId])
   lastEditedBy      User                  @relation("ProjectLastEditor", fields: [lastEditedUserId], references: [userId])
@@ -177,7 +177,7 @@ model WorkOrder {
   routingTemplateDefinitionId Int
   topLevelIndex               Int?
   quantity                    Decimal
-  priority                    Int?
+  priority                    Decimal?                    @db.Decimal(6, 1)
   dueDate                     DateTime?
   eta                         DateTime?
   status                      WOStatus                    @default(Unreleased)

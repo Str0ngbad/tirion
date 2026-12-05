@@ -23,6 +23,7 @@ export type ActiveStepInfo = {
   processTypeId: number;
   processCode: string;
   processName: string;
+  state: StepState;
   subStatusId: number | null;
   subStatusName: string | null;
   subStatusNote: string | null;

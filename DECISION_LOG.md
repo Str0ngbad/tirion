@@ -139,3 +139,24 @@ field updates with no additional business-rule pre-conditions beyond status gati
 - `app/api/v1/work-orders/[id]/steps/[stepId]/route.ts` — subStatusId + note
 - `lib/work-orders/priority.ts`, `lib/work-orders/sub-status.ts`
 - `spec/project_view_spec.md` Inline Edits section — endpoint table, batch toast spec
+
+---
+
+## Entry 10 — Batch-wide inline edits: toast only, no confirmation dialog
+
+**Decision:** When a batch-wide inline edit (priority, sub-status, vendor override)
+cascades to multiple work orders, the UI shows a toast ("Applied to batch <id> · <n> WOs")
+but does NOT show a confirmation dialog before saving.
+
+**Reasoning:** A batch is a unit — it cannot hold two different sub-statuses, two different
+vendor overrides, or two independent priorities simultaneously. All members receive the same
+value. Because a batch by definition moves as one, asking "are you sure this will update N WOs?"
+adds friction without protecting anything: there is no meaningful choice to protect, and the
+edit is immediately reversible by editing again. The toast provides visibility after the fact,
+which is sufficient.
+
+**Receipt:**
+- `app/(project-view)/project-view/page.tsx` — `handlePriorityChange`, `handleVendorChange`, `handleSubStatusChange`
+- `spec/project_view_spec.md` §Batch toast
+
+---

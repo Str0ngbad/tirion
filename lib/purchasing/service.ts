@@ -511,7 +511,7 @@ export async function getPurchasingViewData(): Promise<PurchasingRow[]> {
       vendorOverrideId: wo.vendorOverrideId ?? null,
       defaultVendorId: wo.part.defaultVendor?.vendorId ?? null,
       vendorPartNumber: wo.part.vendorPartNumber ?? null,
-      priority: wo.priority,
+      priority: wo.priority !== null ? Number(wo.priority) : null,
       dueDate: wo.dueDate,
       demandQty: wo.quantity,
       plannedQty: effectivePlanned(wo, null),

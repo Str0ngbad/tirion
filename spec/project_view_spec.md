@@ -535,15 +535,23 @@ The PATCH body is exactly ONE field (400 if zero or both for the WO endpoint).
 ### Priority editability
 
 - Editable on Unreleased and Open WOs only. Complete and Cancelled are
-  read-only.
-- Priority is WO-level (number; lower = more urgent). Clearing sends null.
+  read-only (tooltip explains why).
+- Priority is WO-level (`Decimal(6,1)`; lower = more urgent; e.g. 1.5 to
+  insert between 1 and 2 without renumbering). Accepts positive values with
+  at most one decimal place. Clearing sends null.
+- API rejects values with more than one decimal place with 400.
+- Display: "2" for whole numbers, "1.5" for decimals — `formatPriority()`
+  from `lib/lens/date-utils.ts`, used by all display sites including lenses.
+- Clicking Priority / Sub-status / Vendor cells (editable or read-only) stops
+  propagation so the row detail panel does not toggle.
 - For batched WOs, `deriveBatchPriority` (Math.min of non-null, non-Cancelled
-  members) recomputes `ProductionBatch.priority` on every change.
+  members) is computed on-read; `ProductionBatch.priority` is NOT written.
 
 ### Sub-status editability
 
-- Uses the active step (the first non-terminal step by stepIndex).
-- Read-only when no active step (all terminal, or WO has no steps).
+- Uses the active step (the first Ready, Started, or Blocked step by stepIndex).
+- Read-only when no active step, or when the active step is not in
+  Ready/Started/Blocked (tooltip explains why).
 - Sub-status options are fetched on demand by `processTypeId`.
 - Cascade: for batched WOs, all non-Cancelled members' matching-process
   non-terminal step receives the same update.

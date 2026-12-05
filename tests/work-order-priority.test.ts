@@ -4,6 +4,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { Prisma } from "@prisma/client";
 
 vi.mock("@/lib/db/client", () => ({
   prisma: {
@@ -73,6 +74,21 @@ describe("deriveBatchPriority", () => {
 
   it("handles empty array", () => {
     expect(deriveBatchPriority([])).toBeNull();
+  });
+
+  it("handles Decimal members: 10.0 and 9.5 → 9.5", () => {
+    // After migration, Prisma returns Decimal objects; Number() converts them.
+    expect(deriveBatchPriority([
+      { priority: new Prisma.Decimal("10.0"), status: "Open" },
+      { priority: new Prisma.Decimal("9.5"),  status: "Open" },
+    ])).toBe(9.5);
+  });
+
+  it("handles mixed Decimal and integer: 1.5 vs 2 → 1.5", () => {
+    expect(deriveBatchPriority([
+      { priority: new Prisma.Decimal("1.5"), status: "Open" },
+      { priority: new Prisma.Decimal("2.0"), status: "Open" },
+    ])).toBe(1.5);
   });
 });
 

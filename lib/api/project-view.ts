@@ -22,7 +22,7 @@ export function useProjectViewData() {
 }
 
 type PatchWOResult = {
-  data: { workOrderId: number; priority: number | null; vendorOverrideId: number | null; batchId: number | null; affectedWorkOrderIds: number[] };
+  data: { workOrderId: number; priority: string | null; vendorOverrideId: number | null; batchId: number | null; affectedWorkOrderIds: number[] };
 };
 
 export function usePatchWorkOrderPriority() {

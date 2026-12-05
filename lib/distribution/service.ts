@@ -195,7 +195,7 @@ export async function getDistributionViewData(): Promise<DistributionRow[]> {
       inStockQty: wo.part.stockCount ?? new Prisma.Decimal(0),
       totalProduced,
       demandQty: wo.quantity,
-      priority: wo.priority,
+      priority: wo.priority !== null ? Number(wo.priority) : null,
       dueDate: wo.dueDate,
       projectNumbers: [wo.project.projectNumber],
       projectColors: { [wo.project.projectNumber]: wo.project.color },

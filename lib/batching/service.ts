@@ -165,7 +165,7 @@ export async function getBatchingViewData(): Promise<BatchingViewData> {
       partNumber: wo.part.partNumber,
       partName: wo.part.partName,
       demand: wo.quantity,
-      priority: wo.priority,
+      priority: wo.priority !== null ? Number(wo.priority) : null,
       dueDate: wo.dueDate,
       routingSteps,
       bomPath,

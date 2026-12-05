@@ -145,7 +145,7 @@ export async function getPrint3DViewData(): Promise<Print3DRow[]> {
       projectNumbers: [wo.project.projectNumber],
       projectColors: { [wo.project.projectNumber]: wo.project.color ?? null },
       quantity: effectivePlanned(wo, null),
-      priority: wo.priority,
+      priority: wo.priority !== null ? Number(wo.priority) : null,
       dueDate: wo.dueDate,
       print3dStepId: print3dStep.workOrderStepId,
       print3dStepIds: [print3dStep.workOrderStepId],

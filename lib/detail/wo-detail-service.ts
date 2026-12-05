@@ -410,7 +410,7 @@ export async function getWorkOrderDetail(
       projectNumber: wo.project.projectNumber,
       projectColor: wo.project.color,
       topLevelRef: topLevelRef(wo.project.projectNumber, wo.topLevelIndex),
-      priority: wo.priority,
+      priority: wo.priority !== null ? Number(wo.priority) : null,
       dueDate: wo.dueDate,
       demandQty: wo.quantity,
       plannedQty: effectivePlanned(wo, wo.batch ?? null),

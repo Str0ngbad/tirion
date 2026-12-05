@@ -17,7 +17,7 @@ import {
 } from "@/components/detail-panel/detail-panel";
 import { ProjectBadge } from "@/components/lens/project-badge";
 import { IndicatorCell } from "@/components/lens/indicator-cell";
-import { formatDate, setTitleIfTruncated } from "@/lib/lens/date-utils";
+import { formatDate, formatPriority, setTitleIfTruncated } from "@/lib/lens/date-utils";
 import ProcessTypeChip from "@/components/process-type-chip";
 import type { ProcessTypeKey } from "@/lib/process-types";
 import { ALL_PROCESS_TYPES } from "@/lib/process-types";
@@ -452,7 +452,7 @@ function AssemblyCard({
             <span className="text-muted-foreground/40 text-xs">—</span>
           )}
           {row.priority !== null ? (
-            <span className="text-[10px] text-muted-foreground mt-0.5">P{row.priority}</span>
+            <span className="text-[10px] text-muted-foreground mt-0.5">P{formatPriority(row.priority)}</span>
           ) : null}
         </div>
 

@@ -29,15 +29,17 @@ export type SetWorkOrderPriorityResult = {
 /**
  * Returns the batch priority: lowest non-null priority among non-Cancelled members.
  * Returns null if all non-Cancelled members have null priority.
+ * Accepts Prisma.Decimal or plain number for priority (uses Number() for comparison).
  */
 export function deriveBatchPriority(
-  members: { priority: number | null; status: string }[]
+  members: { priority: Prisma.Decimal | number | null; status: string }[]
 ): number | null {
   let min: number | null = null;
   for (const m of members) {
     if (m.status === "Cancelled") continue;
     if (m.priority === null) continue;
-    min = min === null ? m.priority : Math.min(min, m.priority);
+    const p = Number(m.priority);
+    min = min === null ? p : Math.min(min, p);
   }
   return min;
 }
@@ -50,7 +52,7 @@ export function deriveBatchPriority(
  */
 export async function setWorkOrderPriority(
   workOrderIds: number[],
-  priority: number | null,
+  priority: number | null,  // validated by Zod at the route layer (positive, ≤1 decimal place)
   actingUserId: number
 ): Promise<SetWorkOrderPriorityResult[]> {
   if (workOrderIds.length === 0) return [];
