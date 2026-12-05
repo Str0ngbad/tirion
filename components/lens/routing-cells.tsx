@@ -84,7 +84,6 @@ export function RoutingAnchorCompact({
 }: {
   steps: RoutingStepInfo[];
   anchorCode: string;
-  maxPre: number;
   preZoneWidth: number;
   postZoneWidth: number;
   isBlocked: boolean;

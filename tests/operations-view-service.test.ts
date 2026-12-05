@@ -359,3 +359,37 @@ describe("buildOperationsRows — currentStep", () => {
     expect(rows[0]!.currentStep?.state).toBe("Waiting");
   });
 });
+
+describe("buildOperationsRows — openWithNoCurrentStep", () => {
+  it("Open WO with all-Complete steps appears in openWithNoCurrentStep", () => {
+    // State-model violation: Open status but every step is terminal
+    const wo = makeWo(50, {
+      status: "Open",
+      steps: [step(500, 0, "Complete", "MACH")],
+    });
+    const { openWithNoCurrentStep } = buildOperationsRows([wo], emptyLookups());
+    expect(openWithNoCurrentStep.map((x) => x.refId)).toContain("WO-50");
+  });
+
+  it("Open batch with all-Complete representative steps appears in openWithNoCurrentStep", () => {
+    const wo1 = makeWo(51, { batchId: 110, status: "Open", steps: [step(510, 0, "Complete", "MACH")] });
+    const wo2 = makeWo(52, { batchId: 110, status: "Open", steps: [step(520, 0, "Complete", "MACH")] });
+    const { openWithNoCurrentStep } = buildOperationsRows([wo1, wo2], emptyLookups());
+    expect(openWithNoCurrentStep.map((x) => x.refId)).toContain("B-110");
+  });
+
+  it("Open WO with a non-terminal step does NOT appear in openWithNoCurrentStep", () => {
+    const wo = makeWo(53, { status: "Open", steps: [step(530, 0, "Ready", "MACH")] });
+    const { openWithNoCurrentStep } = buildOperationsRows([wo], emptyLookups());
+    expect(openWithNoCurrentStep.map((x) => x.refId)).not.toContain("WO-53");
+  });
+
+  it("Complete WO with all-Complete steps does NOT appear (not a violation)", () => {
+    const wo = makeWo(54, {
+      status: "Complete",
+      steps: [step(540, 0, "Complete", "MACH")],
+    });
+    const { openWithNoCurrentStep } = buildOperationsRows([wo], emptyLookups());
+    expect(openWithNoCurrentStep).toHaveLength(0);
+  });
+});

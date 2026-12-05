@@ -241,6 +241,7 @@ export function buildOperationsRows(
     rows.push({
       kind: "Batch",
       refId: `B-${batchId}`,
+      batchId,
       memberWorkOrderIds: members.map((m) => m.workOrderId),
       partId: rep.part.partId,
       partNumber: rep.part.partNumber,
@@ -320,6 +321,7 @@ export function buildOperationsRows(
     rows.push({
       kind: "WorkOrder",
       refId: `WO-${wo.workOrderId}`,
+      batchId: null,
       memberWorkOrderIds: [wo.workOrderId],
       partId: wo.part.partId,
       partNumber: wo.part.partNumber,

@@ -21,6 +21,7 @@ import {
   type DetailPanelEntity,
 } from "@/components/detail-panel/detail-panel";
 import { ProjectBadge } from "@/components/lens/project-badge";
+import { AnchorControls } from "@/components/lens/anchor-controls";
 import { IndicatorCell } from "@/components/lens/indicator-cell";
 import { formatDate, formatPriority } from "@/lib/lens/date-utils";
 import { LensGrid } from "@/components/lens/lens-grid";
@@ -88,13 +89,6 @@ const SESSION_PANEL_KEY = `pv_panel_wo_${CURRENT_USER_ID}`;
 const SESSION_ANCHOR_KEY = `pv_anchor_${CURRENT_USER_ID}`;
 const SESSION_ANCHOR_FILTER_KEY = `pv_anchor_filter_${CURRENT_USER_ID}`;
 
-const ANCHOR_FILTERS: AnchorFilter[] = [
-  "None",
-  "Includes",
-  "Pending",
-  "Ready for Anchor",
-  "Waiting for Anchor",
-];
 
 type PersistedPrefs = {
   visibleCols: string[];
@@ -571,6 +565,9 @@ function VendorEditCell({
 
 // ─── Main page ────────────────────────────────────────────────────────────────
 
+// Needed for anchor filter validation in the session-restore effect.
+const ANCHOR_FILTERS: AnchorFilter[] = ["None", "Includes", "Pending", "Ready for Anchor", "Waiting for Anchor"];
+
 type RoutingMode = "Compact" | "Expanded";
 
 function ProjectViewContent() {
@@ -1000,7 +997,6 @@ function ProjectViewContent() {
               <RoutingAnchorCompact
                 steps={row.routingGrid}
                 anchorCode={anchorCode}
-                maxPre={anchorGeometry.maxPre}
                 preZoneWidth={anchorGeometry.preZoneWidth}
                 postZoneWidth={anchorGeometry.postZoneWidth}
                 isBlocked={row.isBlocked}
@@ -1153,64 +1149,14 @@ function ProjectViewContent() {
               </button>
             </div>
 
-            {/* Anchor selector */}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  className={[
-                    "flex items-center gap-1 px-2 py-1 text-xs rounded-md border border-border transition-colors",
-                    anchorCode
-                      ? "bg-primary/10 text-primary border-primary/30 hover:bg-primary/15"
-                      : "bg-background text-muted-foreground hover:text-foreground",
-                  ].join(" ")}
-                >
-                  Anchor: {(anchorCode && anchorOptions.find((o) => o.code === anchorCode)?.name) || "None"}
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="w-40">
-                <DropdownMenuItem
-                  onSelect={() => { setAnchorCode(null); setAnchorFilter("None"); }}
-                  className={!anchorCode ? "font-medium" : ""}
-                >
-                  None
-                </DropdownMenuItem>
-                {anchorOptions.map((opt) => (
-                  <DropdownMenuItem
-                    key={opt.code}
-                    onSelect={() => { setAnchorCode(opt.code); if (opt.code !== anchorCode) setAnchorFilter("Pending"); }}
-                    className={anchorCode === opt.code ? "font-medium" : ""}
-                  >
-                    {opt.name}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-
-            {/* Anchor filter — only shown when an anchor is selected */}
-            {anchorCode && (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <button
-                    type="button"
-                    className="flex items-center gap-1 px-2 py-1 text-xs rounded-md border border-primary/30 bg-primary/10 text-primary hover:bg-primary/15 transition-colors"
-                  >
-                    Filter: {ANCHOR_FILTER_LABELS[anchorFilter]}
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="w-48">
-                  {ANCHOR_FILTERS.map((f) => (
-                    <DropdownMenuItem
-                      key={f}
-                      onSelect={() => setAnchorFilter(f)}
-                      className={anchorFilter === f ? "font-medium" : ""}
-                    >
-                      {ANCHOR_FILTER_LABELS[f]}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
+            {/* Anchor selector + filter */}
+            <AnchorControls
+              anchorCode={anchorCode}
+              anchorFilter={anchorFilter}
+              anchorOptions={anchorOptions}
+              onAnchorChange={(code, filter) => { setAnchorCode(code); setAnchorFilter(filter); }}
+              onFilterChange={setAnchorFilter}
+            />
 
             {/* Show Complete */}
             <div className="flex items-center gap-1.5">

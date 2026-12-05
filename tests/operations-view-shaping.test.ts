@@ -57,6 +57,7 @@ function makeRow(
   return {
     kind: "WorkOrder",
     refId: `WO-${id}`,
+    batchId: null,
     memberWorkOrderIds: [id],
     partId: id,
     partNumber: `PN-${id}`,

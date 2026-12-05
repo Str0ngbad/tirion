@@ -6,6 +6,8 @@ export type OperationsRow = {
   kind: "Batch" | "WorkOrder";
   /** "B-{batchId}" for batches, "WO-{workOrderId}" for standalone WOs */
   refId: string;
+  /** Numeric batch id; null for standalone WO rows. */
+  batchId: number | null;
   memberWorkOrderIds: number[];
 
   partId: number;

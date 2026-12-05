@@ -13,9 +13,11 @@ import {
   shapeOperationsRows,
   DEFAULT_OPERATIONS_STATE,
   type OperationsViewShapingState,
+  type AnchorFilter,
   type SortKey,
   type OperationsGroup,
   type OperationsShapedRow,
+  ANCHOR_FILTER_LABELS,
 } from "@/lib/operations-view/view-shaping";
 import {
   DetailPanel,
@@ -44,6 +46,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Columns3, ChevronDown, ChevronRight, X } from "lucide-react";
 import { ProjectKeyChip } from "@/components/lens/project-key-chip";
+import { AnchorControls } from "@/components/lens/anchor-controls";
 import { PROCESS_TYPE_META, type ProcessTypeKey } from "@/lib/process-types";
 import { stepVisual } from "@/lib/routing/step-visual";
 import {
@@ -51,8 +54,17 @@ import {
   computeExpandedRoutingColWidth,
 } from "@/lib/routing/routing-column-width";
 import {
+  buildAnchorOptions,
+  compactAnchorGeometry,
+  expandedAnchorGeometry,
+  type AnchorGeometry,
+  type AnchorOption,
+} from "@/lib/routing/anchor-layout";
+import {
   RoutingCompact,
   RoutingExpanded,
+  RoutingAnchorCompact,
+  RoutingAnchorExpanded,
 } from "@/components/lens/routing-cells";
 import { CURRENT_USER_ID } from "@/lib/api/client";
 import type { OperationsRow } from "@/lib/operations-view/types";
@@ -84,6 +96,12 @@ type PersistedOvState = {
   dueWithinDays: number | null;
   processCodes: string[] | null;
   stateFilter: "Blocked" | "Ready" | "Started" | "Waiting" | null;
+  openDcf: boolean;
+  supplyOrderException: boolean;
+  assemblerReview: boolean;
+  search: string | null;
+  anchorCode: string | null;
+  anchorFilter: AnchorFilter;
   routingMode: "Compact" | "Expanded";
   visibleCols: string[];
   columnOrder: string[];
@@ -246,6 +264,11 @@ function OperationsContent() {
     DEFAULT_OPERATIONS_STATE,
   );
   const [prefsLoaded, setPrefsLoaded] = useState(false);
+  const [anchorLoaded, setAnchorLoaded] = useState(false);
+  const anchorValidated = useRef(false);
+  const [anchorCode, setAnchorCode] = useState<string | null>(null);
+  const [anchorFilter, setAnchorFilter] = useState<AnchorFilter>("Pending");
+  const [searchInput, setSearchInput] = useState("");
   const [routingMode, setRoutingMode] = useState<"Compact" | "Expanded">("Compact");
   const [visibleCols, setVisibleCols] = useState<Set<string>>(OV_DEFAULT_VISIBLE);
   const [columnOrder, setColumnOrder] = useState<string[]>(OV_COLUMNS.map((c) => c.id));
@@ -280,12 +303,20 @@ function OperationsContent() {
       dueWithinDays: validDueWithinDays ?? prev.dueWithinDays,
       processCodes: saved.processCodes ?? prev.processCodes,
       stateFilter: saved.stateFilter ?? prev.stateFilter,
+      openDcf: saved.openDcf ?? prev.openDcf,
+      supplyOrderException: saved.supplyOrderException ?? prev.supplyOrderException,
+      assemblerReview: saved.assemblerReview ?? prev.assemblerReview,
+      search: saved.search ?? prev.search,
     }));
+    if (saved.search) setSearchInput(saved.search);
+    if (saved.anchorCode !== undefined) setAnchorCode(saved.anchorCode);
+    if (saved.anchorFilter) setAnchorFilter(saved.anchorFilter);
     if (saved.routingMode) setRoutingMode(saved.routingMode);
     if (saved.visibleCols) setVisibleCols(new Set(saved.visibleCols));
     if (saved.columnOrder) setColumnOrder(saved.columnOrder);
     if (saved.collapsedGroupKeys) setCollapsedGroups(new Set(saved.collapsedGroupKeys));
     setPrefsLoaded(true);
+    setAnchorLoaded(true);
   }, []);
 
   // ── Persist session state when changed (after mount) ──────────────────────
@@ -300,6 +331,12 @@ function OperationsContent() {
         dueWithinDays: shapingState.dueWithinDays,
         processCodes: shapingState.processCodes,
         stateFilter: shapingState.stateFilter,
+        openDcf: shapingState.openDcf,
+        supplyOrderException: shapingState.supplyOrderException,
+        assemblerReview: shapingState.assemblerReview,
+        search: shapingState.search,
+        anchorCode,
+        anchorFilter,
         routingMode,
         visibleCols: [...visibleCols],
         columnOrder,
@@ -307,13 +344,60 @@ function OperationsContent() {
       };
       sessionStorage.setItem(OV_SESSION_KEY, JSON.stringify(toSave));
     } catch {}
-  }, [prefsLoaded, shapingState, routingMode, visibleCols, columnOrder, collapsedGroups]);
+  }, [prefsLoaded, shapingState, anchorCode, anchorFilter, routingMode, visibleCols, columnOrder, collapsedGroups]);
+
+  // ── Debounce searchInput → shapingState.search (~200 ms) ─────────────────
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setShapingState((prev) => ({
+        ...prev,
+        search: searchInput.trim() ? searchInput.trim() : null,
+      }));
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  // ── Validate restored anchor code against current processTypes ────────────
+  useEffect(() => {
+    if (!anchorLoaded || !data) return;
+    if (anchorValidated.current) return;
+    anchorValidated.current = true;
+    if (anchorCode != null) {
+      const valid = data.processTypes.some((pt) => pt.processCode === anchorCode);
+      if (!valid) setAnchorCode(null);
+    }
+  }, [anchorLoaded, data, anchorCode]);
 
   // ── Raw rows ───────────────────────────────────────────────────────────────
   const rows = useMemo<OperationsRow[]>(() => data?.data ?? [], [data]);
 
+  // ── Anchor options (from processTypes) ────────────────────────────────────
+  const anchorOptions = useMemo(
+    () => buildAnchorOptions(data?.processTypes ?? []),
+    [data],
+  );
+
+  // ── Anchor geometry (when an anchor is selected) ──────────────────────────
+  const anchorGeometry = useMemo<AnchorGeometry | null>(() => {
+    if (!anchorCode) return null;
+    if (routingMode === "Compact") {
+      return compactAnchorGeometry(rows, anchorCode);
+    }
+    const canvas = typeof document !== "undefined" ? document.createElement("canvas") : null;
+    const ctx = canvas?.getContext("2d") ?? null;
+    if (!ctx) return null;
+    ctx.font = "500 10px ui-sans-serif, system-ui, sans-serif";
+    return expandedAnchorGeometry(rows, anchorCode, (name) => ctx.measureText(name).width);
+  }, [rows, anchorCode, routingMode]);
+
   // ── Routing column width ───────────────────────────────────────────────────
   const routingColWidth = useMemo(() => {
+    if (anchorGeometry) {
+      if (anchorGeometry.kind === "compact") {
+        return computeCompactRoutingColWidth(anchorGeometry.totalSlots);
+      }
+      return anchorGeometry.totalWidth;
+    }
     if (routingMode === "Compact") {
       const maxSteps = rows.reduce((m, r) => Math.max(m, r.routingGrid.length), 0);
       return computeCompactRoutingColWidth(maxSteps);
@@ -326,13 +410,34 @@ function OperationsContent() {
       rows.map((r) => ({ routingGrid: r.routingGrid })),
       (name) => ctx.measureText(name).width,
     );
-  }, [rows, routingMode]);
+  }, [rows, routingMode, anchorGeometry]);
 
   // ── Shape rows ──────────────────────────────────────────────────────────────
   const stateWithSort: OperationsViewShapingState = useMemo(
-    () => ({ ...shapingState, sort: sortOverride }),
-    [shapingState, sortOverride],
+    () => ({
+      ...shapingState,
+      sort: sortOverride,
+      anchor: anchorCode ? { code: anchorCode, filter: anchorFilter } : null,
+    }),
+    [shapingState, sortOverride, anchorCode, anchorFilter],
   );
+
+  // ── Auto-expand anchor group on anchor change ─────────────────────────────
+  const prevAnchorCode = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (prevAnchorCode.current === undefined) {
+      prevAnchorCode.current = anchorCode;
+      return;
+    }
+    if (anchorCode && anchorCode !== prevAnchorCode.current) {
+      setCollapsedGroups((prev) => {
+        const next = new Set(prev);
+        next.delete(anchorCode);
+        return next;
+      });
+    }
+    prevAnchorCode.current = anchorCode;
+  }, [anchorCode]);
 
   const shaped = useMemo(
     () => shapeOperationsRows(rows, stateWithSort),
@@ -374,22 +479,31 @@ function OperationsContent() {
 
   // ── Column definitions with dynamic routing width ─────────────────────────
   const visibleColumns = useMemo<LensColumnMeta[]>(() => {
-    const withWidth = OV_COLUMNS.map((c) =>
-      c.id === "routing" ? { ...c, width: routingColWidth } : c,
-    );
+    const anchorName = anchorCode
+      ? anchorOptions.find((o) => o.code === anchorCode)?.name
+      : null;
+    const withWidth = OV_COLUMNS.map((c) => {
+      if (c.id === "routing") {
+        return {
+          ...c,
+          width: routingColWidth,
+          label: anchorName ? `Routing · ${anchorName}` : "Routing",
+        };
+      }
+      return c;
+    });
     const visible = withWidth.filter((c) => visibleCols.has(c.id));
     return [...visible].sort((a, b) => columnOrder.indexOf(a.id) - columnOrder.indexOf(b.id));
-  }, [visibleCols, columnOrder, routingColWidth]);
+  }, [visibleCols, columnOrder, routingColWidth, anchorCode, anchorOptions]);
 
   // ── Handlers ──────────────────────────────────────────────────────────────
   const closePanel = useCallback(() => setOpenEntity(null), []);
 
   const handleRowClick = useCallback((row: OperationsShapedRow) => {
     if (row.kind === "Batch") {
-      const batchId = parseInt(row.refId.replace("B-", ""), 10);
-      const entity: DetailPanelEntity = { type: "batch", id: batchId };
+      const entity: DetailPanelEntity = { type: "batch", id: row.batchId! };
       setOpenEntity((prev) =>
-        prev?.type === "batch" && prev.id === batchId ? null : entity,
+        prev?.type === "batch" && prev.id === row.batchId ? null : entity,
       );
     } else {
       const entity: DetailPanelEntity = { type: "workOrder", id: row.memberWorkOrderIds[0]! };
@@ -399,10 +513,9 @@ function OperationsContent() {
     }
   }, []);
 
-  // Prefix kind to avoid "batch:B-12" colliding with "wo:WO-12"
   const getRowKey = useCallback(
     (row: OperationsShapedRow) =>
-      `${row.kind === "Batch" ? "batch" : "wo"}:${row.refId}`,
+      row.kind === "Batch" ? `batch:${row.batchId}` : `wo:${row.memberWorkOrderIds[0]}`,
     [],
   );
 
@@ -410,7 +523,7 @@ function OperationsContent() {
     (row: OperationsShapedRow) => {
       if (!openEntity) return false;
       if (openEntity.type === "batch" && row.kind === "Batch") {
-        return parseInt(row.refId.replace("B-", ""), 10) === openEntity.id;
+        return row.batchId === openEntity.id;
       }
       if (openEntity.type === "workOrder" && row.kind === "WorkOrder") {
         return row.memberWorkOrderIds.includes(openEntity.id as number);
@@ -558,6 +671,31 @@ function OperationsContent() {
           );
 
         case "routing":
+          if (anchorCode && anchorGeometry) {
+            if (routingMode === "Compact" && anchorGeometry.kind === "compact") {
+              return (
+                <RoutingAnchorCompact
+                  steps={row.routingGrid}
+                  anchorCode={anchorCode}
+                  preZoneWidth={anchorGeometry.preZoneWidth}
+                  postZoneWidth={anchorGeometry.postZoneWidth}
+                  isBlocked={!row.isAnchorDimmed}
+                />
+              );
+            }
+            if (routingMode === "Expanded" && anchorGeometry.kind === "expanded") {
+              return (
+                <RoutingAnchorExpanded
+                  steps={row.routingGrid}
+                  anchorCode={anchorCode}
+                  preWidth={anchorGeometry.preWidth}
+                  anchorWidth={anchorGeometry.anchorWidth}
+                  postWidth={anchorGeometry.postWidth}
+                  isBlocked={!row.isAnchorDimmed}
+                />
+              );
+            }
+          }
           return routingMode === "Compact" ? (
             <RoutingCompact steps={row.routingGrid} />
           ) : (
@@ -579,7 +717,7 @@ function OperationsContent() {
           return null;
       }
     },
-    [routingMode, projectById],
+    [routingMode, projectById, anchorCode, anchorGeometry],
   );
 
   // ── Sorts array for LensGrid header ───────────────────────────────────────
@@ -601,8 +739,13 @@ function OperationsContent() {
     if (shapingState.dueWithinDays != null) n++;
     if (shapingState.processCodes != null && shapingState.processCodes.length > 0) n++;
     if (shapingState.stateFilter != null) n++;
+    if (shapingState.openDcf) n++;
+    if (shapingState.supplyOrderException) n++;
+    if (shapingState.assemblerReview) n++;
+    if (shapingState.search) n++;
+    if (anchorCode) n++;
     return n;
-  }, [shapingState]);
+  }, [shapingState, anchorCode]);
 
   const clearFilters = useCallback(() => {
     setShapingState((prev) => ({
@@ -612,7 +755,14 @@ function OperationsContent() {
       dueWithinDays: null,
       processCodes: null,
       stateFilter: null,
+      openDcf: false,
+      supplyOrderException: false,
+      assemblerReview: false,
+      search: null,
     }));
+    setSearchInput("");
+    setAnchorCode(null);
+    setAnchorFilter("Pending");
     setSortOverride(null);
   }, []);
 
@@ -814,6 +964,79 @@ function OperationsContent() {
             <SelectItem value="Waiting" className="text-xs">Waiting</SelectItem>
           </SelectContent>
         </Select>
+
+        <div className="h-4 w-px bg-border" />
+
+        {/* Flag filters */}
+        <Button
+          variant={shapingState.openDcf ? "default" : "outline"}
+          size="sm"
+          className="h-7 text-xs px-2"
+          onClick={() =>
+            setShapingState((prev) => ({ ...prev, openDcf: !prev.openDcf }))
+          }
+        >
+          Open DCF
+        </Button>
+        <Button
+          variant={shapingState.supplyOrderException ? "default" : "outline"}
+          size="sm"
+          className="h-7 text-xs px-2"
+          onClick={() =>
+            setShapingState((prev) => ({ ...prev, supplyOrderException: !prev.supplyOrderException }))
+          }
+        >
+          Supply Exception
+        </Button>
+        <Button
+          variant={shapingState.assemblerReview ? "default" : "outline"}
+          size="sm"
+          className="h-7 text-xs px-2"
+          onClick={() =>
+            setShapingState((prev) => ({ ...prev, assemblerReview: !prev.assemblerReview }))
+          }
+        >
+          Assembler Review
+        </Button>
+
+        <div className="h-4 w-px bg-border" />
+
+        {/* Search */}
+        <div className="relative flex items-center">
+          <Input
+            type="text"
+            placeholder="Search…"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setSearchInput("");
+            }}
+            className="h-7 w-[160px] text-xs pr-6"
+          />
+          {searchInput && (
+            <button
+              type="button"
+              className="absolute right-1.5 text-muted-foreground hover:text-foreground"
+              onClick={() => setSearchInput("")}
+            >
+              <X className="h-3 w-3" />
+            </button>
+          )}
+        </div>
+
+        <div className="h-4 w-px bg-border" />
+
+        {/* Anchor controls */}
+        <AnchorControls
+          anchorCode={anchorCode}
+          anchorFilter={anchorFilter}
+          anchorOptions={anchorOptions}
+          onAnchorChange={(code, filter) => {
+            setAnchorCode(code);
+            setAnchorFilter(filter);
+          }}
+          onFilterChange={setAnchorFilter}
+        />
 
         {/* Hidden count + Clear */}
         <div className="ml-auto flex items-center gap-2">
