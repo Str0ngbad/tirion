@@ -508,18 +508,55 @@ The Rev 1 inline edit set:
 
 - **Priority** — direct field edit
 - **Sub-status** — validated ProcessTypeSubStatus dropdown for the active
-  step, with an optional free-text subStatusNote (≤200 chars)
+  step, with an optional free-text subStatusNote (≤500 chars; aligns with
+  machining/assembly lens sub-status note limit)
 - **Vendor override** — WorkOrder.vendorOverrideId; overrides the Part's
   default vendor for this WO
 
 Machine assignment, operator assignment, and time estimates are Rev 2 per
 DEVIATIONS.md 2026-11-28.
 
-These edits autosave on blur, write AuditLog entries, and do not affect
-WO state. Inline editability matches what's available on the corresponding
-process lens (Machining, Purchasing, etc.) — Project View provides one
-place to make these edits across all WOs without navigating to individual
-process lenses.
+These edits autosave on blur (or popover close for sub-status/vendor),
+write AuditLog entries, and do not affect WO state. Inline editability
+matches what's available on the corresponding process lens (Machining,
+Purchasing, etc.) — Project View provides one place to make these edits
+across all WOs without navigating to individual process lenses.
+
+### Endpoints (management-surface; see ADR-017)
+
+| Edit | Method | URL |
+|------|--------|-----|
+| Priority | PATCH | `/api/v1/work-orders/{id}` with `{ priority }` |
+| Vendor override | PATCH | `/api/v1/work-orders/{id}` with `{ vendorOverrideId }` |
+| Sub-status | PATCH | `/api/v1/work-orders/{id}/steps/{stepId}` with `{ subStatusId, subStatusNote? }` |
+
+The PATCH body is exactly ONE field (400 if zero or both for the WO endpoint).
+
+### Priority editability
+
+- Editable on Unreleased and Open WOs only. Complete and Cancelled are
+  read-only.
+- Priority is WO-level (number; lower = more urgent). Clearing sends null.
+- For batched WOs, `deriveBatchPriority` (Math.min of non-null, non-Cancelled
+  members) recomputes `ProductionBatch.priority` on every change.
+
+### Sub-status editability
+
+- Uses the active step (the first non-terminal step by stepIndex).
+- Read-only when no active step (all terminal, or WO has no steps).
+- Sub-status options are fetched on demand by `processTypeId`.
+- Cascade: for batched WOs, all non-Cancelled members' matching-process
+  non-terminal step receives the same update.
+
+### Vendor override editability
+
+- Editable only when the WO has a non-terminal PURCHASE step.
+- Setting null clears the override (reverts to Part's default vendor).
+
+### Batch toast
+
+When a save cascades to multiple WOs (batchId set in the response):
+> `Applied to batch <batchId> · <n> WOs`
 
 ---
 

@@ -118,3 +118,24 @@ portfolio document is built from this retrospectively.
 - `tests/view-shaping.test.ts` — 21 tests for filter membership and ancestor logic
 - `spec/project_view_spec.md` Anchor View section — filter table, BOM-preserving rule, Ops Lens difference
 - Dev data: BLACKEN+Pending → 24 match / 9 context / 135 hidden; MACHINE+Ready for Anchor → 17 / 14 / 137 (default view, Open WOs only)
+
+---
+
+## Entry 9 — Project View inline edits use process-agnostic PATCH endpoints (ADR-017)
+
+**Decision:** Management-surface inline edits (priority, sub-status, vendor override) use
+process-agnostic PATCH resource endpoints on `/api/v1/work-orders/` rather than
+reusing per-lens action endpoints.
+
+**Reasoning:** Lens-specific endpoints enforce lens-scoped state rules and are
+addressed by process type, not step ID. The management surface is process-agnostic —
+it identifies the step by `workOrderStepId` directly and validates against
+the step's own processType. PATCH on the resource is semantically correct for
+field updates with no additional business-rule pre-conditions beyond status gating.
+
+**Receipt:**
+- `docs/adr/ADR-017-management-surface-patch-endpoints.md`
+- `app/api/v1/work-orders/[id]/route.ts` — priority + vendorOverrideId
+- `app/api/v1/work-orders/[id]/steps/[stepId]/route.ts` — subStatusId + note
+- `lib/work-orders/priority.ts`, `lib/work-orders/sub-status.ts`
+- `spec/project_view_spec.md` Inline Edits section — endpoint table, batch toast spec
