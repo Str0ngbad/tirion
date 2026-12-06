@@ -303,7 +303,7 @@ type WeldCardProps = {
   panelWoId: number | null;
   onCardClick: (woId: number) => void;
   onChildClick: (woId: number) => void;
-  onToggleExpand: (woId: number) => void;
+  onToggleExpand: (rowId: string) => void;
   onStart: (row: WeldRowWire) => void;
   onOpenComplete: (row: WeldRowWire) => void;
 };
@@ -343,7 +343,7 @@ function WeldCard({
             <button
               type="button"
               className="shrink-0 flex items-center justify-center h-5 w-5 rounded hover:bg-muted/60 transition-colors"
-              onClick={(e) => { e.stopPropagation(); onToggleExpand(row.workOrderId); }}
+              onClick={(e) => { e.stopPropagation(); onToggleExpand(row.rowId); }}
               aria-label={isExpanded ? "Collapse children" : "Expand children"}
             >
               {isExpanded
@@ -355,7 +355,14 @@ function WeldCard({
             <span className="shrink-0 w-5" />
           )}
           <div className="flex flex-col min-w-0">
-            <span className="font-mono text-[11px] text-muted-foreground leading-tight">{row.assemblyNumber}</span>
+            <div className="flex items-center gap-1">
+              {row.rowType === "Batch" && (
+                <span className="inline-flex items-center rounded px-1 py-0 text-[9px] font-bold bg-muted text-muted-foreground leading-tight shrink-0">
+                  B-{row.batchId} · {row.workOrderIds.length}
+                </span>
+              )}
+              <span className="font-mono text-[11px] text-muted-foreground leading-tight">{row.assemblyNumber}</span>
+            </div>
             <span
               className="text-xs font-medium leading-tight truncate"
               onMouseEnter={setTitleIfTruncated}
@@ -383,7 +390,7 @@ function WeldCard({
             <ProjectBadge
               projectNumbers={[row.projectNumber]}
               projectColors={{ [row.projectNumber]: row.projectColor }}
-              batchId={null}
+              batchId={row.batchId}
             />
             <span className="text-[10px] text-muted-foreground">× {parseFloat(row.quantity)}</span>
           </div>
@@ -442,7 +449,7 @@ export default function WeldPage() {
   const [panelWoId, setPanelWoId] = useState<number | null>(null);
   const [completeTarget, setCompleteTarget] = useState<WeldRowWire | null>(null);
   const [includeWaiting, setIncludeWaiting] = useState(true);
-  const [expandedRowIds, setExpandedRowIds] = useState<Set<number>>(new Set());
+  const [expandedRowIds, setExpandedRowIds] = useState<Set<string>>(new Set());
   const [showAllChildren, setShowAllChildren] = useState(false);
 
   const rows = data?.data ?? [];
@@ -514,10 +521,10 @@ export default function WeldPage() {
     );
   }, [completeWeld]);
 
-  const toggleExpand = useCallback((workOrderId: number) => {
+  const toggleExpand = useCallback((rowId: string) => {
     setExpandedRowIds((prev) => {
       const next = new Set(prev);
-      next.has(workOrderId) ? next.delete(workOrderId) : next.add(workOrderId);
+      next.has(rowId) ? next.delete(rowId) : next.add(rowId);
       return next;
     });
   }, []);
@@ -593,10 +600,10 @@ export default function WeldPage() {
             <div className="flex flex-col gap-1.5">
               {filteredRows.map((row) => (
                 <WeldCard
-                  key={row.workOrderId}
+                  key={row.rowId}
                   row={row}
                   isSelected={panelWoId === row.workOrderId}
-                  isExpanded={expandedRowIds.has(row.workOrderId)}
+                  isExpanded={expandedRowIds.has(row.rowId)}
                   showAllChildren={showAllChildren}
                   panelWoId={panelWoId}
                   onCardClick={handleCardClick}

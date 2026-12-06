@@ -38,6 +38,11 @@ export function deriveReadyAfterCompletion(
 // Ready  ← all non-cancelled child WOs are Complete (and there is at least one)
 // Waiting ← any non-cancelled child WO is not yet Complete
 //
+// When the WO is in a batch, the batch moves as a unit (DECISION_LOG Entry 13):
+// all non-cancelled batch members are evaluated together. The first step becomes
+// Ready only when EVERY member's children are all complete. Steps already in
+// Started, Complete, Blocked, or Skipped are never touched.
+//
 // This covers both the FORWARD direction (child completes → parent may become
 // Ready) and the REVERSE direction (child completion reversed → parent steps
 // back to Waiting). No AuditLog entries are written — these are system-derived
@@ -50,35 +55,67 @@ export async function recomputeAssemblyFirstStepReadiness(
   tx: Prisma.TransactionClient,
   assemblyWorkOrderId: number
 ): Promise<void> {
-  const steps = await tx.workOrderStep.findMany({
+  // Determine batch membership to decide whether to evaluate as a unit.
+  const wo = await tx.workOrder.findUnique({
     where: { workOrderId: assemblyWorkOrderId },
-    orderBy: { stepIndex: "asc" },
-    select: { workOrderStepId: true, stepIndex: true, state: true },
+    select: { batchId: true },
   });
-  if (steps.length === 0) return;
+  if (!wo) return;
 
-  const firstStep = steps[0]!;
+  const memberIds: number[] =
+    wo.batchId !== null
+      ? (
+          await tx.workOrder.findMany({
+            where: { batchId: wo.batchId, status: { not: "Cancelled" } },
+            select: { workOrderId: true },
+          })
+        ).map((m) => m.workOrderId)
+      : [assemblyWorkOrderId];
 
-  // Non-cancelled children; cancelled ones are excluded from both sides
-  // (state_model.md Assembly-Specific Rules).
-  const children = await tx.workOrder.findMany({
-    where: { parentWoId: assemblyWorkOrderId, status: { not: "Cancelled" } },
-    select: { status: true },
-  });
+  // Per-member: load first step + non-cancelled children completion.
+  type MemberInfo = {
+    firstStep: { workOrderStepId: number; state: string } | null;
+    allChildrenComplete: boolean;
+  };
 
-  const allChildrenComplete =
-    children.length > 0 && children.every((c) => c.status === "Complete");
+  const memberInfos: MemberInfo[] = await Promise.all(
+    memberIds.map(async (memberId) => {
+      const steps = await tx.workOrderStep.findMany({
+        where: { workOrderId: memberId },
+        orderBy: { stepIndex: "asc" },
+        select: { workOrderStepId: true, state: true },
+        take: 1,
+      });
+      if (steps.length === 0) return { firstStep: null, allChildrenComplete: false };
+      const firstStep = steps[0]!;
+      // Non-cancelled children; cancelled ones excluded per state_model.md Assembly-Specific Rules.
+      const children = await tx.workOrder.findMany({
+        where: { parentWoId: memberId, status: { not: "Cancelled" } },
+        select: { status: true },
+      });
+      const allChildrenComplete =
+        children.length > 0 && children.every((c) => c.status === "Complete");
+      return { firstStep, allChildrenComplete };
+    })
+  );
 
-  if (allChildrenComplete && firstStep.state === "Waiting") {
-    await tx.workOrderStep.update({
-      where: { workOrderStepId: firstStep.workOrderStepId },
-      data: { state: "Ready" },
-    });
-  } else if (!allChildrenComplete && firstStep.state === "Ready") {
-    await tx.workOrderStep.update({
-      where: { workOrderStepId: firstStep.workOrderStepId },
-      data: { state: "Waiting" },
-    });
+  // Batch moves as a unit: Ready only when EVERY member's children are complete.
+  const allReady = memberInfos.every((m) => m.allChildrenComplete);
+
+  for (const { firstStep } of memberInfos) {
+    if (!firstStep) continue;
+    // Only transition Waiting ↔ Ready; never touch Started, Complete, Blocked, Skipped.
+    if (allReady && firstStep.state === "Waiting") {
+      await tx.workOrderStep.update({
+        where: { workOrderStepId: firstStep.workOrderStepId },
+        data: { state: "Ready" },
+      });
+    } else if (!allReady && firstStep.state === "Ready") {
+      await tx.workOrderStep.update({
+        where: { workOrderStepId: firstStep.workOrderStepId },
+        data: { state: "Waiting" },
+      });
+    }
   }
 }
 

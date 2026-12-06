@@ -329,3 +329,14 @@ situation from recurring, but does not backfill audit history for prior promotio
 
 
 **Schema comment stripping incident (fc3acc0, 2026-12-04):** `fc3acc0` rewrote `prisma/schema.prisma` with a full-file `Write` to add one `/// UNUSED` annotation, silently dropping ~105 doc comments that weren't in the context window. Carried to `main` by the two-day squash (`155e87e`). Restored in `b50d4b4` from pre-squash baseline `02bd54d`. Guardrails: `CLAUDE.md` Edit-not-Write rule + `gate_schema_comments` pre-commit hook (blocks staged drops below HEAD `//` count unless `SCHEMA_COMMENT_DROP_OK=1`). **Lesson:** Hooks enforce; docs advise.
+
+---
+
+## 2026-12-05 — Weld + Assembly batch cascade gap
+
+- **[BUG] startWeld / completeWeld assumed standalone-only** — Both functions were written with an explicit "Weld WOs are always standalone — no batch behavior" comment and no batch cascade code. When a WELD-routing part's WOs are batched (spec-allowed), Start/Complete actions only updated the clicked member's step, leaving other batch members in the wrong state. Fixed by mirroring the Machining batch cascade pattern. — Fixed-this-session
+
+- **[BUG] startAssembly / completeAssembly / updateAssemblySubStatus assumed standalone-only** — Same gap: "Assembly WOs are always standalone — no batch behavior." Fix mirrors Machining pattern. — Fixed-this-session
+
+- **[BUG] recomputeAssemblyFirstStepReadiness was per-WO, not batch-aware** — When an Assembly WO in a batch had all its children complete, that single member's first step could flip to Ready while its batch siblings remained Waiting. This created inconsistent step states within the batch, violating the batch invariant. Fixed by evaluating all non-cancelled batch members together and applying allReady logic as a unit. — Fixed-this-session
+

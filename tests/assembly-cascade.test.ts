@@ -32,6 +32,8 @@ function makeCascadeTx(firstStepState: string, children: { status: string }[]) {
       update: vi.fn().mockResolvedValue({}),
     },
     workOrder: {
+      // Return a standalone WO (no batch) so the batch path is not triggered.
+      findUnique: vi.fn().mockResolvedValue({ batchId: null }),
       findMany: vi.fn().mockResolvedValue(children),
     },
   } as unknown as import("@prisma/client").Prisma.TransactionClient;
@@ -142,6 +144,7 @@ describe("transitionWorkOrdersToOpen — Assembly WO first-step suppression", ()
     const tx = {
       workOrder: {
         updateMany: vi.fn().mockResolvedValue({}),
+        findUnique: vi.fn().mockResolvedValue({ batchId: null }),
         findUniqueOrThrow: vi.fn().mockResolvedValue({
           workOrderId: 1,
           part: { partType: "Assembly" },
@@ -173,6 +176,7 @@ describe("transitionWorkOrdersToOpen — Assembly WO first-step suppression", ()
     const tx = {
       workOrder: {
         updateMany: vi.fn().mockResolvedValue({}),
+        findUnique: vi.fn().mockResolvedValue({ batchId: null }),
         findUniqueOrThrow: vi.fn().mockResolvedValue({
           workOrderId: 1,
           part: { partType: "Assembly" },
@@ -247,6 +251,7 @@ describe("transitionWorkOrdersToOpen — multi-step Assembly WO: downstream step
     const tx = {
       workOrder: {
         updateMany: vi.fn().mockResolvedValue({}),
+        findUnique: vi.fn().mockResolvedValue({ batchId: null }),
         findUniqueOrThrow: vi.fn().mockResolvedValue({
           workOrderId: 1,
           part: { partType: "Assembly" },
@@ -327,6 +332,7 @@ describe("completeStepAndAdvance — forward cascade to parent Assembly", () => 
         findMany: vi.fn().mockResolvedValue([parentAssemblyStep]), // Assembly's steps
       },
       workOrder: {
+        findUnique: vi.fn().mockResolvedValue({ batchId: null }),
         findUniqueOrThrow: vi.fn().mockResolvedValue({
           workOrderId: 99,
           status: "Open",

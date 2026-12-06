@@ -17,6 +17,7 @@ export type CandidateWO = {
   partId: number;
   partNumber: string;
   partName: string;
+  partType: "Part" | "Assembly";
   demand: Prisma.Decimal;
   priority: number | null;
   dueDate: Date | null;

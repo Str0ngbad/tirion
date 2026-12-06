@@ -16,6 +16,7 @@ export type BatchingViewDataWire = {
       partId: number;
       partNumber: string;
       partName: string;
+      partType: "Part" | "Assembly";
       demand: string;
       priority: number | null;
       dueDate: string | null;

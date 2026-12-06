@@ -22,7 +22,11 @@ export type WeldChildItem = {
 };
 
 export type WeldRow = {
+  rowId: string;
+  rowType: "Batch" | "WO";
   workOrderId: number;
+  workOrderIds: number[];
+  batchId: number | null;
   // Whether the part is an Assembly (true → show components fraction + explode + child gate)
   isAssembly: boolean;
   // Assembly number and name

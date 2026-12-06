@@ -221,3 +221,16 @@ via archive (not a time window) is simpler and matches the existing project life
 - Project View `app/(project-view)/project-view/page.tsx` — column header "Demand" → "Qty"
 - Operations Lens `app/(operations-view)/operations/page.tsx` — column header "Demand" → "Qty"
 
+
+
+---
+
+## Entry 13 — Assembly batch unit movement rule
+
+**Decision:** When an Assembly WO is in a batch, the batch moves as a unit. The first step becomes Ready only when ALL non-cancelled batch members have all their non-cancelled child WOs Complete. If any member's children are incomplete, every member's first step stays (or reverts to) Waiting. Steps already in Started, Complete, Blocked, or Skipped are never touched by this evaluation.
+
+**Reasoning:** The rejected alternative was per-WO readiness — allowing individual batch members to become Ready independently when their own children completed. This was rejected because it violates batch invariant: batch members must remain in consistent states so that a single Start/Complete action against any member ID fans out correctly to all. Per-WO readiness would create a split-state batch before any batch action was taken, breaking the cascade's representative-step validation assumption. The consistent-state invariant is more important than the marginal scheduling flexibility of per-WO readiness within a batch.
+
+**Receipt:**
+- Confirmed by owner 2026-12-05
+- `lib/work-orders/step-completion.ts` — `recomputeAssemblyFirstStepReadiness` made batch-aware; now loads batch members and applies allReady logic across all of them
