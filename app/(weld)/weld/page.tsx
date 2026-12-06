@@ -39,6 +39,14 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { BlockDialog } from "@/components/lens/block-dialog";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 // ─── Components Ready cell ────────────────────────────────────────────────────
 
@@ -83,19 +91,22 @@ function CompleteDialog({
   row: WeldRowWire;
   open: boolean;
   onClose: () => void;
-  onSubmit: (completedQty: number, scrapQty: number) => void;
+  onSubmit: (completedQty: number, scrapQty: number, shortfallNote?: string, shortfallCategory?: "Local" | "Escalated") => void;
 }) {
   const demand = parseFloat(row.quantity);
   const [goodQty, setGoodQty] = useState(String(demand));
   const [scrapQty, setScrapQty] = useState("0");
+  const [shortfallNote, setShortfallNote] = useState("");
+  const [shortfallCategory, setShortfallCategory] = useState<"Local" | "Escalated">("Local");
 
   const good = parseFloat(goodQty || "0");
-  const belowDemand = good < demand;
+  const belowDemand = good > 0 && good < demand;
+  const canSubmit = good > 0 && (!belowDemand || shortfallNote.trim().length > 0);
 
   function handleSubmit() {
-    if (belowDemand) return;
+    if (!canSubmit) return;
     const scrap = parseFloat(scrapQty || "0");
-    onSubmit(good, scrap);
+    onSubmit(good, scrap, belowDemand ? shortfallNote.trim() : undefined, belowDemand ? shortfallCategory : undefined);
     onClose();
   }
 
@@ -109,6 +120,11 @@ function CompleteDialog({
           <p className="text-xs text-muted-foreground">
             Assembly: <strong>{row.assemblyName}</strong> ({row.assemblyNumber}) · Demand: {demand}
           </p>
+          {row.stepCompletedQty != null && (
+            <p className="text-xs text-muted-foreground">
+              Previously recorded: <strong>{row.stepCompletedQty}</strong> good / <strong>{row.stepScrapQty ?? "0"}</strong> scrap — enter totals below
+            </p>
+          )}
           <div className="flex flex-col gap-1">
             <label className="text-xs font-medium">Good qty completed</label>
             <Input
@@ -120,11 +136,6 @@ function CompleteDialog({
               className="h-8 text-xs"
               autoFocus
             />
-            {belowDemand && (
-              <p className="text-xs text-destructive">
-                Completing below demand requires a blocker (available in Phase 9).
-              </p>
-            )}
           </div>
           <div className="flex flex-col gap-1">
             <label className="text-xs font-medium">Scrap qty</label>
@@ -137,11 +148,40 @@ function CompleteDialog({
               className="h-8 text-xs"
             />
           </div>
+          {belowDemand && (
+            <>
+              <p className="text-xs text-amber-600">
+                Quantity is below demand. The step will be held in Blocked state with a shortfall blocker created.
+              </p>
+              <div className="flex flex-col gap-1">
+                <label className="text-xs font-medium">Shortfall note <span className="text-destructive">*</span></label>
+                <Textarea
+                  value={shortfallNote}
+                  onChange={(e) => setShortfallNote(e.target.value)}
+                  placeholder="Explain why the quantity is short…"
+                  className="text-xs min-h-[60px]"
+                  maxLength={500}
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-xs font-medium">Category</label>
+                <Select value={shortfallCategory} onValueChange={(v) => setShortfallCategory(v as "Local" | "Escalated")}>
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Local">Local</SelectItem>
+                    <SelectItem value="Escalated">Escalated</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </>
+          )}
         </div>
         <DialogFooter>
           <Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
-          <Button size="sm" disabled={belowDemand || good <= 0} onClick={handleSubmit}>
-            Complete
+          <Button size="sm" disabled={!canSubmit} onClick={handleSubmit}>
+            {belowDemand ? "Hold with shortfall" : "Complete"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -493,21 +533,12 @@ export default function WeldPage() {
     );
   }, [startWeld]);
 
-  const handleComplete = useCallback((row: WeldRowWire, completedQty: number, scrapQty: number) => {
+  const handleComplete = useCallback((row: WeldRowWire, completedQty: number, scrapQty: number, shortfallNote?: string, shortfallCategory?: "Local" | "Escalated") => {
     completeWeld.mutate(
-      { workOrderId: row.workOrderId, completedQty, scrapQty },
+      { workOrderId: row.workOrderId, completedQty, scrapQty, shortfallNote, shortfallCategory },
       {
         onSuccess: () => toast.success(`Completed: ${row.assemblyNumber}`),
-        onError: (err) => {
-          const isSeam =
-            (err as { code?: string }).code === "NOT_IMPLEMENTED" ||
-            err.message.includes("NOT_IMPLEMENTED");
-          if (isSeam) {
-            toast.info("Under-demand completion requires a blocker (Phase 9).");
-          } else {
-            toast.error(`Failed: ${err.message}`);
-          }
-        },
+        onError: (err) => toast.error(`Failed: ${err.message}`),
       }
     );
   }, [completeWeld]);
@@ -616,7 +647,7 @@ export default function WeldPage() {
           row={completeTarget}
           open={!!completeTarget}
           onClose={() => setCompleteTarget(null)}
-          onSubmit={(completedQty, scrapQty) => handleComplete(completeTarget, completedQty, scrapQty)}
+          onSubmit={(completedQty, scrapQty, shortfallNote, shortfallCategory) => handleComplete(completeTarget, completedQty, scrapQty, shortfallNote, shortfallCategory)}
         />
       )}
 

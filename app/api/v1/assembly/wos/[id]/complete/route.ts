@@ -11,6 +11,8 @@ type RouteParams = { params: Promise<{ id: string }> };
 const BodySchema = z.object({
   completedQty: z.number().nonnegative(),
   scrapQty: z.number().nonnegative().default(0),
+  shortfallNote: z.string().min(1).max(500).optional(),
+  shortfallCategory: z.enum(["Local", "Escalated"]).optional(),
 });
 
 export async function POST(request: NextRequest, { params }: RouteParams) {
@@ -33,12 +35,14 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    // completedQty < demand routes to 501 seam inside completeAssembly (HR7).
     await completeAssembly(
       workOrderId,
       new Prisma.Decimal(body.data.completedQty),
       new Prisma.Decimal(body.data.scrapQty),
-      userId
+      userId,
+      body.data.shortfallNote
+        ? { shortfallNote: body.data.shortfallNote, shortfallCategory: body.data.shortfallCategory }
+        : undefined,
     );
     return new NextResponse(null, { status: 204 });
   } catch (err) {

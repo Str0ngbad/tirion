@@ -350,6 +350,21 @@ via archive (not a time window) is simpler and matches the existing project life
 
 ---
 
+## Entry 23 — Shortfall model: hold step in Blocked with partial CompletedQty (2026-12-06)
+
+**Decision (Decision A, owner-approved):** A step completed below demand is **HELD** in Blocked state with partial `completedQty`/`scrapQty` recorded — it is NOT marked Complete; downstream stays Waiting. A shortfall blocker is created on the entity (WO or Batch); `preBlockerState` is the step's state before the attempt. `completedQty` = total passed forward (not a delta for prior partials). For batched WOs, quantities come off the lead member (index 0); a batch-level blocker is created (UR6: one audit entry, batch-scoped). `shortfallNote` is required when `completedQty < demand`; `shortfallCategory` defaults to Local. Receiving the `Short` intent follows the same model (note required, hold step).
+
+**Reasoning:** Holding the step (vs. completing it) keeps the step and its downstream in a consistent Blocked/Waiting state — no premature completion signals propagate to Distribution, Return to Stock, or inventory. The partial qty on the step provides a historical record of what was produced. Requiring a note enforces accountability; silent shortfalls are operationally dangerous. The lead-member convention for batch quantity allocation is consistent with scrap-on-lead (Entry 21 / DEVIATIONS 2c8b42d).
+
+**Receipt:**
+- DECISION_LOG.md — this entry
+- `lib/errors/blocker-errors.ts` — `ShortfallNoteRequiredError`
+- `lib/blockers/service.ts` — `holdStepWithShortfall` primitive
+- All lens services (machining, weld, assembly, 3d-print, blacken, distribution, receiving) — shortfall seams wired
+- All lens pages — shortfall UI (amber warning, required note, category, "Hold with shortfall" button, "Previously recorded" section)
+
+---
+
 ## BUILD_ALIGNMENT — Specs owed before later WS3 prompts
 
 Before WS3 Prompt 6 (Return to Stock detail): `return_to_stock_detail_spec.md` must be drafted.

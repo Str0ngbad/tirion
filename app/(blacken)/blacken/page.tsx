@@ -33,6 +33,14 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { BlockDialog } from "@/components/lens/block-dialog";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Columns3,
   LayoutList,
@@ -143,19 +151,23 @@ function ReceiveDialog({
   row: BlackenRowWire;
   open: boolean;
   onClose: () => void;
-  onSubmit: (receivedQty: number) => void;
+  onSubmit: (receivedQty: number, shortfallNote?: string, shortfallCategory?: "Local" | "Escalated") => void;
 }) {
+  const demand = parseFloat(row.quantity);
   // Default to sentQty if available, else demand
-  const defaultQty = row.sentQty !== null ? parseFloat(row.sentQty) : parseFloat(row.quantity);
+  const defaultQty = row.sentQty !== null ? parseFloat(row.sentQty) : demand;
   const [receivedQty, setReceivedQty] = useState(String(defaultQty));
+  const [shortfallNote, setShortfallNote] = useState("");
+  const [shortfallCategory, setShortfallCategory] = useState<"Local" | "Escalated">("Local");
 
   const qty = parseFloat(receivedQty || "0");
-  const belowSent = row.sentQty !== null && qty < parseFloat(row.sentQty);
+  const sentQty = row.sentQty !== null ? parseFloat(row.sentQty) : demand;
+  const belowSent = qty > 0 && qty < sentQty;
+  const canSubmit = qty > 0 && (!belowSent || shortfallNote.trim().length > 0);
 
   function handleSubmit() {
-    if (belowSent) return;
-    if (qty <= 0) return;
-    onSubmit(qty);
+    if (!canSubmit) return;
+    onSubmit(qty, belowSent ? shortfallNote.trim() : undefined, belowSent ? shortfallCategory : undefined);
     onClose();
   }
 
@@ -170,6 +182,11 @@ function ReceiveDialog({
             Part: <strong>{row.partName}</strong> ({row.partNumber})
             {row.sentQty !== null && ` · Sent: ${parseFloat(row.sentQty)}`}
           </p>
+          {row.stepCompletedQty != null && (
+            <p className="text-xs text-muted-foreground">
+              Previously recorded: <strong>{row.stepCompletedQty}</strong> received — enter total below
+            </p>
+          )}
           <div className="flex flex-col gap-1">
             <label className="text-xs font-medium">Qty received back</label>
             <Input
@@ -181,17 +198,41 @@ function ReceiveDialog({
               className="h-8 text-xs"
               autoFocus
             />
-            {belowSent && (
-              <p className="text-xs text-destructive">
-                Receiving below sent qty requires a blocker (available in Phase 9).
-              </p>
-            )}
           </div>
+          {belowSent && (
+            <>
+              <p className="text-xs text-amber-600">
+                Quantity is below what was sent. The step will be held in Blocked state with a shortfall blocker created.
+              </p>
+              <div className="flex flex-col gap-1">
+                <label className="text-xs font-medium">Shortfall note <span className="text-destructive">*</span></label>
+                <Textarea
+                  value={shortfallNote}
+                  onChange={(e) => setShortfallNote(e.target.value)}
+                  placeholder="Explain why the quantity is short…"
+                  className="text-xs min-h-[60px]"
+                  maxLength={500}
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-xs font-medium">Category</label>
+                <Select value={shortfallCategory} onValueChange={(v) => setShortfallCategory(v as "Local" | "Escalated")}>
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Local">Local</SelectItem>
+                    <SelectItem value="Escalated">Escalated</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </>
+          )}
         </div>
         <DialogFooter>
           <Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
-          <Button size="sm" disabled={belowSent || qty <= 0} onClick={handleSubmit}>
-            Receive
+          <Button size="sm" disabled={!canSubmit} onClick={handleSubmit}>
+            {belowSent ? "Hold with shortfall" : "Receive"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -465,21 +506,12 @@ export default function BlackenPage() {
     );
   }, [sendToBlackener]);
 
-  const handleReceive = useCallback((row: BlackenRowWire, receivedQty: number) => {
+  const handleReceive = useCallback((row: BlackenRowWire, receivedQty: number, shortfallNote?: string, shortfallCategory?: "Local" | "Escalated") => {
     receiveFromBlackener.mutate(
-      { workOrderId: row.workOrderIds[0]!, receivedQty, batchId: row.batchId },
+      { workOrderId: row.workOrderIds[0]!, receivedQty, batchId: row.batchId, shortfallNote, shortfallCategory },
       {
         onSuccess: () => toast.success(`Received: ${row.partNumber}`),
-        onError: (err) => {
-          const isSeam =
-            (err as { code?: string }).code === "NOT_IMPLEMENTED" ||
-            err.message.includes("NOT_IMPLEMENTED");
-          if (isSeam) {
-            toast.info("Under-demand receive requires a blocker (Phase 9).");
-          } else {
-            toast.error(`Failed: ${err.message}`);
-          }
-        },
+        onError: (err) => toast.error(`Failed: ${err.message}`),
       }
     );
   }, [receiveFromBlackener]);
@@ -697,7 +729,7 @@ export default function BlackenPage() {
           row={receiveTarget}
           open={true}
           onClose={() => setReceiveTarget(null)}
-          onSubmit={(receivedQty) => handleReceive(receiveTarget, receivedQty)}
+          onSubmit={(receivedQty, shortfallNote, shortfallCategory) => handleReceive(receiveTarget, receivedQty, shortfallNote, shortfallCategory)}
         />
       )}
       {blockTarget && (

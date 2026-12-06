@@ -52,6 +52,9 @@ export type AssemblyRow = {
   dueDate: Date | null;
   // Timing
   startedAt: Date | null;
+  // Partial quantities recorded from a prior shortfall (null if no prior shortfall)
+  stepCompletedQty: Decimal | null;
+  stepScrapQty: Decimal | null;
   // Indicators
   indicators: RowIndicator[];
   // Child WOs (for explode view — non-cancelled only)

@@ -15,6 +15,7 @@
  *   - One open blocker per entity at a time (409 BLOCKER_ALREADY_OPEN).
  */
 
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
 import type { Blocker, StepState } from "@prisma/client";
 import {
@@ -295,6 +296,117 @@ export async function revertPending(blockerId: number, input: PendingInput): Pro
     });
     return updated;
   });
+}
+
+// — holdStepWithShortfall —————————————————————————————————————————————————————
+
+/**
+ * Input for holding a step with a shortfall blocker.
+ *
+ * The primitive records a partial completedQty/scrapQty on the lead step, sets all
+ * target steps to Blocked, creates a Blocker record, and writes ONE audit entry
+ * per Universal Rule 6. Called from within a caller-managed Prisma transaction.
+ *
+ * preBlockerState is the step state BEFORE the completion attempt — recorded on the
+ * Blocker as the suggested restoration state if the blocker is Cleared.
+ */
+export type HoldStepWithShortfallInput = {
+  entityType: "WorkOrder" | "Batch";
+  entityId: number;        // workOrderId or batchId
+  processTypeId: number;   // from the target step
+  preBlockerState: StepState;
+  leadStepId: number;      // receives completedQty + scrapQty + state=Blocked
+  allStepIds: number[];    // ALL steps to set Blocked (length=1 for standalone)
+  goodQty: Prisma.Decimal;
+  scrapQty: Prisma.Decimal | null;
+  note: string;
+  category?: "Local" | "Escalated";
+  userId: number;
+};
+
+/**
+ * Transaction-aware shortfall primitive.
+ *
+ * Records a partial completion on the step(s), sets them to Blocked, creates the
+ * Blocker, and writes ONE audit entry per UR6. OD-9 uniformity is asserted before
+ * any write: all allStepIds must be in preBlockerState.
+ *
+ * Must be called inside a caller-owned prisma.$transaction block.
+ * See DECISION_LOG Entry 23 and BLOCKER_SEAMS.md for the full wiring checklist.
+ */
+export async function holdStepWithShortfall(
+  tx: Prisma.TransactionClient,
+  input: HoldStepWithShortfallInput,
+): Promise<Blocker> {
+  const { entityType, entityId, processTypeId, preBlockerState, leadStepId, allStepIds, goodQty, scrapQty, note, category = "Local", userId } = input;
+
+  // 1. One open blocker per entity.
+  const existing = await tx.blocker.findFirst({
+    where: { entityType, entityId, resolvedAt: null },
+  });
+  if (existing) throw new BlockerAlreadyOpenError(entityType, entityId, existing.blockerId);
+
+  // 2. OD-9 uniformity: all target steps must be in preBlockerState before any write.
+  if (allStepIds.length > 1) {
+    const steps = await tx.workOrderStep.findMany({
+      where: { workOrderStepId: { in: allStepIds } },
+      select: { workOrderStepId: true, workOrderId: true, stepIndex: true, state: true },
+    });
+    const diverged = steps
+      .filter((s) => s.state !== preBlockerState)
+      .map((s) => ({ workOrderId: s.workOrderId, stepIndex: s.stepIndex, state: s.state }));
+    if (diverged.length > 0) {
+      throw new BatchMembersDivergedError(entityId, diverged);
+    }
+  }
+
+  // 3. Lead step: record partial quantities + Blocked.
+  await tx.workOrderStep.update({
+    where: { workOrderStepId: leadStepId },
+    data: {
+      state: "Blocked",
+      completedQty: goodQty,
+      ...(scrapQty !== null ? { scrapQty } : {}),
+    },
+  });
+
+  // 4. Non-lead steps: Blocked only (no qty — shortfall attribution on lead per DEVIATIONS 2c8b42d).
+  const otherStepIds = allStepIds.filter((id) => id !== leadStepId);
+  if (otherStepIds.length > 0) {
+    await tx.workOrderStep.updateMany({
+      where: { workOrderStepId: { in: otherStepIds } },
+      data: { state: "Blocked" },
+    });
+  }
+
+  // 5. Create Blocker record.
+  const created = await tx.blocker.create({
+    data: {
+      entityType,
+      entityId,
+      processTypeId,
+      category,
+      preBlockerState,
+      note,
+      createdByUserId: userId,
+    },
+  });
+
+  // 6. ONE audit entry scoped to the entity (UR6).
+  const auditAction = await tx.auditAction.findUniqueOrThrow({
+    where: { actionName: "BlockerCreated" },
+  });
+  await tx.auditLog.create({
+    data: {
+      auditActionId: auditAction.auditActionId,
+      entityType,
+      entityId,
+      changedByUserId: userId,
+      note,
+    },
+  });
+
+  return created;
 }
 
 // — resolveCleared ————————————————————————————————————————————————————————————

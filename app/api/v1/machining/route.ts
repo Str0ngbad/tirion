@@ -26,6 +26,8 @@ export async function GET(_request: NextRequest) {
       dueDate: row.dueDate?.toISOString() ?? null,
       startedAt: row.startedAt?.toISOString() ?? null,
       materialEta: row.materialEta?.toISOString() ?? null,
+      stepCompletedQty: row.stepCompletedQty?.toString() ?? null,
+      stepScrapQty: row.stepScrapQty?.toString() ?? null,
     }));
 
     return NextResponse.json({

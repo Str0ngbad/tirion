@@ -3,11 +3,12 @@ import { prisma } from "@/lib/db/client";
 import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
 import { effectivePlanned } from "@/lib/work-orders/planned-quantity";
 import { deriveBatchPriority, deriveBatchDueDate } from "@/lib/work-orders/priority";
+import { holdStepWithShortfall } from "@/lib/blockers/service";
+import { ShortfallNoteRequiredError } from "@/lib/errors/blocker-errors";
 import {
   WONotWeldCandidateError,
   WeldStepNotFoundError,
   WeldStepNotInStateError,
-  WeldBlockerCreationNotAvailableError,
 } from "@/lib/errors/weld-errors";
 import type { WeldRow, WeldChildItem } from "./types";
 import type { StepState } from "@/lib/types/step-state";
@@ -19,19 +20,6 @@ const TERMINAL_STEP_STATES = new Set(["Complete", "Skipped"]);
 // Pipeline step states shown in the Weld Lens grid.
 // Waiting = component-readiness planning row (included per spec).
 const PIPELINE_STEP_STATES: StepState[] = ["Waiting", "Ready", "Started", "Blocked"];
-
-// ─── requireWeldBlocker (Phase 9 seam) ───────────────────────────────────────
-
-// Single guarded seam for all weld blocker creation paths. Phase 9 replaces
-// this function's body with real blocker creation. See BLOCKER_SEAMS.md.
-function requireWeldBlocker(ctx: {
-  kind: "under-production";
-  workOrderId?: number;
-  batchId?: number;
-}): never {
-  const id = ctx.batchId ?? ctx.workOrderId!;
-  throw new WeldBlockerCreationNotAvailableError(id);
-}
 
 // ─── getWeldViewData ──────────────────────────────────────────────────────────
 
@@ -176,6 +164,8 @@ export async function getWeldViewData(): Promise<WeldRow[]> {
       priority,
       dueDate,
       startedAt: weldStep.startedAt ?? null,
+      stepCompletedQty: weldStep.completedQty ?? null,
+      stepScrapQty: weldStep.scrapQty ?? null,
       indicators: [
         ...(hasBlocker ? [{ type: "red" as const, label: "Blocker" }] : []),
         ...(hasReview ? [{ type: "amber" as const, label: "Review" }] : []),
@@ -218,6 +208,8 @@ export async function getWeldViewData(): Promise<WeldRow[]> {
       priority: wo.priority !== null ? Number(wo.priority) : null,
       dueDate: wo.dueDate,
       startedAt: weldStep.startedAt ?? null,
+      stepCompletedQty: weldStep.completedQty ?? null,
+      stepScrapQty: weldStep.scrapQty ?? null,
       indicators: [
         ...(blockerWoIds.has(wo.workOrderId) ? [{ type: "red" as const, label: "Blocker" }] : []),
         ...(wo.assemblerReviewFlags.length > 0 ? [{ type: "amber" as const, label: "Review" }] : []),
@@ -345,7 +337,8 @@ export async function completeWeld(
   workOrderId: number,
   completedQty: Prisma.Decimal,
   scrapQty: Prisma.Decimal,
-  actingUserId: number
+  actingUserId: number,
+  shortfallOpts?: { shortfallNote: string; shortfallCategory?: "Local" | "Escalated" },
 ): Promise<void> {
   const wo = await prisma.workOrder.findUnique({
     where: { workOrderId },
@@ -387,10 +380,28 @@ export async function completeWeld(
     : wo.quantity;
 
   if (completedQty.lt(totalDemand)) {
-    requireWeldBlocker({
-      kind: "under-production",
-      ...(isBatch ? { batchId: wo.batchId! } : { workOrderId }),
-    });
+    if (!shortfallOpts?.shortfallNote) throw new ShortfallNoteRequiredError();
+    const leadMember = isBatch ? members[0]! : wo;
+    const leadStep = leadMember.steps.find((s) => s.processType.processCode === WELD_CODE)!;
+    const allStepIds = members.map(
+      (m) => m.steps.find((s) => s.processType.processCode === WELD_CODE)!.workOrderStepId,
+    );
+    await prisma.$transaction(async (tx) => {
+      await holdStepWithShortfall(tx, {
+        entityType: isBatch ? "Batch" : "WorkOrder",
+        entityId: isBatch ? wo.batchId! : workOrderId,
+        processTypeId: leadStep.processTypeId,
+        preBlockerState: leadStep.state as import("@prisma/client").StepState,
+        leadStepId: leadStep.workOrderStepId,
+        allStepIds,
+        goodQty: completedQty,
+        scrapQty,
+        note: shortfallOpts.shortfallNote,
+        category: shortfallOpts.shortfallCategory,
+        userId: actingUserId,
+      });
+    }, { timeout: 30_000 });
+    return;
   }
 
   const weldCompletedAction = await prisma.auditAction.findUniqueOrThrow({

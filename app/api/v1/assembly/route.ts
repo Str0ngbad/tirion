@@ -25,6 +25,8 @@ export async function GET(_request: NextRequest) {
       cumulativeQty: row.cumulativeQty.toString(),
       dueDate: row.dueDate?.toISOString() ?? null,
       startedAt: row.startedAt?.toISOString() ?? null,
+      stepCompletedQty: row.stepCompletedQty?.toString() ?? null,
+      stepScrapQty: row.stepScrapQty?.toString() ?? null,
       children: row.children.map((c) => ({
         ...c,
         quantity: c.quantity.toString(),

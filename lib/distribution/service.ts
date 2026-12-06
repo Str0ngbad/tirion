@@ -2,12 +2,13 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
 import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
 import { deriveBatchPriority, deriveBatchDueDate } from "@/lib/work-orders/priority";
+import { holdStepWithShortfall } from "@/lib/blockers/service";
+import { ShortfallNoteRequiredError } from "@/lib/errors/blocker-errors";
 import {
   WONotDistributionCandidateError,
   DistributionStepNotFoundError,
   DistributionStepNotInStateError,
   ProducingStepNotFoundError,
-  DistributionBlockerCreationNotAvailableError,
   AdjustmentNoteRequiredError,
 } from "@/lib/errors/distribution-errors";
 import type { DistributionRow } from "./types";
@@ -49,16 +50,6 @@ function deriveBatchProduced(
     total = total.add(qty);
   }
   return total;
-}
-
-// ─── requireDistributionBlocker (Phase 9 seam) ───────────────────────────────
-
-function requireDistributionBlocker(ctx: {
-  kind: "shortfall" | "operator-initiated";
-  workOrderId?: number;
-  batchId?: number;
-}): never {
-  throw new DistributionBlockerCreationNotAvailableError(ctx.kind, ctx.workOrderId, ctx.batchId);
 }
 
 // ─── getDistributionViewData ──────────────────────────────────────────────────
@@ -213,7 +204,7 @@ export async function getDistributionViewData(): Promise<DistributionRow[]> {
 export async function distribute(
   workOrderId: number,
   actingUserId: number,
-  opts: { confirmedProducedQty?: number; adjustmentNote?: string } = {}
+  opts: { confirmedProducedQty?: number; adjustmentNote?: string; shortfallNote?: string; shortfallCategory?: "Local" | "Escalated" } = {}
 ): Promise<void> {
   const wo = await prisma.workOrder.findUnique({
     where: { workOrderId },
@@ -278,10 +269,28 @@ export async function distribute(
       : derivedProduced;
 
   if (totalProduced.lt(totalDemand)) {
-    requireDistributionBlocker({
-      kind: "shortfall",
-      ...(isBatch ? { batchId: wo.batchId! } : { workOrderId }),
-    });
+    if (!opts.shortfallNote) throw new ShortfallNoteRequiredError();
+    const leadMember = isBatch ? members[0]! : wo;
+    const leadDistStep = leadMember.steps.find((s) => s.processType.processCode === DISTRIBUTION_CODE)!;
+    const allStepIds = members.map(
+      (m) => m.steps.find((s) => s.processType.processCode === DISTRIBUTION_CODE)!.workOrderStepId,
+    );
+    await prisma.$transaction(async (tx) => {
+      await holdStepWithShortfall(tx, {
+        entityType: isBatch ? "Batch" : "WorkOrder",
+        entityId: isBatch ? wo.batchId! : workOrderId,
+        processTypeId: leadDistStep.processTypeId,
+        preBlockerState: leadDistStep.state as import("@prisma/client").StepState,
+        leadStepId: leadDistStep.workOrderStepId,
+        allStepIds,
+        goodQty: totalProduced,
+        scrapQty: null,
+        note: opts.shortfallNote,
+        category: opts.shortfallCategory,
+        userId: actingUserId,
+      });
+    }, { timeout: 30_000 });
+    return;
   }
 
   // produced >= demand: remainder goes to stock.

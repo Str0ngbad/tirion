@@ -13,6 +13,7 @@ export async function GET(_request: NextRequest) {
       sentQty: row.sentQty?.toString() ?? null,
       dueDate: row.dueDate?.toISOString() ?? null,
       startedAt: row.startedAt?.toISOString() ?? null,
+      stepCompletedQty: row.stepCompletedQty?.toString() ?? null,
       materialEta: row.materialEta?.toISOString() ?? null,
     }));
 

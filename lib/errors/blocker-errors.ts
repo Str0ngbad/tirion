@@ -94,6 +94,16 @@ export class BlockerNotPendingError extends DomainError {
   }
 }
 
+export class ShortfallNoteRequiredError extends DomainError {
+  readonly statusCode = 422;
+  readonly errorCode = "BUSINESS_RULE_VIOLATION";
+  readonly details: Record<string, unknown> = { constraint: "SHORTFALL_NOTE_REQUIRED" };
+
+  constructor() {
+    super("shortfallNote is required when completedQty is below demand");
+  }
+}
+
 /** OD-9: batch fan-out blocked because members are at different step indices or states. */
 export class BatchMembersDivergedError extends DomainError {
   readonly statusCode = 409;

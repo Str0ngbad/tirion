@@ -40,6 +40,8 @@ export type BlackenRow = {
   processState: StepState;
   sentQty: Decimal | null;    // set on Ready → Started (Send action)
   startedAt: Date | null;     // stamped on Send
+  // Partial quantity recorded from a prior shortfall (null if no prior shortfall)
+  stepCompletedQty: Decimal | null;
   // Upstream context
   materialAllocated: boolean;
   materialEta: Date | null;

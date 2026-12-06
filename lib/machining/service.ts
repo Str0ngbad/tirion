@@ -3,13 +3,14 @@ import { prisma } from "@/lib/db/client";
 import { deriveBatchPriority, deriveBatchDueDate } from "@/lib/work-orders/priority";
 import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
 import { effectivePlanned } from "@/lib/work-orders/planned-quantity";
+import { holdStepWithShortfall } from "@/lib/blockers/service";
+import { ShortfallNoteRequiredError } from "@/lib/errors/blocker-errors";
 import {
   WONotMachiningCandidateError,
   MachineStepNotFoundError,
   MachineStepNotInStateError,
   OperatorNotFoundError,
   InvalidSubStatusError,
-  BlockerCreationNotAvailableError,
 } from "@/lib/errors/machining-errors";
 import type { MachiningRow } from "./types";
 import type { StepState } from "@/lib/types/step-state";
@@ -127,6 +128,8 @@ export async function getMachiningViewData(): Promise<MachiningRow[]> {
       subStatus: machineStep.subStatus?.subStatusName ?? null,
       subStatusNote: machineStep.subStatusNote ?? null,
       startedAt: machineStep.startedAt ?? null,
+      stepCompletedQty: machineStep.completedQty ?? null,
+      stepScrapQty: machineStep.scrapQty ?? null,
       operatorDisplayName: machineStep.assignedUser?.displayName ?? null,
       assignedUserId: machineStep.assignedUser?.userId ?? null,
       materialAllocated: first.supplyOrderAllocations.length > 0,
@@ -167,6 +170,8 @@ export async function getMachiningViewData(): Promise<MachiningRow[]> {
       subStatus: machineStep.subStatus?.subStatusName ?? null,
       subStatusNote: machineStep.subStatusNote ?? null,
       startedAt: machineStep.startedAt ?? null,
+      stepCompletedQty: machineStep.completedQty ?? null,
+      stepScrapQty: machineStep.scrapQty ?? null,
       operatorDisplayName: machineStep.assignedUser?.displayName ?? null,
       assignedUserId: machineStep.assignedUser?.userId ?? null,
       materialAllocated: wo.supplyOrderAllocations.length > 0,
@@ -215,17 +220,6 @@ function deriveMaterialEta(wo: WOWithAllocations): Date | null {
   return null;
 }
 
-// ─── requireMachiningBlocker (Phase 9 seam) ───────────────────────────────────
-
-// Single guarded seam for all machining blocker creation paths. Phase 9 replaces
-// this function's body with real blocker creation. See BLOCKER_SEAMS.md.
-function requireMachiningBlocker(ctx: {
-  kind: "under-production" | "operator-initiated";
-  workOrderId?: number;
-  batchId?: number;
-}): never {
-  throw new BlockerCreationNotAvailableError(ctx.kind, ctx.workOrderId, ctx.batchId);
-}
 
 // ─── startMachining ───────────────────────────────────────────────────────────
 
@@ -324,7 +318,8 @@ export async function completeMachining(
   workOrderId: number,
   completedQty: Prisma.Decimal,
   scrapQty: Prisma.Decimal,
-  actingUserId: number
+  actingUserId: number,
+  shortfallOpts?: { shortfallNote: string; shortfallCategory?: "Local" | "Escalated" },
 ): Promise<void> {
   const wo = await prisma.workOrder.findUnique({
     where: { workOrderId },
@@ -366,12 +361,28 @@ export async function completeMachining(
     : wo.quantity;
 
   if (completedQty.lt(totalDemand)) {
-    // Under-production: route to the Phase 9 blocker seam.
-    // Do NOT write a partial complete.
-    requireMachiningBlocker({
-      kind: "under-production",
-      ...(isBatch ? { batchId: wo.batchId! } : { workOrderId }),
-    });
+    if (!shortfallOpts?.shortfallNote) throw new ShortfallNoteRequiredError();
+    const leadMember = isBatch ? members[0]! : wo;
+    const leadStep = leadMember.steps.find((s) => s.processType.processCode === MACHINE_CODE)!;
+    const allStepIds = members.map(
+      (m) => m.steps.find((s) => s.processType.processCode === MACHINE_CODE)!.workOrderStepId,
+    );
+    await prisma.$transaction(async (tx) => {
+      await holdStepWithShortfall(tx, {
+        entityType: isBatch ? "Batch" : "WorkOrder",
+        entityId: isBatch ? wo.batchId! : workOrderId,
+        processTypeId: leadStep.processTypeId,
+        preBlockerState: leadStep.state as import("@prisma/client").StepState,
+        leadStepId: leadStep.workOrderStepId,
+        allStepIds,
+        goodQty: completedQty,
+        scrapQty,
+        note: shortfallOpts.shortfallNote,
+        category: shortfallOpts.shortfallCategory,
+        userId: actingUserId,
+      });
+    }, { timeout: 30_000 });
+    return;
   }
 
   // completedQty >= demand: proceed to complete.

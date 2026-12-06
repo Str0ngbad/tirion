@@ -42,6 +42,9 @@ export type MachiningRow = {
   subStatus: string | null;
   subStatusNote: string | null;
   startedAt: Date | null;
+  // Partial quantities recorded from a prior shortfall (null if no prior shortfall)
+  stepCompletedQty: Decimal | null;
+  stepScrapQty: Decimal | null;
   // Operator
   operatorDisplayName: string | null;
   assignedUserId: number | null;

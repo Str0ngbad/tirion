@@ -27,6 +27,8 @@ export type MachiningRowWire = {
   subStatus: string | null;
   subStatusNote: string | null;
   startedAt: string | null; // ISO
+  stepCompletedQty: string | null;
+  stepScrapQty: string | null;
   operatorDisplayName: string | null;
   assignedUserId: number | null;
   materialAllocated: boolean;
@@ -83,11 +85,11 @@ export function useStartMachining() {
 
 export function useCompleteMachining() {
   const qc = useQueryClient();
-  return useMutation<void, Error, { workOrderId: number; completedQty: number; scrapQty: number; batchId?: number | null }>({
-    mutationFn: ({ workOrderId, completedQty, scrapQty }) =>
+  return useMutation<void, Error, { workOrderId: number; completedQty: number; scrapQty: number; batchId?: number | null; shortfallNote?: string; shortfallCategory?: "Local" | "Escalated" }>({
+    mutationFn: ({ workOrderId, completedQty, scrapQty, shortfallNote, shortfallCategory }) =>
       apiFetch(`/api/v1/machining/wos/${workOrderId}/complete`, {
         method: "POST",
-        body: JSON.stringify({ completedQty, scrapQty }),
+        body: JSON.stringify({ completedQty, scrapQty, shortfallNote, shortfallCategory }),
       }),
     onSuccess: (_, { workOrderId, batchId }) => {
       invalidateMachiningAndPanel(qc, workOrderId, batchId);

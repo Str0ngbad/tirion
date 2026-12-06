@@ -36,6 +36,14 @@ import { LensCardView } from "@/components/lens/lens-card-view";
 import type { LensGroup } from "@/components/lens/lens-grid";
 import { BlockDialog } from "@/components/lens/block-dialog";
 import { useQueryClient } from "@tanstack/react-query";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 // ─── Distribute confirm dialog ────────────────────────────────────────────────
 
@@ -48,13 +56,15 @@ function DistributeDialog({
   row: DistributionRowWire;
   open: boolean;
   onClose: () => void;
-  onConfirm: (confirmedQty: number, adjustmentNote?: string) => void;
+  onConfirm: (confirmedQty: number, adjustmentNote?: string, shortfallNote?: string, shortfallCategory?: "Local" | "Escalated") => void;
 }) {
   const derivedProduced = parseFloat(row.totalProduced);
   const demand = parseFloat(row.demandQty);
 
   const [producedInput, setProducedInput] = React.useState(derivedProduced.toString());
   const [note, setNote] = React.useState("");
+  const [shortfallNote, setShortfallNote] = React.useState("");
+  const [shortfallCategory, setShortfallCategory] = React.useState<"Local" | "Escalated">("Local");
 
   const confirmedQty = parseFloat(producedInput);
   const isEdited = !isNaN(confirmedQty) && confirmedQty !== derivedProduced;
@@ -62,6 +72,8 @@ function DistributeDialog({
   const noteRequired = isEdited && note.trim().length === 0;
   const remainder = isValid ? Math.max(0, confirmedQty - demand) : 0;
   const isShortfall = isValid && confirmedQty < demand;
+  const shortfallNoteRequired = isShortfall && shortfallNote.trim().length === 0;
+  const canSubmit = isValid && !noteRequired && !shortfallNoteRequired;
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
@@ -125,23 +137,56 @@ function DistributeDialog({
             )}
             {isShortfall && (
               <div className="flex justify-between border-t border-border/40 pt-1.5 mt-0.5">
-                <span className="text-amber-600 dark:text-amber-400">Shortfall — blocker seam (Phase 9)</span>
+                <span className="text-amber-600 dark:text-amber-400">Shortfall — step will be held with a blocker</span>
               </div>
             )}
           </div>
+
+          {/* Shortfall fields — required when isShortfall */}
+          {isShortfall && (
+            <>
+              <div className="flex flex-col gap-1">
+                <label className="text-xs font-medium">Shortfall note <span className="text-destructive">*</span></label>
+                <Textarea
+                  value={shortfallNote}
+                  onChange={(e) => setShortfallNote(e.target.value)}
+                  placeholder="Explain why the quantity is short…"
+                  className="text-xs min-h-[60px]"
+                  maxLength={500}
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-xs font-medium">Category</label>
+                <Select value={shortfallCategory} onValueChange={(v) => setShortfallCategory(v as "Local" | "Escalated")}>
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Local">Local</SelectItem>
+                    <SelectItem value="Escalated">Escalated</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </>
+          )}
         </div>
         <DialogFooter>
           <Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
           <Button
             size="sm"
-            disabled={!isValid || noteRequired}
+            disabled={!canSubmit}
             onClick={() => {
-              if (!isValid || noteRequired) return;
-              onConfirm(confirmedQty, isEdited ? note.trim() : undefined);
+              if (!canSubmit) return;
+              onConfirm(
+                confirmedQty,
+                isEdited ? note.trim() : undefined,
+                isShortfall ? shortfallNote.trim() : undefined,
+                isShortfall ? shortfallCategory : undefined,
+              );
               onClose();
             }}
           >
-            Distribute
+            {isShortfall ? "Hold with shortfall" : "Distribute"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -163,55 +208,33 @@ function ProcessStateCell({
   const isShortfall = parseFloat(row.totalProduced) < parseFloat(row.demandQty);
 
   if (row.processState === "Ready") {
-    if (isShortfall) {
-      return (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <span>
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-6 text-xs px-2 gap-1 opacity-40 cursor-not-allowed"
-                disabled
-                onClick={(e) => e.stopPropagation()}
-              >
-                <ShieldAlert className="h-3 w-3" />
-                Block
-              </Button>
-            </span>
-          </TooltipTrigger>
-          <TooltipContent side="bottom" className="text-xs">
-            Shortfall — resolve via blocker (prompt 4)
-          </TooltipContent>
-        </Tooltip>
-      );
-    }
-
     return (
       <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
         <Button
           size="sm"
-          className="h-6 text-xs px-2 gap-1"
+          className={`h-6 text-xs px-2 gap-1 ${isShortfall ? "bg-amber-600 hover:bg-amber-700 text-white" : ""}`}
           onClick={(e) => { e.stopPropagation(); onOpenDistribute(row); }}
         >
           <Truck className="h-3 w-3" />
-          Distribute
+          {isShortfall ? "Distribute (shortfall)" : "Distribute"}
         </Button>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-6 text-xs px-2 gap-1"
-              onClick={(e) => { e.stopPropagation(); onOpenBlock(row); }}
-            >
-              <ShieldAlert className="h-3 w-3" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom" className="text-xs">
-            Block work order
-          </TooltipContent>
-        </Tooltip>
+        {!isShortfall && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-6 text-xs px-2 gap-1"
+                onClick={(e) => { e.stopPropagation(); onOpenBlock(row); }}
+              >
+                <ShieldAlert className="h-3 w-3" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom" className="text-xs">
+              Block work order
+            </TooltipContent>
+          </Tooltip>
+        )}
       </div>
     );
   }
@@ -346,30 +369,22 @@ export default function DistributionPage() {
   const handleDistribute = useCallback((
     row: DistributionRowWire,
     confirmedProducedQty?: number,
-    adjustmentNote?: string
+    adjustmentNote?: string,
+    shortfallNote?: string,
+    shortfallCategory?: "Local" | "Escalated",
   ) => {
     // Compute next candidate before the row disappears after refetch.
     const idx = filteredRows.findIndex((r) => r.rowId === row.rowId);
     const nextRow = filteredRows[idx + 1] ?? filteredRows[idx - 1] ?? null;
 
     distribute.mutate(
-      { workOrderId: row.workOrderIds[0]!, confirmedProducedQty, adjustmentNote },
+      { workOrderId: row.workOrderIds[0]!, confirmedProducedQty, adjustmentNote, shortfallNote, shortfallCategory },
       {
         onSuccess: () => {
           toast.success(`Distributed: ${row.partNumber}`);
           setOpenRowId(nextRow?.rowId ?? null);
         },
-        onError: (err) => {
-          const isSeam =
-            (err as { code?: string }).code === "NOT_IMPLEMENTED" ||
-            err.message.includes("NOT_IMPLEMENTED") ||
-            err.message.includes("501");
-          if (isSeam) {
-            toast.info("Shortfall — blocker creation available in Phase 9.");
-          } else {
-            toast.error(`Distribution failed: ${err.message}`);
-          }
-        },
+        onError: (err) => toast.error(`Distribution failed: ${err.message}`),
       }
     );
   }, [distribute, filteredRows]);
@@ -441,7 +456,7 @@ export default function DistributionPage() {
           row={distributeTarget}
           open={!!distributeTarget}
           onClose={() => setDistributeTarget(null)}
-          onConfirm={(qty, note) => handleDistribute(distributeTarget, qty, note)}
+          onConfirm={(qty, note, shortfallNote, shortfallCategory) => handleDistribute(distributeTarget, qty, note, shortfallNote, shortfallCategory)}
         />
       )}
 
