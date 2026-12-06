@@ -17,7 +17,7 @@ export type DetailRoutingStep = {
 
 export type DetailBlocker = {
   blockerId: number;
-  status: "Open" | "Pending Resolution";
+  status: "Open" | "PendingResolution";
   note: string | null;
   category: "Local" | "Escalated";
   createdAt: Date;

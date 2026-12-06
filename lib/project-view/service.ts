@@ -186,8 +186,8 @@ type Lookups = {
   bomOrderMap: Map<number, { bomOrderKey: string; bomDepth: number; topLevelRef: string }>;
   blockedWoIds: Set<number>;
   hasBlockedDescendantSet: Set<number>;
-  blockerByWoId: Map<number, { blockerId: number; pendingAt: Date | null; note: string; processType: { processCode: string; processName: string } }>;
-  blockerByBatchId: Map<number, { blockerId: number; pendingAt: Date | null; note: string; processType: { processCode: string; processName: string } }>;
+  blockerByWoId: Map<number, BlockerEntry>;
+  blockerByBatchId: Map<number, BlockerEntry>;
   dcfWoIds: Set<number>;
   dcfBatchIds: Set<number>;
   lastActivityByWo: Map<number, Date>;
@@ -224,9 +224,8 @@ function buildRow(wo: ManagementWORow, lookups: Lookups): ProjectViewRow {
     dcfWoIds.has(wo.workOrderId) ||
     (wo.batchId != null && dcfBatchIds.has(wo.batchId));
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const rawBlocker: BlockerEntry | undefined = (blockerByWoId as Map<number, any>).get(wo.workOrderId) ??
-    (wo.batchId != null ? (blockerByBatchId as Map<number, any>).get(wo.batchId) : undefined);
+  const rawBlocker: BlockerEntry | undefined = blockerByWoId.get(wo.workOrderId) ??
+    (wo.batchId != null ? blockerByBatchId.get(wo.batchId) : undefined);
   const blockerSummary: BlockerSummary | null = rawBlocker
     ? {
         blockerId: rawBlocker.blockerId,

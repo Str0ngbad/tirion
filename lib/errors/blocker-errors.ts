@@ -93,3 +93,21 @@ export class BlockerNotPendingError extends DomainError {
     this.details = { blockerId };
   }
 }
+
+/** OD-9: batch fan-out blocked because members are at different step indices or states. */
+export class BatchMembersDivergedError extends DomainError {
+  readonly statusCode = 409;
+  readonly errorCode = "BATCH_MEMBERS_DIVERGED";
+  readonly details: Record<string, unknown>;
+
+  constructor(
+    batchId: number,
+    diverged: Array<{ workOrderId: number; stepIndex: number; state: string }>,
+  ) {
+    super(
+      `Batch ${batchId} members have diverged step states; cannot fan out blocker. ` +
+        `Diverged members: ${diverged.map((d) => `WO ${d.workOrderId} (step ${d.stepIndex}, ${d.state})`).join(", ")}`,
+    );
+    this.details = { batchId, diverged };
+  }
+}

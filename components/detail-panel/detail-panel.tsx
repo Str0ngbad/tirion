@@ -414,6 +414,7 @@ function BatchPanel({
         <PanelDefinitionFlags flags={batch.definitionFlags} />
         <PanelBlocker
           blocker={batch.blocker}
+          workOrderId={representativeWOId}
           batchId={batch.batchId}
           activeStepState={
             batch.routingSteps.find(

@@ -26,11 +26,12 @@ import {
   BlockerResolvedError,
   BlockerAlreadyPendingError,
   BlockerNotPendingError,
+  BatchMembersDivergedError,
 } from "@/lib/errors/blocker-errors";
 
 // — Types ———————————————————————————————————————————————————————————————————
 
-export type BlockerStatus = "Open" | "Pending" | "Resolved";
+export type BlockerStatus = "Open" | "PendingResolution" | "Resolved";
 
 export type BlockerSummary = Blocker & { status: BlockerStatus };
 
@@ -39,8 +40,14 @@ export type BlockerSummary = Blocker & { status: BlockerStatus };
 /** Derives the lifecycle status from timestamp fields. */
 export function deriveBlockerStatus(blocker: Pick<Blocker, "resolvedAt" | "pendingAt">): BlockerStatus {
   if (blocker.resolvedAt !== null) return "Resolved";
-  if (blocker.pendingAt !== null) return "Pending";
+  if (blocker.pendingAt !== null) return "PendingResolution";
   return "Open";
+}
+
+/** Returns the user-facing display label for a BlockerStatus value. */
+export function formatBlockerStatus(status: BlockerStatus): string {
+  if (status === "PendingResolution") return "Pending Resolution";
+  return status; // "Open" | "Resolved" display as-is
 }
 
 /**
@@ -119,7 +126,8 @@ export async function createBlocker(input: CreateBlockerInput): Promise<Blocker>
     throw new StepNotBlockableError(workOrderId, targetStep.state);
   }
 
-  // 5. For batch: gather all non-cancelled member WO ids for step fan-out
+  // 5. For batch: gather all non-cancelled member WO ids for step fan-out,
+  //    then assert all members are at the same stepIndex + state (OD-9).
   let batchMemberWoIds: number[] = [];
   if (isBatched) {
     const members = await prisma.workOrder.findMany({
@@ -127,6 +135,28 @@ export async function createBlocker(input: CreateBlockerInput): Promise<Blocker>
       include: { steps: { orderBy: { stepIndex: "asc" } } },
     });
     batchMemberWoIds = members.map((m) => m.workOrderId);
+
+    // OD-9: every non-cancelled member must be at the same step index + state
+    const diverged = members.flatMap((m) => {
+      const memberTarget = m.steps.find(
+        (s) => s.state !== "Complete" && s.state !== "Skipped",
+      );
+      if (
+        !memberTarget ||
+        memberTarget.stepIndex !== targetStep.stepIndex ||
+        memberTarget.state !== targetStep.state
+      ) {
+        return [{
+          workOrderId: m.workOrderId,
+          stepIndex: memberTarget?.stepIndex ?? -1,
+          state: memberTarget?.state ?? "none",
+        }];
+      }
+      return [];
+    });
+    if (diverged.length > 0) {
+      throw new BatchMembersDivergedError(wo.batchId!, diverged);
+    }
   }
 
   // 6. Look up the audit action id
@@ -312,6 +342,25 @@ export async function resolveCleared(blockerId: number, input: ResolveInput): Pr
         where: { batchId: blocker.entityId, status: { not: "Cancelled" } },
         include: { steps: { orderBy: { stepIndex: "asc" } } },
       });
+
+      // OD-9: all non-cancelled members must have a Blocked step at the same index
+      const blockedSteps = members.map((m) => m.steps.find((s) => s.state === "Blocked"));
+      const refIndex = blockedSteps.find((s) => s !== undefined)?.stepIndex;
+      const diverged = members.flatMap((m, i) => {
+        const step = blockedSteps[i];
+        if (!step || step.stepIndex !== refIndex) {
+          return [{
+            workOrderId: m.workOrderId,
+            stepIndex: step?.stepIndex ?? -1,
+            state: step?.state ?? "none",
+          }];
+        }
+        return [];
+      });
+      if (diverged.length > 0) {
+        throw new BatchMembersDivergedError(blocker.entityId, diverged);
+      }
+
       for (const member of members) {
         const targetStep = member.steps.find((s) => s.state === "Blocked");
         if (targetStep) {
