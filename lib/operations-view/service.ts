@@ -12,7 +12,7 @@ import {
   type ManagementWoLookups,
 } from "@/lib/management-views/wo-rows";
 import { effectivePlanned } from "@/lib/work-orders/planned-quantity";
-import { deriveBatchPriority } from "@/lib/work-orders/priority";
+import { deriveBatchPriority, deriveBatchDueDate } from "@/lib/work-orders/priority";
 import { buildCurrentStep, buildActiveStep } from "@/lib/routing/current-step";
 import type {
   OperationsRow,
@@ -148,10 +148,9 @@ export function buildOperationsRows(
       projectNumber: projectNumberByProjectId.get(id)!,
     }));
 
-    let dueDate: Date | null = null;
+    const dueDate = deriveBatchDueDate(members);
     let projectDueDate: Date | null = null;
     for (const m of members) {
-      if (m.dueDate != null && (dueDate == null || m.dueDate < dueDate)) dueDate = m.dueDate;
       if (
         m.project.dueDate != null &&
         (projectDueDate == null || m.project.dueDate < projectDueDate)
@@ -165,7 +164,7 @@ export function buildOperationsRows(
       if (lat != null && (lastActivityAt == null || lat > lastActivityAt)) lastActivityAt = lat;
     }
 
-    const priority = deriveBatchPriority(members.map((m) => ({ ...m, priority: m.priority !== null ? Number(m.priority) : null })));
+    const priority = deriveBatchPriority(members);
 
     const isBlocked =
       members.some((m) => blockedWoIds.has(m.workOrderId)) || blockerByBatchId.has(batchId);
