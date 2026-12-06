@@ -23,7 +23,7 @@ export async function POST(
     const parsed = RevertPendingSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: { code: "VALIDATION_ERROR", message: parsed.error.errors[0]?.message ?? "Invalid input", details: parsed.error.flatten() } },
+        { error: { code: "VALIDATION_ERROR", message: "Invalid request body", details: parsed.error.flatten() } },
         { status: 400 },
       );
     }
