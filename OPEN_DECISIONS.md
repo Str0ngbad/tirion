@@ -91,6 +91,7 @@ marked resolved and removed.
   - The batching_lens_spec Case 1/2/3 logic must be re-derived against the current schema and service behavior before the headroom-enforcement code is written.
 - **What's already true:** The UI renders Open rows and shows headroom, but chip-drop acceptance onto Open rows is not yet enforced. The `effectivePlanned()` helper and `plannedQuantity` are stable.
 - **Why deferred to its trigger:** Re-deriving requires examining the actual production state data (or tracing service code) against the current HR9-removed state model. This work must precede the build, not happen during it.
+- **Workstream 4 constraint (2026-12-05):** Adding a WO to an Open Assembly batch whose first step is already Started or Complete would admit a member with unready components into an in-progress batch, violating DECISION_LOG Entry 13 (batch moves as a unit). Open Row validation must reject or route this case. This constraint is a hard precondition for Workstream 4 — the validation logic cannot be written until OD-5's Case 1/2/3 re-derivation is complete, since the rejection predicate depends on knowing which production states are live.
 
 ---
 
