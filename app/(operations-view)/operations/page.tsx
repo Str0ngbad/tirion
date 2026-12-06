@@ -8,7 +8,23 @@ import React, {
   useEffect,
   Suspense,
 } from "react";
-import { useOperationsViewData } from "@/lib/api/operations-view";
+import {
+  useOperationsViewData,
+  useOvPatchWorkOrderPriority,
+  useOvPatchWorkOrderVendor,
+  useOvPatchStepSubStatus,
+  useOvStartMachining,
+  useOvCompleteMachining,
+  useOvStartWeld,
+  useOvCompleteWeld,
+  useOvStartAssembly,
+  useOvCompleteAssembly,
+  useOvStartPrint3D,
+  useOvCompletePrint3D,
+  useOvCompletePaint,
+  useOvSendToBlackener,
+  useOvReceiveFromBlackener,
+} from "@/lib/api/operations-view";
 import {
   shapeOperationsRows,
   DEFAULT_OPERATIONS_STATE,
@@ -67,6 +83,13 @@ import {
   RoutingAnchorExpanded,
 } from "@/components/lens/routing-cells";
 import { CURRENT_USER_ID } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/client-error";
+import { toast } from "sonner";
+import { PriorityEditCell } from "@/components/lens/priority-edit-cell";
+import { SubStatusEditCell } from "@/components/lens/sub-status-edit-cell";
+import { VendorEditCell } from "@/components/lens/vendor-edit-cell";
+import { StepQuantityDialog, type StepQuantityVariant } from "@/components/lens/step-quantity-dialog";
+import Link from "next/link";
 import type { OperationsRow } from "@/lib/operations-view/types";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -131,14 +154,15 @@ const OV_COLUMNS: LensColumnMeta[] = [
   { id: "projectDueDate", label: "Proj Due",        width: 90,  align: "left",   sortable: true,  filterable: false, dataType: "text" },
   { id: "demand",         label: "Qty",             width: 65,  align: "right",  sortable: false, filterable: false, dataType: "numeric" },
   { id: "planned",        label: "Planned",         width: 65,  align: "right",  sortable: false, filterable: false, dataType: "numeric" },
-  { id: "currentStep",    label: "Current Step",    width: 150, align: "left",   sortable: false, filterable: false, dataType: "text" },
+  { id: "currentStep",    label: "Current Step",    width: 190, align: "left",   sortable: false, filterable: false, dataType: "text" },
   { id: "subStatus",      label: "Sub-Status",      width: 120, align: "left",   sortable: false, filterable: false, dataType: "text" },
+  { id: "vendor",         label: "Vendor",          width: 120, align: "left",   sortable: false, filterable: false, dataType: "text" },
   { id: "lastActivity",   label: "Last Activity",   width: 95,  align: "left",   sortable: true,  filterable: false, dataType: "text" },
   { id: "routing",        label: "Routing",         width: 220, align: "left",   sortable: false, filterable: false, dataType: "text", noMenu: true },
   { id: "indicators",     label: "",                width: 44,  align: "left",   sortable: false, filterable: false, dataType: "text", noDrag: true, noMenu: true },
 ];
 
-const OV_HIDDEN_BY_DEFAULT = new Set(["projectDueDate", "planned", "subStatus", "lastActivity"]);
+const OV_HIDDEN_BY_DEFAULT = new Set(["projectDueDate", "planned", "subStatus", "vendor", "lastActivity"]);
 const OV_PICKER_EXCLUDED = new Set(["indicators"]);
 
 const OV_DEFAULT_VISIBLE = new Set<string>(
@@ -177,6 +201,214 @@ function CurrentStepCell({ row }: { row: OperationsShapedRow }) {
       <span className="text-muted-foreground">· {cs.state}</span>
     </span>
   );
+}
+
+// ─── Current Step action cell ─────────────────────────────────────────────────
+
+type ProcessActionProps = {
+  row: OperationsShapedRow;
+};
+
+function CurrentStepActionCell({ row }: ProcessActionProps) {
+  const cs = row.currentStep;
+  const woId = row.memberWorkOrderIds[0]!;
+  const demand = parseFloat(row.demand);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [dialogVariant, setDialogVariant] = useState<StepQuantityVariant>("complete");
+
+  const startMachining = useOvStartMachining();
+  const completeMachining = useOvCompleteMachining();
+  const startWeld = useOvStartWeld();
+  const completeWeld = useOvCompleteWeld();
+  const startAssembly = useOvStartAssembly();
+  const completeAssembly = useOvCompleteAssembly();
+  const startPrint3D = useOvStartPrint3D();
+  const completePrint3D = useOvCompletePrint3D();
+  const completePaint = useOvCompletePaint();
+  const sendBlackener = useOvSendToBlackener();
+  const receiveBlackener = useOvReceiveFromBlackener();
+
+  if (!cs || cs.state === "Waiting" || cs.state === "Blocked") {
+    return null;
+  }
+
+  const { processCode, processName, state } = cs;
+
+  function handleConfirm(values: Record<string, number>) {
+    setDialogOpen(false);
+    switch (processCode) {
+      case "MACH":
+        completeMachining.mutate({ workOrderId: woId, completedQty: values.goodQty!, scrapQty: values.scrapQty! });
+        break;
+      case "WELD":
+        completeWeld.mutate({ workOrderId: woId, completedQty: values.goodQty!, scrapQty: values.scrapQty! });
+        break;
+      case "ASSEMBLE":
+        completeAssembly.mutate({ workOrderId: woId, completedQty: values.goodQty!, scrapQty: values.scrapQty! });
+        break;
+      case "3DPRINT":
+        completePrint3D.mutate({ workOrderId: woId, completedQty: values.goodQty!, scrapQty: values.scrapQty! });
+        break;
+      case "BLACKEN":
+        if (dialogVariant === "send") {
+          sendBlackener.mutate({ workOrderId: woId, sentQty: values.sentQty! });
+        } else {
+          receiveBlackener.mutate({ workOrderId: woId, receivedQty: values.receivedQty! });
+        }
+        break;
+    }
+  }
+
+  // Link-only processes
+  if (processCode === "DIST") {
+    return (
+      <Link
+        href="/distribution"
+        className="text-xs text-primary hover:underline"
+        onClick={(e) => e.stopPropagation()}
+      >
+        Distribution →
+      </Link>
+    );
+  }
+  if (processCode === "PURCHASE") {
+    return (
+      <Link
+        href="/purchasing"
+        className="text-xs text-primary hover:underline"
+        onClick={(e) => e.stopPropagation()}
+      >
+        Purchasing →
+      </Link>
+    );
+  }
+  if (processCode === "RECEIVE") {
+    return (
+      <Link
+        href="/receiving"
+        className="text-xs text-primary hover:underline"
+        onClick={(e) => e.stopPropagation()}
+      >
+        Receiving →
+      </Link>
+    );
+  }
+
+  // PAINT: Ready → Complete (1-click, no dialog)
+  if (processCode === "PAINT" && state === "Ready") {
+    return (
+      <button
+        type="button"
+        className="text-xs px-2 py-0.5 rounded bg-primary/10 hover:bg-primary/20 text-primary transition-colors"
+        onClick={(e) => { e.stopPropagation(); completePaint.mutate({ workOrderId: woId }); }}
+        disabled={completePaint.isPending}
+      >
+        Complete
+      </button>
+    );
+  }
+
+  // BLACKEN: Ready → Send (dialog); Started → Receive (dialog)
+  if (processCode === "BLACKEN") {
+    if (state === "Ready") {
+      return (
+        <>
+          <button
+            type="button"
+            className="text-xs px-2 py-0.5 rounded bg-primary/10 hover:bg-primary/20 text-primary transition-colors"
+            onClick={(e) => { e.stopPropagation(); setDialogVariant("send"); setDialogOpen(true); }}
+          >
+            Send
+          </button>
+          <StepQuantityDialog
+            open={dialogOpen}
+            onOpenChange={setDialogOpen}
+            variant="send"
+            processName={processName}
+            demand={demand}
+            onConfirm={handleConfirm}
+            isPending={sendBlackener.isPending}
+          />
+        </>
+      );
+    }
+    if (state === "Started") {
+      return (
+        <>
+          <button
+            type="button"
+            className="text-xs px-2 py-0.5 rounded bg-primary/10 hover:bg-primary/20 text-primary transition-colors"
+            onClick={(e) => { e.stopPropagation(); setDialogVariant("receive"); setDialogOpen(true); }}
+          >
+            Receive
+          </button>
+          <StepQuantityDialog
+            open={dialogOpen}
+            onOpenChange={setDialogOpen}
+            variant="receive"
+            processName={processName}
+            demand={demand}
+            onConfirm={handleConfirm}
+            isPending={receiveBlackener.isPending}
+          />
+        </>
+      );
+    }
+    return null;
+  }
+
+  // MACH / 3DPRINT / ASSEMBLE / WELD: Ready → Start (1-click); Started → Complete (dialog)
+  const isStartStop = ["MACH", "3DPRINT", "ASSEMBLE", "WELD"].includes(processCode);
+  if (!isStartStop) return null;
+
+  if (state === "Ready") {
+    const startFn =
+      processCode === "MACH" ? startMachining :
+      processCode === "WELD" ? startWeld :
+      processCode === "ASSEMBLE" ? startAssembly :
+      startPrint3D;
+    return (
+      <button
+        type="button"
+        className="text-xs px-2 py-0.5 rounded bg-primary/10 hover:bg-primary/20 text-primary transition-colors"
+        onClick={(e) => { e.stopPropagation(); startFn.mutate({ workOrderId: woId }); }}
+        disabled={startFn.isPending}
+      >
+        Start
+      </button>
+    );
+  }
+
+  if (state === "Started") {
+    const isPending =
+      processCode === "MACH" ? completeMachining.isPending :
+      processCode === "WELD" ? completeWeld.isPending :
+      processCode === "ASSEMBLE" ? completeAssembly.isPending :
+      completePrint3D.isPending;
+    return (
+      <>
+        <button
+          type="button"
+          className="text-xs px-2 py-0.5 rounded bg-primary/10 hover:bg-primary/20 text-primary transition-colors"
+          onClick={(e) => { e.stopPropagation(); setDialogVariant("complete"); setDialogOpen(true); }}
+          disabled={isPending}
+        >
+          Complete
+        </button>
+        <StepQuantityDialog
+          open={dialogOpen}
+          onOpenChange={setDialogOpen}
+          variant="complete"
+          processName={processName}
+          demand={demand}
+          onConfirm={handleConfirm}
+          isPending={isPending}
+        />
+      </>
+    );
+  }
+
+  return null;
 }
 
 // ─── Column picker ─────────────────────────────────────────────────────────────
@@ -569,6 +801,49 @@ function OperationsContent() {
     setSortOverride((prev) => (prev?.key === key ? null : prev));
   }, []);
 
+  // ── Inline-edit mutations ───────────────────────────────────────────────────
+  const patchPriority = useOvPatchWorkOrderPriority();
+  const patchVendor = useOvPatchWorkOrderVendor();
+  const patchSubStatus = useOvPatchStepSubStatus();
+
+  const handlePriorityChange = useCallback((workOrderId: number, priority: number | null) => {
+    patchPriority.mutate({ workOrderId, priority }, {
+      onSuccess: (result) => {
+        const { batchId, affectedWorkOrderIds } = result.data;
+        if (batchId && affectedWorkOrderIds.length > 1) {
+          toast.success(`Applied to batch ${batchId} · ${affectedWorkOrderIds.length} WOs`);
+        }
+      },
+      onError: (err) => {
+        const msg = err instanceof ApiError && err.errorCode === "VALIDATION_ERROR"
+          ? ((err.details as { issues?: { message: string }[] })?.issues?.[0]?.message ?? err.message)
+          : (err instanceof Error ? err.message : "Failed to update priority");
+        toast.error(msg);
+      },
+    });
+  }, [patchPriority]);
+
+  const handleVendorChange = useCallback((workOrderId: number, vendorOverrideId: number | null) => {
+    patchVendor.mutate({ workOrderId, vendorOverrideId }, {
+      onError: (err) => {
+        toast.error(err instanceof Error ? err.message : "Failed to update vendor");
+      },
+    });
+  }, [patchVendor]);
+
+  const handleSubStatusChange = useCallback((
+    workOrderId: number,
+    workOrderStepId: number,
+    subStatusId: number | null,
+    note: string | null,
+  ) => {
+    patchSubStatus.mutate({ workOrderId, workOrderStepId, subStatusId, subStatusNote: note }, {
+      onError: (err) => {
+        toast.error(err instanceof Error ? err.message : "Failed to update sub-status");
+      },
+    });
+  }, [patchSubStatus]);
+
   // ── Projects and process types (declared before renderCell for projectById) ──
   const projects = data?.projects ?? [];
   const processTypes = data?.processTypes ?? [];
@@ -622,14 +897,15 @@ function OperationsContent() {
             </span>
           );
 
-        case "priority": {
-          const pStr = formatPriority(row.priority);
-          return pStr != null ? (
-            <span className="text-xs tabular-nums font-medium">{pStr}</span>
-          ) : (
-            <span className="text-muted-foreground/40 text-xs">—</span>
+        case "priority":
+          return (
+            <PriorityEditCell
+              workOrderId={row.memberWorkOrderIds[0]!}
+              priority={row.priority}
+              isTerminal={false}
+              onSave={handlePriorityChange}
+            />
           );
-        }
 
         case "dueDate":
           return row.dueDate ? (
@@ -652,13 +928,32 @@ function OperationsContent() {
           return <span className="text-xs tabular-nums">{row.planned}</span>;
 
         case "currentStep":
-          return <CurrentStepCell row={row} />;
+          return (
+            <div className="flex items-center gap-2">
+              <CurrentStepCell row={row} />
+              <CurrentStepActionCell row={row} />
+            </div>
+          );
 
         case "subStatus":
-          return row.subStatus ? (
-            <span className="text-xs text-muted-foreground">{row.subStatus}</span>
-          ) : (
-            <span className="text-muted-foreground/40 text-xs">—</span>
+          return (
+            <SubStatusEditCell
+              workOrderId={row.memberWorkOrderIds[0]!}
+              subStatus={row.subStatus}
+              activeStep={row.currentStep}
+              onSave={handleSubStatusChange}
+            />
+          );
+
+        case "vendor":
+          return (
+            <VendorEditCell
+              workOrderId={row.memberWorkOrderIds[0]!}
+              vendorId={row.vendorId}
+              vendorName={row.vendorName}
+              routingGrid={row.routingGrid}
+              onSave={handleVendorChange}
+            />
           );
 
         case "lastActivity":
@@ -679,7 +974,7 @@ function OperationsContent() {
                   anchorCode={anchorCode}
                   preZoneWidth={anchorGeometry.preZoneWidth}
                   postZoneWidth={anchorGeometry.postZoneWidth}
-                  isBlocked={!row.isAnchorDimmed}
+                  suppressDim={!row.isAnchorDimmed}
                 />
               );
             }
@@ -691,7 +986,7 @@ function OperationsContent() {
                   preWidth={anchorGeometry.preWidth}
                   anchorWidth={anchorGeometry.anchorWidth}
                   postWidth={anchorGeometry.postWidth}
-                  isBlocked={!row.isAnchorDimmed}
+                  suppressDim={!row.isAnchorDimmed}
                 />
               );
             }
@@ -717,7 +1012,7 @@ function OperationsContent() {
           return null;
       }
     },
-    [routingMode, projectById, anchorCode, anchorGeometry],
+    [routingMode, projectById, anchorCode, anchorGeometry, handlePriorityChange, handleVendorChange, handleSubStatusChange],
   );
 
   // ── Sorts array for LensGrid header ───────────────────────────────────────
