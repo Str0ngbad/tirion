@@ -12,6 +12,7 @@ import {
   type ManagementWoLookups,
 } from "@/lib/management-views/wo-rows";
 import { effectivePlanned } from "@/lib/work-orders/planned-quantity";
+import { deriveBatchPriority } from "@/lib/work-orders/priority";
 import { buildCurrentStep, buildActiveStep } from "@/lib/routing/current-step";
 import type {
   OperationsRow,
@@ -164,13 +165,7 @@ export function buildOperationsRows(
       if (lat != null && (lastActivityAt == null || lat > lastActivityAt)) lastActivityAt = lat;
     }
 
-    let priority: number | null = null;
-    for (const m of members) {
-      if (m.priority != null) {
-        const p = Number(m.priority);
-        priority = priority == null ? p : Math.min(priority, p);
-      }
-    }
+    const priority = deriveBatchPriority(members.map((m) => ({ ...m, priority: m.priority !== null ? Number(m.priority) : null })));
 
     const isBlocked =
       members.some((m) => blockedWoIds.has(m.workOrderId)) || blockerByBatchId.has(batchId);

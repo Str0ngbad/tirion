@@ -252,6 +252,8 @@ export async function getBatchingViewData(): Promise<BatchingViewData> {
     const aCands = candidatesByPartId[a] ?? [];
     const bCands = candidatesByPartId[b] ?? [];
 
+    // Sorts candidate partIds by earliest WO dueDate across all candidate statuses —
+    // not batch-member derivation; Cancelled candidates are intentionally included here.
     const aDate = aCands.reduce<Date | null>((min, c) => {
       if (!c.dueDate) return min;
       return !min || c.dueDate < min ? c.dueDate : min;

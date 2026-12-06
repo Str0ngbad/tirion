@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
 import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
 import { effectivePlanned } from "@/lib/work-orders/planned-quantity";
-import { deriveBatchPriority } from "@/lib/work-orders/priority";
+import { deriveBatchPriority, deriveBatchDueDate } from "@/lib/work-orders/priority";
 import {
   WONotAssemblyCandidateError,
   AssembleStepNotFoundError,
@@ -148,11 +148,7 @@ export async function getAssemblyViewData(): Promise<AssemblyRow[]> {
 
     const totalQty = members.reduce((sum, m) => sum.add(m.quantity), new Prisma.Decimal(0));
     const priority = deriveBatchPriority(members);
-    const dueDate = members.reduce(
-      (min: Date | null, m) =>
-        m.dueDate === null ? min : min === null ? m.dueDate : m.dueDate < min ? m.dueDate : min,
-      null as Date | null
-    );
+    const dueDate = deriveBatchDueDate(members);
 
     // Aggregate children across all batch members.
     const allChildren: AssemblyChildItem[] = members.flatMap((m) => buildChildItems(m));

@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db/client";
-import { deriveBatchPriority } from "@/lib/work-orders/priority";
+import { deriveBatchPriority, deriveBatchDueDate } from "@/lib/work-orders/priority";
 import {
   buildPartLayer,
   buildPartAuditLog,
@@ -185,11 +185,7 @@ export async function getWorkOrderDetail(
       (m) => m.status !== "Cancelled"
     );
     const batchPriority = deriveBatchPriority(nonCancelled);
-    const dueDates = nonCancelled.map((m) => m.dueDate).filter((d): d is Date => d !== null);
-    const batchDueDate =
-      dueDates.length > 0
-        ? new Date(Math.min(...dueDates.map((d) => d.getTime())))
-        : null;
+    const batchDueDate = deriveBatchDueDate(nonCancelled);
     batchContext = {
       batchId: wo.batch.batchId,
       batchStatus: wo.batch.status,

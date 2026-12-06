@@ -296,7 +296,7 @@ model ProductionBatch {
   plannedQuantity   Decimal?      // planner overage target; null = use totalQuantity
   /// UNUSED — derived on read via deriveBatchPriority (most urgent member); drop in Rev 2.
   priority          Int?
-  /// UNUSED — derived on read via getEffectiveDueDate; drop in Rev 2.
+  /// UNUSED — derived on read via deriveBatchDueDate (earliest member due date); drop in Rev 2.
   dueDate           DateTime?     // inherited: earliest due date among member WOs
   currentStepIndex  Int           @default(1)
   status            BatchStatus   @default(Planned)
