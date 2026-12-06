@@ -26,6 +26,7 @@ export type BlackenRowWire = {
   processState: string;     // StepState
   sentQty: string | null;   // Decimal → string; set after Send action
   startedAt: string | null; // ISO
+  stepCompletedQty: string | null;
   materialAllocated: boolean;
   materialEta: string | null; // ISO
   purchaseStepState: string | null;
@@ -77,11 +78,11 @@ export function useSendToBlackener() {
 
 export function useReceiveFromBlackener() {
   const qc = useQueryClient();
-  return useMutation<void, Error, { workOrderId: number; receivedQty: number; batchId?: number | null }>({
-    mutationFn: ({ workOrderId, receivedQty }) =>
+  return useMutation<void, Error, { workOrderId: number; receivedQty: number; batchId?: number | null; shortfallNote?: string; shortfallCategory?: "Local" | "Escalated" }>({
+    mutationFn: ({ workOrderId, receivedQty, shortfallNote, shortfallCategory }) =>
       apiFetch(`/api/v1/blacken/wos/${workOrderId}/receive`, {
         method: "POST",
-        body: JSON.stringify({ receivedQty }),
+        body: JSON.stringify({ receivedQty, shortfallNote, shortfallCategory }),
       }),
     onSuccess: (_, { workOrderId, batchId }) => {
       invalidateBlackenAndPanel(qc, workOrderId, batchId);

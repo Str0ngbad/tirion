@@ -3,11 +3,12 @@ import { prisma } from "@/lib/db/client";
 import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
 import { effectivePlanned } from "@/lib/work-orders/planned-quantity";
 import { deriveBatchPriority, deriveBatchDueDate } from "@/lib/work-orders/priority";
+import { holdStepWithShortfall } from "@/lib/blockers/service";
+import { ShortfallNoteRequiredError } from "@/lib/errors/blocker-errors";
 import {
   WONotAssemblyCandidateError,
   AssembleStepNotFoundError,
   AssembleStepNotInStateError,
-  AssemblyBlockerCreationNotAvailableError,
   InvalidSubStatusError,
   AssemblerReviewFlagNotFoundError,
   AssemblerReviewFlagAlreadyResolvedError,
@@ -26,19 +27,6 @@ const PIPELINE_STEP_STATES: StepState[] = ["Waiting", "Ready", "Started", "Block
 
 // States where a sub-status action is valid.
 const ACTIVE_STEP_STATES = new Set<StepState>(["Ready", "Started"]);
-
-// ─── requireAssemblyBlocker (Phase 9 seam) ───────────────────────────────────
-
-// Single guarded seam for all assembly blocker creation paths. Phase 9 replaces
-// this function's body with real blocker creation. See BLOCKER_SEAMS.md.
-function requireAssemblyBlocker(ctx: {
-  kind: "under-production";
-  workOrderId?: number;
-  batchId?: number;
-}): never {
-  const id = ctx.batchId ?? ctx.workOrderId!;
-  throw new AssemblyBlockerCreationNotAvailableError(id);
-}
 
 // ─── getAssemblyViewData ──────────────────────────────────────────────────────
 
@@ -182,6 +170,8 @@ export async function getAssemblyViewData(): Promise<AssemblyRow[]> {
       priority,
       dueDate,
       startedAt: assembleStep.startedAt ?? null,
+      stepCompletedQty: assembleStep.completedQty ?? null,
+      stepScrapQty: assembleStep.scrapQty ?? null,
       indicators: [
         ...(hasBlocker ? [{ type: "red" as const, label: "Blocker" }] : []),
         ...(hasReview ? [{ type: "amber" as const, label: "Review" }] : []),
@@ -221,6 +211,8 @@ export async function getAssemblyViewData(): Promise<AssemblyRow[]> {
       priority: wo.priority !== null ? Number(wo.priority) : null,
       dueDate: wo.dueDate,
       startedAt: assembleStep.startedAt ?? null,
+      stepCompletedQty: assembleStep.completedQty ?? null,
+      stepScrapQty: assembleStep.scrapQty ?? null,
       indicators: [
         ...(blockerWoIds.has(wo.workOrderId) ? [{ type: "red" as const, label: "Blocker" }] : []),
         ...(wo.assemblerReviewFlags.length > 0 ? [{ type: "amber" as const, label: "Review" }] : []),
@@ -350,7 +342,8 @@ export async function completeAssembly(
   workOrderId: number,
   completedQty: Prisma.Decimal,
   scrapQty: Prisma.Decimal,
-  actingUserId: number
+  actingUserId: number,
+  shortfallOpts?: { shortfallNote: string; shortfallCategory?: "Local" | "Escalated" },
 ): Promise<void> {
   const wo = await prisma.workOrder.findUnique({
     where: { workOrderId },
@@ -394,10 +387,28 @@ export async function completeAssembly(
     : wo.quantity;
 
   if (completedQty.lt(totalDemand)) {
-    requireAssemblyBlocker({
-      kind: "under-production",
-      ...(isBatch ? { batchId: wo.batchId! } : { workOrderId }),
-    });
+    if (!shortfallOpts?.shortfallNote) throw new ShortfallNoteRequiredError();
+    const leadMember = isBatch ? members[0]! : wo;
+    const leadStep = leadMember.steps.find((s) => s.processType.processCode === ASSEMBLE_CODE)!;
+    const allStepIds = members.map(
+      (m) => m.steps.find((s) => s.processType.processCode === ASSEMBLE_CODE)!.workOrderStepId,
+    );
+    await prisma.$transaction(async (tx) => {
+      await holdStepWithShortfall(tx, {
+        entityType: isBatch ? "Batch" : "WorkOrder",
+        entityId: isBatch ? wo.batchId! : workOrderId,
+        processTypeId: leadStep.processTypeId,
+        preBlockerState: leadStep.state as import("@prisma/client").StepState,
+        leadStepId: leadStep.workOrderStepId,
+        allStepIds,
+        goodQty: completedQty,
+        scrapQty,
+        note: shortfallOpts.shortfallNote,
+        category: shortfallOpts.shortfallCategory,
+        userId: actingUserId,
+      });
+    }, { timeout: 30_000 });
+    return;
   }
 
   const assemblyCompletedAction = await prisma.auditAction.findUniqueOrThrow({

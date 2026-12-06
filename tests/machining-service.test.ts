@@ -38,8 +38,8 @@ import {
   MachineStepNotInStateError,
   OperatorNotFoundError,
   InvalidSubStatusError,
-  BlockerCreationNotAvailableError,
 } from "@/lib/errors/machining-errors";
+import { ShortfallNoteRequiredError } from "@/lib/errors/blocker-errors";
 
 const mockPrisma = prisma as any;
 const mockCompleteStep = completeStepAndAdvance as ReturnType<typeof vi.fn>;
@@ -220,19 +220,19 @@ describe("completeMachining", () => {
     expect(mockCompleteStep).toHaveBeenCalledOnce();
   });
 
-  it("completedQty < demand: routes to seam (501 / no partial written)", async () => {
+  it("completedQty < demand without note: throws ShortfallNoteRequiredError, no partial written", async () => {
     const wo = makeWO({ machineStepState: "Started", quantity: new Prisma.Decimal(10) });
     mockPrisma.workOrder.findUnique.mockResolvedValue(wo);
 
     await expect(
       completeMachining(1, new Prisma.Decimal(5), new Prisma.Decimal(0), 42)
-    ).rejects.toThrow(BlockerCreationNotAvailableError);
+    ).rejects.toThrow(ShortfallNoteRequiredError);
 
     // No partial complete written
     expect(mockCompleteStep).not.toHaveBeenCalled();
   });
 
-  it("completedQty < demand on batch: seam throws BlockerCreationNotAvailableError", async () => {
+  it("completedQty < demand on batch without note: throws ShortfallNoteRequiredError", async () => {
     const wo = makeWO({ batchId: 7, machineStepState: "Started", quantity: new Prisma.Decimal(10) });
     const member1 = makeWO({ workOrderId: 1, batchId: 7, machineStepState: "Started", quantity: new Prisma.Decimal(10) });
     const member2 = { ...makeWO({ workOrderId: 2, batchId: 7, machineStepState: "Started", quantity: new Prisma.Decimal(10) }), workOrderId: 2 };
@@ -242,8 +242,8 @@ describe("completeMachining", () => {
 
     await expect(
       completeMachining(1, new Prisma.Decimal(15), new Prisma.Decimal(0), 42)
-      // 15 < 20 (total demand) → seam
-    ).rejects.toThrow(BlockerCreationNotAvailableError);
+      // 15 < 20 (total demand) → shortfall, no note → error
+    ).rejects.toThrow(ShortfallNoteRequiredError);
 
     expect(mockCompleteStep).not.toHaveBeenCalled();
   });

@@ -22,6 +22,8 @@ export type Print3DRowWire = {
   print3dStepIds: number[];
   processState: string;     // StepState
   startedAt: string | null; // ISO
+  stepCompletedQty: string | null;
+  stepScrapQty: string | null;
   operatorDisplayName: string | null;
   assignedUserId: number | null;
   materialAllocated: boolean;
@@ -72,11 +74,11 @@ export function useStartPrint3D() {
 
 export function useCompletePrint3D() {
   const qc = useQueryClient();
-  return useMutation<void, Error, { workOrderId: number; completedQty: number; scrapQty: number; batchId?: number | null }>({
-    mutationFn: ({ workOrderId, completedQty, scrapQty }) =>
+  return useMutation<void, Error, { workOrderId: number; completedQty: number; scrapQty: number; batchId?: number | null; shortfallNote?: string; shortfallCategory?: "Local" | "Escalated" }>({
+    mutationFn: ({ workOrderId, completedQty, scrapQty, shortfallNote, shortfallCategory }) =>
       apiFetch(`/api/v1/3d-print/wos/${workOrderId}/complete`, {
         method: "POST",
-        body: JSON.stringify({ completedQty, scrapQty }),
+        body: JSON.stringify({ completedQty, scrapQty, shortfallNote, shortfallCategory }),
       }),
     onSuccess: (_, { workOrderId, batchId }) => {
       invalidatePrint3DAndPanel(qc, workOrderId, batchId);

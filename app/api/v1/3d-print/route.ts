@@ -10,6 +10,8 @@ export async function GET() {
       quantity: row.quantity.toString(),
       dueDate: row.dueDate?.toISOString() ?? null,
       startedAt: row.startedAt?.toISOString() ?? null,
+      stepCompletedQty: row.stepCompletedQty?.toString() ?? null,
+      stepScrapQty: row.stepScrapQty?.toString() ?? null,
       materialEta: row.materialEta?.toISOString() ?? null,
     }));
     return NextResponse.json({ data: wire });

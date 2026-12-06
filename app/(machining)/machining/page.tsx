@@ -21,6 +21,7 @@ import { LensGrid, type LensGroup } from "@/components/lens/lens-grid";
 import type { LensColumnMeta } from "@/lib/lens/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
   DialogContent,
@@ -28,6 +29,13 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -102,21 +110,31 @@ function CompleteDialog({
   row: MachiningRowWire;
   open: boolean;
   onClose: () => void;
-  onSubmit: (completedQty: number, scrapQty: number) => void;
+  onSubmit: (completedQty: number, scrapQty: number, shortfallNote?: string, shortfallCategory?: "Local" | "Escalated") => void;
 }) {
   const demand = parseFloat(row.quantity);
   const [goodQty, setGoodQty] = useState(String(demand));
   const [scrapQty, setScrapQty] = useState("0");
+  const [shortfallNote, setShortfallNote] = useState("");
+  const [shortfallCategory, setShortfallCategory] = useState<"Local" | "Escalated">("Local");
 
   const good = parseFloat(goodQty || "0");
   const scrap = parseFloat(scrapQty || "0");
   const belowDemand = good < demand;
+  const canSubmit = good > 0 && (!belowDemand || shortfallNote.trim().length > 0);
 
   function handleSubmit() {
-    if (belowDemand) return;
-    onSubmit(good, scrap);
+    if (!canSubmit) return;
+    if (belowDemand) {
+      onSubmit(good, scrap, shortfallNote.trim(), shortfallCategory);
+    } else {
+      onSubmit(good, scrap);
+    }
     onClose();
   }
+
+  const priorGood = row.stepCompletedQty != null ? parseFloat(row.stepCompletedQty) : null;
+  const priorScrap = row.stepScrapQty != null ? parseFloat(row.stepScrapQty) : null;
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
@@ -128,6 +146,11 @@ function CompleteDialog({
           <p className="text-xs text-muted-foreground">
             Part: <strong>{row.partName}</strong> ({row.partNumber}) · Demand: {demand}
           </p>
+          {priorGood != null && (
+            <p className="text-xs text-muted-foreground">
+              Previously recorded: {priorGood} good{priorScrap != null ? ` / ${priorScrap} scrap` : ""}
+            </p>
+          )}
           <div className="flex flex-col gap-1">
             <label className="text-xs font-medium">Good qty completed</label>
             <Input
@@ -139,11 +162,6 @@ function CompleteDialog({
               className="h-8 text-xs"
               autoFocus
             />
-            {belowDemand && (
-              <p className="text-xs text-destructive">
-                Completing below demand requires a blocker (available in Phase 9).
-              </p>
-            )}
           </div>
           <div className="flex flex-col gap-1">
             <label className="text-xs font-medium">Scrap qty (optional)</label>
@@ -156,11 +174,38 @@ function CompleteDialog({
               className="h-8 text-xs"
             />
           </div>
+          {belowDemand && (
+            <>
+              <p className="text-xs text-amber-600 dark:text-amber-400">
+                Qty below demand — step will be held with a shortfall blocker.
+              </p>
+              <div className="flex flex-col gap-1">
+                <label className="text-xs font-medium">Blocker note <span className="text-destructive">*</span></label>
+                <Textarea
+                  placeholder="Describe the shortfall reason…"
+                  value={shortfallNote}
+                  onChange={(e) => setShortfallNote(e.target.value)}
+                  rows={2}
+                  className="text-xs resize-none"
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-xs font-medium">Category</label>
+                <Select value={shortfallCategory} onValueChange={(v) => setShortfallCategory(v as "Local" | "Escalated")}>
+                  <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Local">Local</SelectItem>
+                    <SelectItem value="Escalated">Escalated</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </>
+          )}
         </div>
         <DialogFooter>
           <Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
-          <Button size="sm" disabled={belowDemand || good <= 0} onClick={handleSubmit}>
-            Complete
+          <Button size="sm" disabled={!canSubmit || good <= 0} onClick={handleSubmit}>
+            {belowDemand ? "Hold with shortfall" : "Complete"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -491,21 +536,12 @@ export default function MachiningPage() {
     );
   }, [startMachining]);
 
-  const handleComplete = useCallback((row: MachiningRowWire, completedQty: number, scrapQty: number) => {
+  const handleComplete = useCallback((row: MachiningRowWire, completedQty: number, scrapQty: number, shortfallNote?: string, shortfallCategory?: "Local" | "Escalated") => {
     completeMachining.mutate(
-      { workOrderId: row.workOrderIds[0]!, completedQty, scrapQty, batchId: row.batchId },
+      { workOrderId: row.workOrderIds[0]!, completedQty, scrapQty, batchId: row.batchId, shortfallNote, shortfallCategory },
       {
         onSuccess: () => toast.success(`Completed: ${row.partNumber}`),
-        onError: (err) => {
-          const isSeam =
-            (err as { code?: string }).code === "NOT_IMPLEMENTED" ||
-            err.message.includes("NOT_IMPLEMENTED");
-          if (isSeam) {
-            toast.info("Under-demand completion requires a blocker (Phase 9).");
-          } else {
-            toast.error(`Failed: ${err.message}`);
-          }
-        },
+        onError: (err) => toast.error(`Failed: ${err.message}`),
       }
     );
   }, [completeMachining]);
@@ -722,7 +758,7 @@ export default function MachiningPage() {
           row={completeTarget}
           open={!!completeTarget}
           onClose={() => setCompleteTarget(null)}
-          onSubmit={(completedQty, scrapQty) => handleComplete(completeTarget, completedQty, scrapQty)}
+          onSubmit={(completedQty, scrapQty, shortfallNote, shortfallCategory) => handleComplete(completeTarget, completedQty, scrapQty, shortfallNote, shortfallCategory)}
         />
       )}
 

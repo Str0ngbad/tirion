@@ -3,11 +3,12 @@ import { prisma } from "@/lib/db/client";
 import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
 import { effectivePlanned } from "@/lib/work-orders/planned-quantity";
 import { deriveBatchPriority, deriveBatchDueDate } from "@/lib/work-orders/priority";
+import { holdStepWithShortfall } from "@/lib/blockers/service";
+import { ShortfallNoteRequiredError } from "@/lib/errors/blocker-errors";
 import {
   WONotBlackenCandidateError,
   BlackenStepNotFoundError,
   BlackenStepNotInStateError,
-  BlackenBlockerCreationNotAvailableError,
 } from "@/lib/errors/blacken-errors";
 import type { BlackenRow } from "./types";
 import type { StepState } from "@/lib/types/step-state";
@@ -118,6 +119,7 @@ export async function getBlackenViewData(): Promise<BlackenRow[]> {
       processState: blackenStep.state,
       sentQty: blackenStep.sentQty ?? null,
       startedAt: blackenStep.startedAt ?? null,
+      stepCompletedQty: blackenStep.completedQty ?? null,
       materialAllocated: first.supplyOrderAllocations.length > 0,
       materialEta: deriveMaterialEta(first),
       purchaseStepState: first.steps.find((s) => s.processType.processCode === PURCHASE_CODE)?.state ?? null,
@@ -154,6 +156,7 @@ export async function getBlackenViewData(): Promise<BlackenRow[]> {
       processState: blackenStep.state,
       sentQty: blackenStep.sentQty ?? null,
       startedAt: blackenStep.startedAt ?? null,
+      stepCompletedQty: blackenStep.completedQty ?? null,
       materialAllocated: wo.supplyOrderAllocations.length > 0,
       materialEta: deriveMaterialEta(wo),
       purchaseStepState: wo.steps.find((s) => s.processType.processCode === PURCHASE_CODE)?.state ?? null,
@@ -197,17 +200,6 @@ function deriveMaterialEta(wo: WOWithAllocations): Date | null {
     if (line.supplyOrder.expectedEta) return line.supplyOrder.expectedEta;
   }
   return null;
-}
-
-// ─── requireBlackenBlocker (Phase 9 seam) ────────────────────────────────────
-
-// Single guarded seam for all Blacken blocker creation paths. See BLOCKER_SEAMS.md.
-function requireBlackenBlocker(ctx: {
-  kind: "abnormal-loss" | "operator-initiated";
-  workOrderId?: number;
-  batchId?: number;
-}): never {
-  throw new BlackenBlockerCreationNotAvailableError(ctx.kind, ctx.workOrderId, ctx.batchId);
 }
 
 // ─── sendToBlackener ──────────────────────────────────────────────────────────
@@ -303,7 +295,8 @@ export async function sendToBlackener(
 export async function receiveFromBlackener(
   workOrderId: number,
   receivedQty: Prisma.Decimal,
-  actingUserId: number
+  actingUserId: number,
+  shortfallOpts?: { shortfallNote: string; shortfallCategory?: "Local" | "Escalated" },
 ): Promise<void> {
   const wo = await prisma.workOrder.findUnique({
     where: { workOrderId },
@@ -344,11 +337,28 @@ export async function receiveFromBlackener(
     : wo.quantity;
 
   if (receivedQty.lt(totalDemand)) {
-    // Abnormal loss: route to Phase 9 blocker seam. No partial complete written.
-    requireBlackenBlocker({
-      kind: "abnormal-loss",
-      ...(isBatch ? { batchId: wo.batchId! } : { workOrderId }),
-    });
+    if (!shortfallOpts?.shortfallNote) throw new ShortfallNoteRequiredError();
+    const leadMember = isBatch ? members[0]! : wo;
+    const leadStep = leadMember.steps.find((s) => s.processType.processCode === BLACKEN_CODE)!;
+    const allStepIds = members.map(
+      (m) => m.steps.find((s) => s.processType.processCode === BLACKEN_CODE)!.workOrderStepId,
+    );
+    await prisma.$transaction(async (tx) => {
+      await holdStepWithShortfall(tx, {
+        entityType: isBatch ? "Batch" : "WorkOrder",
+        entityId: isBatch ? wo.batchId! : workOrderId,
+        processTypeId: leadStep.processTypeId,
+        preBlockerState: leadStep.state as import("@prisma/client").StepState,
+        leadStepId: leadStep.workOrderStepId,
+        allStepIds,
+        goodQty: receivedQty,
+        scrapQty: null,
+        note: shortfallOpts.shortfallNote,
+        category: shortfallOpts.shortfallCategory,
+        userId: actingUserId,
+      });
+    }, { timeout: 30_000 });
+    return;
   }
 
   const blackenReceivedAction = await prisma.auditAction.findUniqueOrThrow({

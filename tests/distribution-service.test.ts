@@ -31,9 +31,9 @@ import {
   DistributionStepNotFoundError,
   DistributionStepNotInStateError,
   ProducingStepNotFoundError,
-  DistributionBlockerCreationNotAvailableError,
   AdjustmentNoteRequiredError,
 } from "@/lib/errors/distribution-errors";
+import { ShortfallNoteRequiredError } from "@/lib/errors/blocker-errors";
 
 const mockPrisma = prisma as any;
 const mockCompleteStep = completeStepAndAdvance as ReturnType<typeof vi.fn>;
@@ -164,20 +164,20 @@ describe("distribute — standalone WO, produced >= demand", () => {
   });
 });
 
-// ─── distribute — shortfall (501 seam) ───────────────────────────────────────
+// ─── distribute — shortfall ───────────────────────────────────────────────────
 
 describe("distribute — shortfall (produced < demand)", () => {
-  it("throws DistributionBlockerCreationNotAvailableError, makes no allocation, no stock change", async () => {
+  it("throws ShortfallNoteRequiredError when no note provided, makes no allocation, no stock change", async () => {
     const wo = makeWO({ quantity: new Prisma.Decimal(10), producedQty: new Prisma.Decimal(7) });
     mockPrisma.workOrder.findUnique.mockResolvedValue(wo);
 
-    await expect(distribute(1, 42)).rejects.toThrow(DistributionBlockerCreationNotAvailableError);
+    await expect(distribute(1, 42)).rejects.toThrow(ShortfallNoteRequiredError);
 
     expect(mockCompleteStep).not.toHaveBeenCalled();
     expect(mockPrisma.part.update).not.toHaveBeenCalled();
   });
 
-  it("shortfall error has statusCode 501", async () => {
+  it("shortfall error has statusCode 422", async () => {
     const wo = makeWO({ quantity: new Prisma.Decimal(10), producedQty: new Prisma.Decimal(7) });
     mockPrisma.workOrder.findUnique.mockResolvedValue(wo);
 
@@ -187,7 +187,7 @@ describe("distribute — shortfall (produced < demand)", () => {
     } catch (e) {
       caught = e;
     }
-    expect((caught as DistributionBlockerCreationNotAvailableError).statusCode).toBe(501);
+    expect((caught as ShortfallNoteRequiredError).statusCode).toBe(422);
   });
 });
 

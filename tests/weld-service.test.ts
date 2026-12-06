@@ -14,8 +14,8 @@ import {
   WONotWeldCandidateError,
   WeldStepNotFoundError,
   WeldStepNotInStateError,
-  WeldBlockerCreationNotAvailableError,
 } from "@/lib/errors/weld-errors";
+import { ShortfallNoteRequiredError } from "@/lib/errors/blocker-errors";
 
 // ─── Mock prisma ──────────────────────────────────────────────────────────────
 
@@ -335,7 +335,7 @@ describe("completeWeld", () => {
     ).rejects.toBeInstanceOf(WeldStepNotInStateError);
   });
 
-  it("throws WeldBlockerCreationNotAvailableError (501) when completedQty < demand (HR7)", async () => {
+  it("throws ShortfallNoteRequiredError when completedQty < demand and no note (HR7)", async () => {
     const { prisma } = await import("@/lib/db/client");
     const { completeWeld } = await import("@/lib/weld/service");
 
@@ -345,7 +345,7 @@ describe("completeWeld", () => {
 
     await expect(
       completeWeld(1, new Prisma.Decimal(3), new Prisma.Decimal(0), 1)
-    ).rejects.toBeInstanceOf(WeldBlockerCreationNotAvailableError);
+    ).rejects.toBeInstanceOf(ShortfallNoteRequiredError);
   });
 
   it("completes when completedQty equals demand", async () => {

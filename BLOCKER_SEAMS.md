@@ -10,15 +10,11 @@ Phase 9 wires a checklist rather than re-deriving each lens cold.
 
 - **blockMachining, operator-initiated** ✅ WIRED (WS3 Prompt 3a): Block button in Machining
   lens calls shared `BlockDialog` → `POST /api/v1/blockers`. `blockMachining` function and
-  per-lens `/block` route deleted; `requireMachiningBlocker` seam retained for shortfall.
-- **completeMachining, standalone WO under-demand** (goodQty < demand → complete-with-
-  shortfall + under-production blocker): must write a partial completion and create the
-  standard under-production blocker. Currently throws the guarded seam error without writing any state.
-  Seam: `lib/machining/service.ts`, `requireMachiningBlocker` via `completeMachining` under-demand branch.
-- **completeMachining, batch under-satisfaction** (batch total good < total demand): batch
-  blocks as a unit; member-satisfaction allocation and shortfall handling DEFERRED ENTIRELY
-  to Phase 9 — resolution needs WO Split + Batch Adjustment.
-  Seam: `lib/machining/service.ts`, `requireMachiningBlocker` via `completeMachining` (batch) under-demand branch.
+  per-lens `/block` route deleted.
+- **completeMachining, standalone WO under-demand** ✅ WIRED (WS3 Prompt 4): `holdStepWithShortfall`
+  called; step stays Blocked with partial `completedQty`; `requireMachiningBlocker` removed.
+- **completeMachining, batch under-satisfaction** ✅ WIRED (WS3 Prompt 4): batch-level shortfall
+  blocker; quantities off lead member; `requireMachiningBlocker` removed.
 - **candidacy filter** ✅ WIRED (WS3 Prompt 3a): `Blocked` added to `PIPELINE_STEP_STATES`.
 
 ---
@@ -27,11 +23,9 @@ Phase 9 wires a checklist rather than re-deriving each lens cold.
 
 - **blockBlacken, operator-initiated** ✅ WIRED (WS3 Prompt 3a): Block button in Blacken
   lens calls shared `BlockDialog` → `POST /api/v1/blockers`. `blockBlacken` and per-lens
-  `/block` route deleted; `requireBlackenBlocker` retained for abnormal-loss path.
-- **receiveFromBlackener, abnormal-loss** (receivedQty < sentQty — chemical process loss
-  beyond tolerance): must write a partial completion and create an abnormal-loss blocker.
-  Currently throws the guarded seam error without writing any state.
-  Seam: `lib/blacken/service.ts`, `requireBlackenBlocker` via `receiveFromBlackener` under-demand branch.
+  `/block` route deleted.
+- **receiveFromBlackener, abnormal-loss** ✅ WIRED (WS3 Prompt 4): `holdStepWithShortfall` called
+  when receivedQty < sentQty; `requireBlackenBlocker` removed. No scrap qty for blacken.
 - **candidacy filter** ✅ WIRED (WS3 Prompt 3a): `Blocked` added to `PIPELINE_STEP_STATES`.
 
 ---
@@ -49,44 +43,33 @@ Phase 9 wires a checklist rather than re-deriving each lens cold.
 
 - **blockPrint3D, operator-initiated** ✅ WIRED (WS3 Prompt 3a): Block button in 3D Print
   lens calls shared `BlockDialog` → `POST /api/v1/blockers`. `blockPrint3D` and per-lens
-  `/block` route deleted; `requirePrint3DBlocker` retained for shortfall paths.
-- **completePrint3D, standalone WO under-demand** (goodQty < demand → complete-with-shortfall
-  + under-production blocker): must write a partial completion and create the standard
-  under-production blocker. Currently throws the guarded seam error without writing any state.
-  Seam: `lib/print-3d/service.ts`, `requirePrint3DBlocker` via `completePrint3D` under-demand branch.
-- **completePrint3D, batch under-satisfaction** (batch total good < total demand): batch blocks
-  as a unit; member-satisfaction allocation and shortfall handling DEFERRED ENTIRELY to Phase 9.
-  Seam: `lib/print-3d/service.ts`, `requirePrint3DBlocker` via `completePrint3D` (batch) under-demand branch.
+  `/block` route deleted.
+- **completePrint3D, standalone WO under-demand** ✅ WIRED (WS3 Prompt 4): `holdStepWithShortfall`
+  called; step stays Blocked with partial `completedQty`; `requirePrint3DBlocker` removed.
+- **completePrint3D, batch under-satisfaction** ✅ WIRED (WS3 Prompt 4): batch-level shortfall
+  blocker; quantities off lead member; `requirePrint3DBlocker` removed.
 - **candidacy filter** ✅ WIRED (WS3 Prompt 3a): `Blocked` added to `PIPELINE_STEP_STATES`.
 
 ---
 
 ## Distribution (Phase 8 → Phase 9 ✅)
 
-- **blockDistribution, operator-initiated** (shortfall seam — not an operator-initiated block):
-  Distribution Block button remains disabled (tooltip: "Shortfall — blocker creation available
-  in Phase 9"). The distribution Block is triggered by the shortfall path in `distribute()`,
-  not by an operator button. `requireDistributionBlocker` retained as seam.
-- **distribute(), shortfall** (totalProduced < totalDemand): must write a partial completion and
-  create an under-production blocker. Currently throws the guarded seam error without writing any state.
-  Seam: `lib/distribution/service.ts`, `requireDistributionBlocker` via `distribute` shortfall branch.
+- **distribute(), shortfall** ✅ WIRED (WS3 Prompt 4): `holdStepWithShortfall` called when
+  totalProduced < totalDemand; `requireDistributionBlocker` removed. Shortfall button enabled
+  in UI (amber button "Distribute (shortfall)"); shortfall note required; block button hidden
+  for shortfall rows (operator-initiated block not applicable for distribution shortfall).
 - **candidacy filter** ✅ WIRED (WS3 Prompt 3a): `Blocked` added to candidacy filter
   (`state: { in: ["Ready", "Blocked"] }`).
 
 ---
 
-## Receiving (Phase 7)
+## Receiving (Phase 7 → Phase 9 ✅)
 
-- **markReceived, Short branch** (received < ordered, nothing further coming):
-  must complete the Receive step with CompletedQty < Demand and create the
-  standard HR7 under-demand blocker. Currently throws the guarded seam error.
-  Seam: `lib/receiving/service.ts`, `markReceived`.
+- **markReceived, Short branch** ✅ WIRED (WS3 Prompt 4): `holdStepWithShortfall` called;
+  step stays Blocked with partial `completedQty`; note required. `BlockerCreationNotAvailableError` removed.
 - **Receive "Blocked" escape-hatch** (damage/delay, no receipt event): must
-  create a blocker from Ready/Started with no qty. Not yet surfaced.
-  Seam: service + Cycle 4 card/panel action.
-- **UI (Cycle 4):** the forced downward-entry choice offers Partial only until
-  the Short seam is wired; the Blocked action is absent until then.
-- **Trigger:** Phase 9 blocker subsystem lands.
+  create a blocker from Ready/Started with no qty. Not yet surfaced — deferred.
+- **UI (Cycle 4):** Short seam is now wired; note field enabled for Short intent.
 
 ---
 
@@ -94,11 +77,9 @@ Phase 9 wires a checklist rather than re-deriving each lens cold.
 
 - **blockWeld, operator-initiated** ✅ WIRED (WS3 Prompt 3a): Block button in Weld lens
   calls shared `BlockDialog` → `POST /api/v1/blockers`. `blockWeld` and per-lens `/block`
-  route deleted; `WeldBlockerCreationNotAvailableError` throw in `completeWeld` retained for shortfall.
-- **completeWeld, standalone WO under-demand** (goodQty < demand → complete-with-shortfall +
-  under-production blocker): must write a partial completion and create the standard
-  under-production blocker. Currently throws the guarded seam error without writing any state.
-  Seam: `lib/weld/service.ts`, `WeldBlockerCreationNotAvailableError` via `completeWeld` under-demand branch.
+  route deleted.
+- **completeWeld, standalone WO + batch under-demand** ✅ WIRED (WS3 Prompt 4):
+  `holdStepWithShortfall` called; step stays Blocked; `WeldBlockerCreationNotAvailableError` removed.
 - **candidacy filter**: `Blocked` was already included in `getWeldViewData` from Phase 8.
 
 ---
@@ -121,11 +102,9 @@ pattern is already correct — there simply won't be any rows.
 
 - **blockAssembly, operator-initiated** ✅ WIRED (WS3 Prompt 3a): Block button in Assembly
   lens calls shared `BlockDialog` → `POST /api/v1/blockers`. `blockAssembly` and per-lens
-  `/block` route deleted; `AssemblyBlockerCreationNotAvailableError` throw in `completeAssembly` retained for shortfall.
-- **completeAssembly, under-demand** (completedQty < demand → complete-with-shortfall + under-
-  production blocker): must write a partial completion and create the standard under-production
-  blocker. Currently throws the guarded seam error without writing any state.
-  Seam: `lib/assembly/service.ts`, `completeAssembly` under-demand branch.
+  `/block` route deleted.
+- **completeAssembly, standalone WO + batch under-demand** ✅ WIRED (WS3 Prompt 4):
+  `holdStepWithShortfall` called; step stays Blocked; `AssemblyBlockerCreationNotAvailableError` removed.
 - **candidacy filter**: `Blocked` was already included in `getAssemblyViewData` from Phase 8.
 
 ---

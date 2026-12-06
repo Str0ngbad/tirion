@@ -434,7 +434,7 @@ detail live in `receiving_lens_spec.md`):
 |----------|----------------------|----------------------|-------|
 | Full | Received ≥ ordered | Step → Complete; CompletedQty = accepted arrived qty | HR7 passes (CompletedQty ≥ Demand). Standard completion |
 | Partial | Received < ordered; more expected | Step stays incomplete (Awaiting); sub-status Partial | **Invariant:** CompletedQty is written ONLY at step completion — never during the Partial hold. It stays null while the step is incomplete, keeping HR7 dormant. `SupplyOrderLine.receivedQty` accrues. The WO holds ONE state — never split across received/unreceived portions |
-| Short | Received < ordered; nothing further coming | Step → Complete; CompletedQty = accepted arrived qty (< Demand) | HR7 fires automatically: CompletedQty < Demand → standard under-demand blocker created. Row holds in Blocked pending resolution per Object 4. Resolution types: Cleared, WO Split, Routing Rollback. Demand Adjustment is Rev 2 |
+| Short | Received < ordered; nothing further coming | Step → **Blocked**; CompletedQty = accepted arrived qty (< Demand) | Shortfall blocker created (`holdStepWithShortfall`); `preBlockerState` = step's state before the attempt. Step holds in Blocked (NOT Complete); downstream stays Waiting. `shortfallNote` required. Resolution types: Cleared, WO Split, Routing Rollback. Demand Adjustment is Rev 2 |
 | Overage | Received > ordered | Step → Complete; CompletedQty = accepted arrived qty (≥ Demand) | HR7 passes. No blocker, no flag. Excess routes to stock at Distribution per existing over-production handling (Object 4) |
 
 **Blocked without a receipt event.** Blocked is reachable at the Receive step

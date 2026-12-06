@@ -9,6 +9,8 @@ type RouteParams = { params: Promise<{ id: string }> };
 const DistributeBodySchema = z.object({
   confirmedProducedQty: z.number().positive().optional(),
   adjustmentNote: z.string().min(1).max(500).optional(),
+  shortfallNote: z.string().min(1).max(500).optional(),
+  shortfallCategory: z.enum(["Local", "Escalated"]).optional(),
 });
 
 export async function POST(request: NextRequest, { params }: RouteParams) {
@@ -23,7 +25,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    let opts: { confirmedProducedQty?: number; adjustmentNote?: string } = {};
+    let opts: { confirmedProducedQty?: number; adjustmentNote?: string; shortfallNote?: string; shortfallCategory?: "Local" | "Escalated" } = {};
     const contentType = request.headers.get("content-type") ?? "";
     if (contentType.includes("application/json")) {
       const rawBody = await request.json().catch(() => ({}));

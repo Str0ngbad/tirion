@@ -36,6 +36,8 @@ export type AssemblyRowWire = {
   priority: number | null;
   dueDate: string | null;  // ISO
   startedAt: string | null; // ISO
+  stepCompletedQty: string | null;
+  stepScrapQty: string | null;
   indicators: { type: "red" | "yellow" | "amber"; label: string }[];
   children: AssemblyChildItemWire[];
 };
@@ -93,11 +95,11 @@ export function useStartAssembly() {
 
 export function useCompleteAssembly() {
   const qc = useQueryClient();
-  return useMutation<void, Error, { workOrderId: number; completedQty: number; scrapQty: number }>({
-    mutationFn: ({ workOrderId, completedQty, scrapQty }) =>
+  return useMutation<void, Error, { workOrderId: number; completedQty: number; scrapQty: number; shortfallNote?: string; shortfallCategory?: "Local" | "Escalated" }>({
+    mutationFn: ({ workOrderId, completedQty, scrapQty, shortfallNote, shortfallCategory }) =>
       apiFetch(`/api/v1/assembly/wos/${workOrderId}/complete`, {
         method: "POST",
-        body: JSON.stringify({ completedQty, scrapQty }),
+        body: JSON.stringify({ completedQty, scrapQty, shortfallNote, shortfallCategory }),
       }),
     onSuccess: (_, { workOrderId }) => {
       invalidateAssemblyAndPanel(qc, workOrderId);

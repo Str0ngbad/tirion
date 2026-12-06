@@ -44,6 +44,9 @@ export type Print3DRow = {
   materialEta: Date | null;
   purchaseStepState: StepState | null;
   receiveStepState: StepState | null;
+  // Partial quantities recorded from a prior shortfall (null if no prior shortfall)
+  stepCompletedQty: Decimal | null;
+  stepScrapQty: Decimal | null;
   // Routing
   routingSteps: RoutingStep[];
   // Indicators

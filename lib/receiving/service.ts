@@ -4,6 +4,8 @@ import { deriveBatchPriority, deriveBatchDueDate } from "@/lib/work-orders/prior
 import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
 import { effectivePlanned } from "@/lib/work-orders/planned-quantity";
 import { stampStaged, stampStagedFields } from "@/lib/work-orders/step-distribution";
+import { holdStepWithShortfall } from "@/lib/blockers/service";
+import { ShortfallNoteRequiredError } from "@/lib/errors/blocker-errors";
 import {
   WONotFoundError,
   NothingToStageError,
@@ -14,7 +16,6 @@ import {
   SupplyOrderLineNotFoundError,
   SupplyOrderLineNoAllocationError,
   InvalidReceivingIntentError,
-  BlockerCreationNotAvailableError,
 } from "@/lib/errors/receiving-errors";
 import type { ReceivingRow, SupplyOrderHeader, LineStatus, ReceiveReason } from "./types";
 
@@ -316,10 +317,24 @@ export async function markReceived(
     );
   }
 
-  // ── Short: guarded seam (Phase 9) ───────────────────────────────────────────
+  // ── Short ────────────────────────────────────────────────────────────────────
   if (intent === "Short") {
-    // Phase 9: wire HR7 under-demand blocker — see BLOCKER_SEAMS.md
-    throw new BlockerCreationNotAvailableError(workOrderId);
+    if (!note?.trim()) throw new ShortfallNoteRequiredError();
+    await prisma.$transaction(async (tx) => {
+      await holdStepWithShortfall(tx, {
+        entityType: "WorkOrder",
+        entityId: workOrderId,
+        processTypeId: receiveStep.processTypeId,
+        preBlockerState: receiveStep.state as import("@prisma/client").StepState,
+        leadStepId: receiveStep.workOrderStepId,
+        allStepIds: [receiveStep.workOrderStepId],
+        goodQty: receivedQty,
+        scrapQty: null,
+        note: note.trim(),
+        userId: actingUserId,
+      });
+    }, { timeout: 30_000 });
+    return;
   }
 
   // ── Partial ─────────────────────────────────────────────────────────────────

@@ -41,14 +41,18 @@ export function useDistribute() {
       workOrderId,
       confirmedProducedQty,
       adjustmentNote,
+      shortfallNote,
+      shortfallCategory,
     }: {
       workOrderId: number;
       confirmedProducedQty?: number;
       adjustmentNote?: string;
+      shortfallNote?: string;
+      shortfallCategory?: "Local" | "Escalated";
     }) => {
       await apiFetch(`/api/v1/distribution/wos/${workOrderId}/distribute`, {
         method: "POST",
-        body: JSON.stringify({ confirmedProducedQty, adjustmentNote }),
+        body: JSON.stringify({ confirmedProducedQty, adjustmentNote, shortfallNote, shortfallCategory }),
       });
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["distribution"] }),

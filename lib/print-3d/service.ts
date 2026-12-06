@@ -3,12 +3,13 @@ import { prisma } from "@/lib/db/client";
 import { deriveBatchPriority, deriveBatchDueDate } from "@/lib/work-orders/priority";
 import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
 import { effectivePlanned } from "@/lib/work-orders/planned-quantity";
+import { holdStepWithShortfall } from "@/lib/blockers/service";
+import { ShortfallNoteRequiredError } from "@/lib/errors/blocker-errors";
 import {
   WONot3DPrintCandidateError,
   Print3DStepNotFoundError,
   Print3DStepNotInStateError,
   Print3DOperatorNotFoundError,
-  Print3DBlockerCreationNotAvailableError,
 } from "@/lib/errors/print-3d-errors";
 import type { Print3DRow } from "./types";
 import type { StepState } from "@/lib/types/step-state";
@@ -113,6 +114,8 @@ export async function getPrint3DViewData(): Promise<Print3DRow[]> {
         .filter((id): id is number => id !== undefined),
       processState: print3dStep.state,
       startedAt: print3dStep.startedAt ?? null,
+      stepCompletedQty: print3dStep.completedQty ?? null,
+      stepScrapQty: print3dStep.scrapQty ?? null,
       operatorDisplayName: print3dStep.assignedUser?.displayName ?? null,
       assignedUserId: print3dStep.assignedUser?.userId ?? null,
       materialAllocated: first.supplyOrderAllocations.length > 0,
@@ -147,6 +150,8 @@ export async function getPrint3DViewData(): Promise<Print3DRow[]> {
       print3dStepIds: [print3dStep.workOrderStepId],
       processState: print3dStep.state,
       startedAt: print3dStep.startedAt ?? null,
+      stepCompletedQty: print3dStep.completedQty ?? null,
+      stepScrapQty: print3dStep.scrapQty ?? null,
       operatorDisplayName: print3dStep.assignedUser?.displayName ?? null,
       assignedUserId: print3dStep.assignedUser?.userId ?? null,
       materialAllocated: wo.supplyOrderAllocations.length > 0,
@@ -192,16 +197,6 @@ function deriveMaterialEta(wo: WOWithAllocations): Date | null {
     if (line.supplyOrder.expectedEta) return line.supplyOrder.expectedEta;
   }
   return null;
-}
-
-// ─── requirePrint3DBlocker (Phase 9 seam) ────────────────────────────────────
-
-function requirePrint3DBlocker(ctx: {
-  kind: "under-production" | "operator-initiated";
-  workOrderId?: number;
-  batchId?: number;
-}): never {
-  throw new Print3DBlockerCreationNotAvailableError(ctx.kind, ctx.workOrderId, ctx.batchId);
 }
 
 // ─── startPrint3D ─────────────────────────────────────────────────────────────
@@ -293,7 +288,8 @@ export async function completePrint3D(
   workOrderId: number,
   completedQty: Prisma.Decimal,
   scrapQty: Prisma.Decimal,
-  actingUserId: number
+  actingUserId: number,
+  shortfallOpts?: { shortfallNote: string; shortfallCategory?: "Local" | "Escalated" },
 ): Promise<void> {
   const wo = await prisma.workOrder.findUnique({
     where: { workOrderId },
@@ -334,10 +330,28 @@ export async function completePrint3D(
     : wo.quantity;
 
   if (completedQty.lt(totalDemand)) {
-    requirePrint3DBlocker({
-      kind: "under-production",
-      ...(isBatch ? { batchId: wo.batchId! } : { workOrderId }),
-    });
+    if (!shortfallOpts?.shortfallNote) throw new ShortfallNoteRequiredError();
+    const leadMember = isBatch ? members[0]! : wo;
+    const leadStep = leadMember.steps.find((s) => s.processType.processCode === PRINT_3D_CODE)!;
+    const allStepIds = members.map(
+      (m) => m.steps.find((s) => s.processType.processCode === PRINT_3D_CODE)!.workOrderStepId,
+    );
+    await prisma.$transaction(async (tx) => {
+      await holdStepWithShortfall(tx, {
+        entityType: isBatch ? "Batch" : "WorkOrder",
+        entityId: isBatch ? wo.batchId! : workOrderId,
+        processTypeId: leadStep.processTypeId,
+        preBlockerState: leadStep.state as import("@prisma/client").StepState,
+        leadStepId: leadStep.workOrderStepId,
+        allStepIds,
+        goodQty: completedQty,
+        scrapQty,
+        note: shortfallOpts.shortfallNote,
+        category: shortfallOpts.shortfallCategory,
+        userId: actingUserId,
+      });
+    }, { timeout: 30_000 });
+    return;
   }
 
   const print3dCompletedAction = await prisma.auditAction.findUniqueOrThrow({
