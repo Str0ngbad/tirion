@@ -123,7 +123,9 @@ export async function recomputeAssemblyFirstStepReadiness(
 // immediately promotes the lowest step of each to Ready via deriveReadyAfterCompletion.
 // This is the single point where "becoming Open" and "first step becomes actionable"
 // are coupled — callers must NOT write status:"Open" themselves.
-// batchId is intentionally NOT set here; each call site assigns its own batch linkage.
+// batchId is NOT set here. Callers that release WOs into a batch MUST set batchId
+// on those WOs BEFORE calling this function — recomputeAssemblyFirstStepReadiness
+// reads batchId to load all batch members and evaluate readiness as a unit.
 // Ready promotions follow the same no-audit-entry convention as completeStepAndAdvance
 // (system-derived transitions are not individually audited).
 //

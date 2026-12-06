@@ -405,11 +405,13 @@ export async function confirmDraft(
               status: "Planned",
             },
           });
-          await transitionWorkOrdersToOpen(tx, workOrderIds);
+          // batchId must be set BEFORE transitionWorkOrdersToOpen so that
+          // recomputeAssemblyFirstStepReadiness evaluates all batch members together.
           await tx.workOrder.updateMany({
             where: { workOrderId: { in: workOrderIds } },
             data: { batchId: batch.batchId },
           });
+          await transitionWorkOrdersToOpen(tx, workOrderIds);
           await tx.auditLog.create({
             data: {
               entityType: "ProductionBatch",
@@ -473,11 +475,13 @@ export async function confirmDraft(
             where: { batchId: targetBatchId },
             data: { totalQuantity: newTotal },
           });
-          await transitionWorkOrdersToOpen(tx, workOrderIds);
+          // batchId must be set BEFORE transitionWorkOrdersToOpen so that
+          // recomputeAssemblyFirstStepReadiness evaluates all batch members together.
           await tx.workOrder.updateMany({
             where: { workOrderId: { in: workOrderIds } },
             data: { batchId: targetBatchId },
           });
+          await transitionWorkOrdersToOpen(tx, workOrderIds);
           await tx.auditLog.create({
             data: {
               entityType: "ProductionBatch",
@@ -558,11 +562,15 @@ export async function confirmDraft(
             where: { workOrderId: targetWorkOrderId },
             data: { batchId: batch.batchId },
           });
-          await transitionWorkOrdersToOpen(tx, workOrderIds);
+          // targetWorkOrderId's batchId was set above (it's already Open; we're
+          // updating its linkage to the new batch). The incoming workOrderIds also
+          // need batchId set BEFORE transitionWorkOrdersToOpen for the same reason:
+          // recomputeAssemblyFirstStepReadiness must see all batch members at once.
           await tx.workOrder.updateMany({
             where: { workOrderId: { in: workOrderIds } },
             data: { batchId: batch.batchId },
           });
+          await transitionWorkOrdersToOpen(tx, workOrderIds);
           await tx.auditLog.create({
             data: {
               entityType: "ProductionBatch",
