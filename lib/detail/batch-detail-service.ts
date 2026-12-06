@@ -17,6 +17,7 @@ import { buildDistributionProcess } from "./process-builders/distribution";
 import { fetchMachineHistory } from "@/lib/queries/machine-history";
 import type { BatchDetail, DetailRoutingStep } from "./types";
 import { Prisma } from "@prisma/client";
+import { deriveBatchPriority } from "@/lib/work-orders/priority";
 
 const PURCHASE_CODE = "PURCHASE";
 const RECEIVE_CODE = "RECEIVE";
@@ -317,8 +318,12 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
       partName: batch.part.partName,
       totalQuantity: batch.totalQuantity,
       plannedQuantity: batch.plannedQuantity,
-      priority: batch.priority,
-      dueDate: batch.dueDate,
+      // ProductionBatch.priority and .dueDate are stored columns that are never
+      // written — batch priority/dueDate are always derived from members (DECISION_LOG Entry 14).
+      priority: deriveBatchPriority(batch.memberWOs),
+      dueDate: batch.memberWOs
+        .filter((m) => m.status !== "Cancelled" && m.dueDate != null)
+        .reduce<Date | null>((min, m) => (min == null || m.dueDate! < min ? m.dueDate! : min), null),
       lastActivityAt,
       memberWOs: batch.memberWOs.map((m) => ({
         workOrderId: m.workOrderId,
@@ -326,6 +331,7 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
         projectNumber: m.project.projectNumber,
         projectColor: m.project.color,
         dueDate: m.dueDate,
+        priority: m.priority !== null ? Number(m.priority) : null,
       })),
       memberProjectRefs,
       routingSteps,

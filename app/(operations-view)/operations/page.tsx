@@ -55,6 +55,11 @@ import {
 } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuCheckboxItem,
@@ -178,6 +183,63 @@ const COLUMN_SORT_KEY: Partial<Record<string, SortKey>> = {
   projectDueDate: "projectDueDate",
   lastActivity: "lastActivityAt",
 };
+
+// ─── Batch priority cell ──────────────────────────────────────────────────────
+
+type MemberDetail = { workOrderId: number; priority: number | null; projectNumber: string; projectColor: string | null };
+
+function BatchPriorityCell({
+  priority,
+  members,
+  onSave,
+}: {
+  priority: number | null;
+  members: MemberDetail[];
+  onSave: (workOrderId: number, priority: number | null) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="text-xs tabular-nums text-left w-full"
+          title={`Most urgent of ${members.length} member${members.length !== 1 ? "s" : ""}`}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {priority != null ? formatPriority(priority) : <span className="text-muted-foreground/40">—</span>}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="w-64 p-2 space-y-1" align="start">
+        <div className="text-xs font-medium text-muted-foreground mb-2">
+          Member priorities ({members.length})
+        </div>
+        <div className="space-y-1">
+          {members.map((m) => (
+            <div key={m.workOrderId} className="flex items-center gap-2">
+              <span
+                className="inline-block w-2.5 h-2.5 rounded-full flex-shrink-0"
+                style={{ backgroundColor: m.projectColor ?? undefined }}
+              />
+              <span className="text-xs text-muted-foreground w-20 flex-shrink-0">
+                {m.projectNumber}
+              </span>
+              <span className="text-xs text-muted-foreground flex-shrink-0">WO-{m.workOrderId}</span>
+              <div className="flex-1 min-w-0">
+                <PriorityEditCell
+                  workOrderId={m.workOrderId}
+                  priority={m.priority}
+                  isTerminal={false}
+                  onSave={(woId, p) => { onSave(woId, p); }}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
 
 // ─── Current Step cell ────────────────────────────────────────────────────────
 
@@ -899,11 +961,20 @@ function OperationsContent() {
           );
 
         case "priority":
+          if (row.kind === "Batch") {
+            return (
+              <BatchPriorityCell
+                priority={row.priority}
+                members={row.memberDetails}
+                onSave={handlePriorityChange}
+              />
+            );
+          }
           return (
             <PriorityEditCell
               workOrderId={row.memberWorkOrderIds[0]!}
               priority={row.priority}
-              isTerminal={false}
+              isTerminal={row.status === "Complete"}
               onSave={handlePriorityChange}
             />
           );

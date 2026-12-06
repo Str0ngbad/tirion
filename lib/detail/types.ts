@@ -303,6 +303,7 @@ export type BatchWOLayerData = {
     projectNumber: string;
     projectColor: string | null;
     dueDate: Date | null;
+    priority: number | null;
   }>;
   memberProjectRefs: Array<{ projectNumber: string; projectColor: string | null }>;
   routingSteps: DetailRoutingStep[];

@@ -21,9 +21,30 @@ export function VendorEditCell({ workOrderId, vendorId, vendorName, routingGrid,
   const [open, setOpen] = useState(false);
   const { data: vendors } = useVendors({ active: "true" });
 
-  const hasPurchaseStep = routingGrid.some(
-    (s) => s.processCode === "PURCHASE" && s.state !== "Complete" && s.state !== "Skipped"
-  );
+  const purchaseStep = routingGrid.find((s) => s.processCode === "PURCHASE");
+  const purchaseComplete = purchaseStep?.state === "Complete" || purchaseStep?.state === "Skipped";
+  const hasPurchaseStep = purchaseStep != null && !purchaseComplete;
+
+  if (purchaseComplete) {
+    const lockedTitle = "Vendor locked — purchase complete";
+    return vendorName ? (
+      <span
+        className="text-xs truncate cursor-default text-muted-foreground"
+        title={lockedTitle}
+        onClick={(e) => e.stopPropagation()}
+      >
+        🔒 {vendorName}
+      </span>
+    ) : (
+      <span
+        className="text-muted-foreground/40 text-xs cursor-default"
+        title={lockedTitle}
+        onClick={(e) => e.stopPropagation()}
+      >
+        🔒 —
+      </span>
+    );
+  }
 
   if (!hasPurchaseStep) {
     const readOnlyTitle = "No active purchase step — vendor cannot be edited";

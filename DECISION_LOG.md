@@ -234,3 +234,17 @@ via archive (not a time window) is simpler and matches the existing project life
 **Receipt:**
 - Confirmed by owner 2026-12-05
 - `lib/work-orders/step-completion.ts` — `recomputeAssemblyFirstStepReadiness` made batch-aware; now loads batch members and applies allReady logic across all of them
+
+---
+
+## Entry 14 — Priority belongs to Work Orders, not batches (2026-12-05)
+
+**Decision:** `ProductionBatch.priority` is never written and must not be read. Batch priority is computed on-read as the minimum non-null priority among non-Cancelled member WOs (`deriveBatchPriority`). Same for `ProductionBatch.dueDate` — computed as earliest member `dueDate`. No batch-level override is defined.
+
+**Reasoning:** When a WO is pulled out of a batch (rush order, split, re-shuffle), the remaining members must immediately fall back to their own priorities with no manual reset. A stored batch-level priority breaks this: it would require a cascade write on every member removal, and an override would be semantically ambiguous on a split (which fragment keeps it?). Sub-status, by contrast, is intentionally batch-uniform (it describes the physical batch state) and is a valid cascade write. Due date follows the same analysis as priority: the batch's deadline is the most urgent member deadline, which derives naturally.
+
+**Receipt:**
+- `lib/work-orders/priority.ts` — `deriveBatchPriority` already implemented; file header documents that `ProductionBatch.priority` is unused
+- `lib/detail/batch-detail-service.ts` — fixed to derive priority and dueDate from members instead of reading stored columns
+- `components/lens/priority-edit-cell.tsx` / `app/(operations-view)/operations/page.tsx` — batch-row priority cell made read-only; click opens member-list popover
+
