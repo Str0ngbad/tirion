@@ -241,7 +241,7 @@ export type BatchContextData = {
   batchId: number;
   batchStatus: string;
   memberCount: number;
-  batchPriority: number | null; // MAX priority across non-cancelled members
+  batchPriority: number | null; // most urgent (MIN) across non-Cancelled members
   batchDueDate: Date | null;    // MIN due date across non-cancelled members with a date
   members: Array<{
     workOrderId: number;
