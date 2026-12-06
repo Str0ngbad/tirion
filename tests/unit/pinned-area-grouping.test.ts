@@ -54,11 +54,11 @@ describe("groupBlockersForPinnedArea", () => {
     ];
     const banners = groupBlockersForPinnedArea(rows);
     expect(banners).toHaveLength(1);
-    expect(banners[0].blockerId).toBe(10);
-    expect(banners[0].affectedWoIds).toHaveLength(2);
-    expect(banners[0].affectedWoIds).toContain(1);
-    expect(banners[0].affectedWoIds).toContain(2);
-    expect(banners[0].batchId).toBe(99);
+    expect(banners[0]!.blockerId).toBe(10);
+    expect(banners[0]!.affectedWoIds).toHaveLength(2);
+    expect(banners[0]!.affectedWoIds).toContain(1);
+    expect(banners[0]!.affectedWoIds).toContain(2);
+    expect(banners[0]!.batchId).toBe(99);
   });
 
   it("sorts Open before PendingResolution", () => {
@@ -67,8 +67,8 @@ describe("groupBlockersForPinnedArea", () => {
       makeRow(2, 20, { status: "Open", createdAt: "2026-01-02T00:00:00.000Z" }),
     ];
     const banners = groupBlockersForPinnedArea(rows);
-    expect(banners[0].status).toBe("Open");
-    expect(banners[1].status).toBe("PendingResolution");
+    expect(banners[0]!.status).toBe("Open");
+    expect(banners[1]!.status).toBe("PendingResolution");
   });
 
   it("sorts by createdAt within same status (oldest first)", () => {
@@ -77,8 +77,8 @@ describe("groupBlockersForPinnedArea", () => {
       makeRow(2, 20, { status: "Open", createdAt: "2026-01-01T00:00:00.000Z" }),
     ];
     const banners = groupBlockersForPinnedArea(rows);
-    expect(banners[0].blockerId).toBe(20); // older
-    expect(banners[1].blockerId).toBe(10);
+    expect(banners[0]!.blockerId).toBe(20); // older
+    expect(banners[1]!.blockerId).toBe(10);
   });
 
   it("filters to visibleRowIds when provided", () => {
@@ -86,7 +86,7 @@ describe("groupBlockersForPinnedArea", () => {
     const visible = new Set([1]);
     const banners = groupBlockersForPinnedArea(rows, visible);
     expect(banners).toHaveLength(1);
-    expect(banners[0].blockerId).toBe(10);
+    expect(banners[0]!.blockerId).toBe(10);
   });
 
   it("includes banner for WO not in visible set even if batch partner is visible (each row is independent)", () => {
@@ -99,6 +99,6 @@ describe("groupBlockersForPinnedArea", () => {
     const banners = groupBlockersForPinnedArea(rows, visible);
     // Only WO 1 passed the filter; still one banner but only WO 1 in affectedWoIds
     expect(banners).toHaveLength(1);
-    expect(banners[0].affectedWoIds).toEqual([1]);
+    expect(banners[0]!.affectedWoIds).toEqual([1]);
   });
 });

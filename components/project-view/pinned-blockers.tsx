@@ -33,7 +33,7 @@ function PinnedBanner({
 
   function handleClick() {
     if (onScrollToWo && banner.affectedWoIds.length > 0) {
-      onScrollToWo(banner.affectedWoIds[0]);
+      onScrollToWo(banner.affectedWoIds[0]!);
     }
   }
 

@@ -7,6 +7,7 @@ import {
   loadManagementWoRows,
   type ManagementWORow,
   type ManagementWoLookups,
+  type BlockerEntry,
 } from "@/lib/management-views/wo-rows";
 import {
   deriveBomOrder,
@@ -223,9 +224,9 @@ function buildRow(wo: ManagementWORow, lookups: Lookups): ProjectViewRow {
     dcfWoIds.has(wo.workOrderId) ||
     (wo.batchId != null && dcfBatchIds.has(wo.batchId));
 
-  const rawBlocker =
-    blockerByWoId.get(wo.workOrderId) ??
-    (wo.batchId != null ? blockerByBatchId.get(wo.batchId) : undefined);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const rawBlocker: BlockerEntry | undefined = (blockerByWoId as Map<number, any>).get(wo.workOrderId) ??
+    (wo.batchId != null ? (blockerByBatchId as Map<number, any>).get(wo.batchId) : undefined);
   const blockerSummary: BlockerSummary | null = rawBlocker
     ? {
         blockerId: rawBlocker.blockerId,
