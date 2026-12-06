@@ -354,6 +354,13 @@ STOPPED message by doing the step manually. Modified `project_manifest.md` /
 `project_tracker.md` after the squash are never detritus — `finish` stops if
 they are uncommitted.
 
+**Implementation and commits happen in the main session. Do not fork or delegate
+a prompt's implementation to a sub-agent.** Post-commit maintenance (manifest,
+tracker, deviations) and the self-review are keyed to commits made in the main
+session. A fork agent's commits carry `agent_type=fork` through the hook; since
+the fork skip was only narrowed (not removed) in fix/subagent-hook-skip, the
+safest invariant is: all feature work commits originate from the main session.
+
 **All work is committed on the feature branch BEFORE prep.** If prep stops,
 fix the cause — never stash or move work to get past it. Commit subjects
 describe what landed, not what the prompt proposed.

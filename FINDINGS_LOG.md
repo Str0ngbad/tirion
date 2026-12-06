@@ -3,6 +3,10 @@
 Persistent log of bugs, friction, and findings surfaced during manual or workflow
 testing. Entries survive across sessions and context turnover.
 
+## 2026-12-06 — Process: 390fe1d implemented by fork sub-agent; hooks skipped
+
+- **[PROCESS] 390fe1d feat(blockers): panel blocker section, pinned area, ops blocked visuals — implemented by a forked sub-agent; all post-commit maintenance hooks skipped** — The implementation prompt for WS3 prompt 3b was delegated to a fork sub-agent via the Agent tool. The sub-agent committed directly on the feature branch (correctly) and ran `merge-branch.sh prep + finish` to land the squash on `main`. Because `dispatch.sh` skipped ALL calls with a non-empty `agent_type` (not just `code-reviewer`), every post-commit hook fired from the sub-agent's commits was silently dropped: no review, no manifest/tracker update, no deviation-stub check. The reviewer ran against `3970259` (the commit before 390fe1d) and was flagged OK — not against 390fe1d itself. **Fix:** Narrowed the skip condition in `dispatch.sh` to `agent_type == "code-reviewer"` only (commit on `fix/subagent-hook-skip`). **Catch-up:** Manual review of 390fe1d run post-fix; manifest/tracker regenerated against 390fe1d. **Preventive rule added to CLAUDE.md:** "Implementation and commits happen in the main session. Do not fork or delegate a prompt's implementation to a sub-agent."
+
 ## 2026-12-05 — Process: direct commits to main as "trivial" follow-ups
 
 - **[PROCESS] 73cb990 and e04c062 committed directly to main** — Both were framed as "trivial" one-liner fixups to reviewer findings (73cb990: stale MAX comment; e04c062: OV dueDate/priority consolidation). Neither went through a branch. This is the pattern the CLAUDE.md merge section prohibits: reviewer findings of any severity go on a new branch. The `gate_main_commit` pre-commit gate was added in `chore/main-commit-guard` to block direct commits on `main` going forward. The squash form emitted by `merge-branch.sh prep` (contains "Squash of") is the only allowed path; override: `MAIN_COMMIT_OK=1`.

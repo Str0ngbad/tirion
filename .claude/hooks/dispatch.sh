@@ -6,10 +6,16 @@
 # each call STDIN=$(cat), and only the first one gets the actual payload.
 # Subsequent hooks see empty stdin and never fire their sub-scripts.
 #
-# Sub-agent skip (fix: ac48d26/c519a0f, 2026-12-02):
-#   The reviewer sub-agent's own Bash calls flow through this same hook.
-#   Their stdin JSON carries a non-empty agent_type field. We skip all
-#   maintenance scripts for sub-agent calls — they are not user commits.
+# Sub-agent skip (fix: ac48d26/c519a0f, 2026-12-02; narrowed: fix/subagent-hook-skip):
+#   The reviewer sub-agent (agent_type="code-reviewer") reads and writes files
+#   but never commits; skipping it prevents an infinite review→commit→review
+#   loop. Only "code-reviewer" is skipped — other sub-agent types (fork, Explore,
+#   etc.) CAN make real commits and their post-commit maintenance must run.
+#   The original broad skip (any non-empty agent_type) was introduced when only
+#   the reviewer sub-agent was known; that caused maintenance scripts to be
+#   silently skipped when implementation work was delegated to a fork agent
+#   (observed: 390fe1d, 2026-12-06). Narrowing to code-reviewer restores
+#   correct behavior for fork and other agent types.
 #
 # Anchored commit match (fix: ac48d26/c519a0f, 2026-12-02):
 #   The old `grep -q 'git commit'` matched the string anywhere in the
@@ -31,9 +37,12 @@ echo "  tool_name: $(echo "$STDIN" | jq -r '.tool_name // .tool // "unknown"' 2>
 echo "  agent_type: ${AGENT_TYPE}" >> "$LOG_FILE"
 echo "  command_prefix: $(echo "$COMMAND" | head -c 60)" >> "$LOG_FILE"
 
-# Skip sub-agent calls entirely — they are not user commits.
-if [[ -n "$AGENT_TYPE" ]]; then
-  echo "  result: skipped: sub-agent call" >> "$LOG_FILE"
+# Skip only the reviewer sub-agent — it never commits, and running
+# maintenance scripts for its Bash calls would be a no-op at best and
+# could cause infinite review loops at worst. Other sub-agent types
+# (fork, Explore, etc.) may commit real work and must not be skipped.
+if [[ "$AGENT_TYPE" == "code-reviewer" ]]; then
+  echo "  result: skipped: code-reviewer sub-agent call" >> "$LOG_FILE"
   exit 0
 fi
 
