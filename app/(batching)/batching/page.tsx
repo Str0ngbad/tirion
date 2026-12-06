@@ -84,7 +84,7 @@ function parseData(wire: BatchingViewDataWire): {
         partId: Number(partIdStr),
         partNumber: r.partNumber,
         partName: r.partName,
-        partType: "Part", // service doesn't provide partType; default to Part
+        partType: r.partType,
         demand: Number(r.demand),
         priority: r.priority,
         dueDate: r.dueDate,

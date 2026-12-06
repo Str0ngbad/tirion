@@ -15,7 +15,11 @@ export type WeldChildItemWire = {
 };
 
 export type WeldRowWire = {
+  rowId: string;
+  rowType: "Batch" | "WO";
   workOrderId: number;
+  workOrderIds: number[];
+  batchId: number | null;
   isAssembly: boolean;
   assemblyNumber: string;
   assemblyName: string;

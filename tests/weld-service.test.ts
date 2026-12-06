@@ -103,8 +103,11 @@ function makeWO(opts: {
   } = opts;
   return {
     workOrderId: 1,
+    batchId: null,
     status,
     quantity: new Prisma.Decimal(quantity),
+    cumulativeQty: null,
+    plannedQuantity: null,
     priority: null,
     dueDate: null,
     part: { partType, partNumber: "WLD-001", partName: "Test Weld Assembly" },
@@ -430,6 +433,8 @@ describe("Children-gate cascade — WELD-first Assembly WO (invariants #5/#6)", 
         update: vi.fn().mockResolvedValue({}),
       },
       workOrder: {
+        // Return a standalone WO (no batch) so the batch path is not triggered.
+        findUnique: vi.fn().mockResolvedValue({ batchId: null }),
         findMany: vi.fn().mockResolvedValue(children),
       },
     } as unknown as import("@prisma/client").Prisma.TransactionClient;

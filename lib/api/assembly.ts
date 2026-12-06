@@ -15,7 +15,11 @@ export type AssemblyChildItemWire = {
 };
 
 export type AssemblyRowWire = {
+  rowId: string;
+  rowType: "Batch" | "WO";
   workOrderId: number;
+  workOrderIds: number[];
+  batchId: number | null;
   assemblyNumber: string;
   assemblyName: string;
   componentsComplete: number;

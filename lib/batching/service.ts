@@ -75,7 +75,7 @@ export async function getBatchingViewData(): Promise<BatchingViewData> {
       stockFulfillmentReviewedAt: { not: null },
     },
     include: {
-      part: { select: { partNumber: true, partName: true } },
+      part: { select: { partNumber: true, partName: true, partType: true } },
       project: { select: { projectNumber: true, color: true } },
       routingTemplate: {
         include: {
@@ -164,6 +164,7 @@ export async function getBatchingViewData(): Promise<BatchingViewData> {
       partId: wo.partId,
       partNumber: wo.part.partNumber,
       partName: wo.part.partName,
+      partType: wo.part.partType as "Part" | "Assembly",
       demand: wo.quantity,
       priority: wo.priority !== null ? Number(wo.priority) : null,
       dueDate: wo.dueDate,

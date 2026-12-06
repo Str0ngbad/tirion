@@ -80,9 +80,11 @@ function makeWO(opts: {
   } = opts;
   return {
     workOrderId: 1,
+    batchId: null,
     status,
     quantity: new Prisma.Decimal(quantity),
     cumulativeQty: null,
+    plannedQuantity: null,
     priority: null,
     dueDate: null,
     part: { partType, partNumber: "ASM-001", partName: "Test Assembly" },

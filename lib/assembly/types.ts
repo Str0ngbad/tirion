@@ -23,7 +23,11 @@ export type AssemblyChildItem = {
 };
 
 export type AssemblyRow = {
+  rowId: string;
+  rowType: "Batch" | "WO";
   workOrderId: number;
+  workOrderIds: number[];
+  batchId: number | null;
   // Assembly number and name
   assemblyNumber: string;
   assemblyName: string;

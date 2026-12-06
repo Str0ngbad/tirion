@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
 import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
 import { effectivePlanned } from "@/lib/work-orders/planned-quantity";
+import { deriveBatchPriority } from "@/lib/work-orders/priority";
 import {
   WONotAssemblyCandidateError,
   AssembleStepNotFoundError,
@@ -17,9 +18,27 @@ import type { StepState } from "@/lib/types/step-state";
 
 const ASSEMBLE_CODE = "ASSEMBLE";
 
+const TERMINAL_STEP_STATES = new Set(["Complete", "Skipped"]);
+
 // Pipeline step states shown in the Assembly Lens grid.
 // Waiting = component-readiness planning row (included per spec).
 const PIPELINE_STEP_STATES: StepState[] = ["Waiting", "Ready", "Started", "Blocked"];
+
+// States where a sub-status action is valid.
+const ACTIVE_STEP_STATES = new Set<StepState>(["Ready", "Started"]);
+
+// ─── requireAssemblyBlocker (Phase 9 seam) ───────────────────────────────────
+
+// Single guarded seam for all assembly blocker creation paths. Phase 9 replaces
+// this function's body with real blocker creation. See BLOCKER_SEAMS.md.
+function requireAssemblyBlocker(ctx: {
+  kind: "under-production";
+  workOrderId?: number;
+  batchId?: number;
+}): never {
+  const id = ctx.batchId ?? ctx.workOrderId!;
+  throw new AssemblyBlockerCreationNotAvailableError(id);
+}
 
 // ─── getAssemblyViewData ──────────────────────────────────────────────────────
 
@@ -63,6 +82,7 @@ export async function getAssemblyViewData(): Promise<AssemblyRow[]> {
         select: { flagId: true },
       },
     },
+    orderBy: [{ batchId: "asc" }, { workOrderId: "asc" }],
   });
 
   if (wos.length === 0) return [];
@@ -82,19 +102,14 @@ export async function getAssemblyViewData(): Promise<AssemblyRow[]> {
   const dcfWoIds = new Set(openDcfs.map((d) => d.affectedEntityId));
 
   // Pre-compute cumulative quantity per assembly part across the pipeline.
-  // "Cumulative Qty" = total demand for this assembly part across all pipeline WOs.
   const qtyByPart = new Map<number, Prisma.Decimal>();
   for (const wo of wos) {
     const existing = qtyByPart.get(wo.partId) ?? new Prisma.Decimal(0);
     qtyByPart.set(wo.partId, existing.add(wo.quantity));
   }
 
-  const rows: AssemblyRow[] = wos.map((wo) => {
-    const assembleStep = wo.steps.find((s) => s.processType.processCode === ASSEMBLE_CODE)!;
-    const componentsTotal = wo.childWOs.length;
-    const componentsComplete = wo.childWOs.filter((c) => c.status === "Complete").length;
-
-    const children: AssemblyChildItem[] = wo.childWOs.map((c) => {
+  function buildChildItems(wo: typeof wos[0]): AssemblyChildItem[] {
+    return wo.childWOs.map((c) => {
       const activeStepObj = c.steps.find(
         (s) => s.state !== "Complete" && s.state !== "Skipped"
       );
@@ -109,9 +124,91 @@ export async function getAssemblyViewData(): Promise<AssemblyRow[]> {
         activeStep: activeStepObj?.processType.processName ?? null,
       };
     });
+  }
 
-    return {
+  const rows: AssemblyRow[] = [];
+  const batchGroups = new Map<number, typeof wos>();
+  const standalone: typeof wos = [];
+
+  for (const wo of wos) {
+    if (wo.batchId !== null) {
+      const group = batchGroups.get(wo.batchId) ?? [];
+      group.push(wo);
+      batchGroups.set(wo.batchId, group);
+    } else {
+      standalone.push(wo);
+    }
+  }
+
+  // Build batch rows — one row per batch.
+  for (const [batchId, members] of batchGroups) {
+    const first = members[0]!;
+    const assembleStep = first.steps.find((s) => s.processType.processCode === ASSEMBLE_CODE);
+    if (!assembleStep) continue;
+
+    const totalQty = members.reduce((sum, m) => sum.add(m.quantity), new Prisma.Decimal(0));
+    const priority = deriveBatchPriority(members);
+    const dueDate = members.reduce(
+      (min: Date | null, m) =>
+        m.dueDate === null ? min : min === null ? m.dueDate : m.dueDate < min ? m.dueDate : min,
+      null as Date | null
+    );
+
+    // Aggregate children across all batch members.
+    const allChildren: AssemblyChildItem[] = members.flatMap((m) => buildChildItems(m));
+    const componentsComplete = allChildren.filter((c) => c.status === "Complete").length;
+    const componentsTotal = allChildren.length;
+
+    // Indicators: union across all batch members.
+    const hasBlocker = members.some((m) => blockerWoIds.has(m.workOrderId));
+    const hasReview = members.some((m) => m.assemblerReviewFlags.length > 0);
+    const hasDcf = members.some((m) => dcfWoIds.has(m.workOrderId));
+
+    rows.push({
+      rowId: `B-${batchId}`,
+      rowType: "Batch",
+      workOrderId: first.workOrderId,
+      workOrderIds: members.map((m) => m.workOrderId),
+      batchId,
+      assemblyNumber: first.part.partNumber,
+      assemblyName: first.part.partName,
+      componentsComplete,
+      componentsTotal,
+      assembleStepId: assembleStep.workOrderStepId,
+      assembleStepState: assembleStep.state as StepState,
+      subStatus: assembleStep.subStatus?.subStatusName ?? null,
+      subStatusNote: assembleStep.subStatusNote ?? null,
+      projectId: first.project.projectId,
+      projectNumber: first.project.projectNumber,
+      projectColor: first.project.color ?? null,
+      quantity: totalQty,
+      cumulativeQty: qtyByPart.get(first.partId)!,
+      priority,
+      dueDate,
+      startedAt: assembleStep.startedAt ?? null,
+      indicators: [
+        ...(hasBlocker ? [{ type: "red" as const, label: "Blocker" }] : []),
+        ...(hasReview ? [{ type: "amber" as const, label: "Review" }] : []),
+        ...(hasDcf ? [{ type: "yellow" as const, label: "DCF" }] : []),
+      ],
+      children: allChildren,
+    });
+  }
+
+  // Build standalone WO rows.
+  for (const wo of standalone) {
+    const assembleStep = wo.steps.find((s) => s.processType.processCode === ASSEMBLE_CODE);
+    if (!assembleStep) continue;
+
+    const componentsTotal = wo.childWOs.length;
+    const componentsComplete = wo.childWOs.filter((c) => c.status === "Complete").length;
+
+    rows.push({
+      rowId: `WO-${wo.workOrderId}`,
+      rowType: "WO",
       workOrderId: wo.workOrderId,
+      workOrderIds: [wo.workOrderId],
+      batchId: null,
       assemblyNumber: wo.part.partNumber,
       assemblyName: wo.part.partName,
       componentsComplete,
@@ -128,18 +225,16 @@ export async function getAssemblyViewData(): Promise<AssemblyRow[]> {
       priority: wo.priority !== null ? Number(wo.priority) : null,
       dueDate: wo.dueDate,
       startedAt: assembleStep.startedAt ?? null,
-      // Render order: red (Blocker) → amber (Review) → yellow (DCF).
       indicators: [
         ...(blockerWoIds.has(wo.workOrderId) ? [{ type: "red" as const, label: "Blocker" }] : []),
         ...(wo.assemblerReviewFlags.length > 0 ? [{ type: "amber" as const, label: "Review" }] : []),
         ...(dcfWoIds.has(wo.workOrderId) ? [{ type: "yellow" as const, label: "DCF" }] : []),
       ],
-      children,
-    };
-  });
+      children: buildChildItems(wo),
+    });
+  }
 
   // Sort: readiness-first (Ready/Started before Waiting/Blocked), then priority, then due date.
-  // Spec says "Ready before Waiting"; Started (active work) is treated as equally prominent.
   rows.sort((a, b) => {
     const readyOrder = (s: StepState) => (s === "Ready" || s === "Started" ? 0 : 1);
     const rDiff = readyOrder(a.assembleStepState) - readyOrder(b.assembleStepState);
@@ -163,7 +258,7 @@ export async function getAssemblyViewData(): Promise<AssemblyRow[]> {
 // ─── startAssembly ────────────────────────────────────────────────────────────
 
 // Transitions the Assemble step from Ready → Started. Stamps startedAt.
-// Assembly WOs are always standalone — no batch behavior.
+// Batch: all member Assemble steps. ONE batch-scoped audit entry.
 export async function startAssembly(
   workOrderId: number,
   actingUserId: number
@@ -187,9 +282,24 @@ export async function startAssembly(
 
   const assembleStep = wo.steps.find((s) => s.processType.processCode === ASSEMBLE_CODE);
   if (!assembleStep) throw new AssembleStepNotFoundError(workOrderId);
+
+  // Validate on representative step state (all batch members share the same state by invariant).
   if (assembleStep.state !== "Ready") {
     throw new AssembleStepNotInStateError(workOrderId, assembleStep.state, "Ready");
   }
+
+  const isBatch = wo.batchId !== null;
+  const members = isBatch
+    ? await prisma.workOrder.findMany({
+        where: { batchId: wo.batchId!, status: { not: "Cancelled" } },
+        include: {
+          steps: {
+            include: { processType: { select: { processCode: true } } },
+            orderBy: { stepIndex: "asc" },
+          },
+        },
+      })
+    : [wo as typeof wo];
 
   const assemblyStartedAction = await prisma.auditAction.findUniqueOrThrow({
     where: { actionName: "AssemblyStarted" },
@@ -198,21 +308,39 @@ export async function startAssembly(
   const now = new Date();
 
   await prisma.$transaction(async (tx) => {
-    await tx.workOrderStep.update({
-      where: { workOrderStepId: assembleStep.workOrderStepId },
-      data: { state: "Started", startedAt: now },
-    });
+    for (const member of members) {
+      const memberStep = member.steps.find((s) => s.processType.processCode === ASSEMBLE_CODE);
+      if (!memberStep || TERMINAL_STEP_STATES.has(memberStep.state)) continue;
 
-    await tx.auditLog.create({
-      data: {
-        entityType: "WorkOrderStep",
-        entityId: assembleStep.workOrderStepId,
-        auditActionId: assemblyStartedAction.auditActionId,
-        changedByUserId: actingUserId,
-        previousValue: { state: "Ready" },
-        newValue: { state: "Started", startedAt: now },
-      },
-    });
+      await tx.workOrderStep.update({
+        where: { workOrderStepId: memberStep.workOrderStepId },
+        data: { state: "Started", startedAt: now },
+      });
+    }
+
+    if (isBatch) {
+      await tx.auditLog.create({
+        data: {
+          entityType: "ProductionBatch",
+          entityId: wo.batchId!,
+          auditActionId: assemblyStartedAction.auditActionId,
+          changedByUserId: actingUserId,
+          previousValue: { state: "Ready" },
+          newValue: { state: "Started", startedAt: now, memberCount: members.length },
+        },
+      });
+    } else {
+      await tx.auditLog.create({
+        data: {
+          entityType: "WorkOrderStep",
+          entityId: assembleStep.workOrderStepId,
+          auditActionId: assemblyStartedAction.auditActionId,
+          changedByUserId: actingUserId,
+          previousValue: { state: "Ready" },
+          newValue: { state: "Started", startedAt: now },
+        },
+      });
+    }
   }, { timeout: 30_000 });
 }
 
@@ -220,6 +348,8 @@ export async function startAssembly(
 
 // completedQty >= demand → Started → Complete via completeStepAndAdvance (HR7).
 // completedQty < demand → routes to the Phase 9 blocker seam.
+// scrapQty written at lead member step only. Batch: per-member completedQty = member.quantity.
+// ONE batch-scoped audit entry when batched.
 export async function completeAssembly(
   workOrderId: number,
   completedQty: Prisma.Decimal,
@@ -249,10 +379,29 @@ export async function completeAssembly(
     throw new AssembleStepNotInStateError(workOrderId, assembleStep.state, "Started");
   }
 
-  // HR7: completedQty must meet demand; scrap cannot satisfy demand.
-  if (completedQty.lt(wo.quantity)) {
-    // Under-production: route to the Phase 9 blocker seam.
-    throw new AssemblyBlockerCreationNotAvailableError(workOrderId);
+  const isBatch = wo.batchId !== null;
+  const members = isBatch
+    ? await prisma.workOrder.findMany({
+        where: { batchId: wo.batchId!, status: { not: "Cancelled" } },
+        include: {
+          steps: {
+            include: { processType: { select: { processCode: true } } },
+            orderBy: { stepIndex: "asc" },
+          },
+        },
+      })
+    : [wo as typeof wo];
+
+  // HR7: completedQty must meet total demand; under-production routes to Phase 9 blocker seam.
+  const totalDemand = isBatch
+    ? members.reduce((sum, m) => sum.add(m.quantity), new Prisma.Decimal(0))
+    : wo.quantity;
+
+  if (completedQty.lt(totalDemand)) {
+    requireAssemblyBlocker({
+      kind: "under-production",
+      ...(isBatch ? { batchId: wo.batchId! } : { workOrderId }),
+    });
   }
 
   const assemblyCompletedAction = await prisma.auditAction.findUniqueOrThrow({
@@ -260,35 +409,71 @@ export async function completeAssembly(
   });
 
   await prisma.$transaction(async (tx) => {
-    await completeStepAndAdvance(tx, {
-      workOrderStepId: assembleStep.workOrderStepId,
-      completedQty,
-      scrapQty,
-      clearSubStatus: true,
-      actingUserId,
-    });
+    if (isBatch) {
+      // scrapQty on lead member only (mirrors machining batch-scrap-attribution pattern).
+      for (let i = 0; i < members.length; i++) {
+        const member = members[i]!;
+        const memberStep = member.steps.find((s) => s.processType.processCode === ASSEMBLE_CODE);
+        if (!memberStep || TERMINAL_STEP_STATES.has(memberStep.state)) continue;
 
-    await tx.auditLog.create({
-      data: {
-        entityType: "WorkOrderStep",
-        entityId: assembleStep.workOrderStepId,
-        auditActionId: assemblyCompletedAction.auditActionId,
-        changedByUserId: actingUserId,
-        previousValue: { state: "Started" },
-        newValue: {
-          state: "Complete",
-          completedQty: completedQty.toString(),
-          scrapQty: scrapQty.toString(),
+        await completeStepAndAdvance(tx, {
+          workOrderStepId: memberStep.workOrderStepId,
+          completedQty: member.quantity,
+          scrapQty: i === 0 ? scrapQty : null,
+          clearSubStatus: true,
+          actingUserId,
+        });
+      }
+
+      const leadStep = members[0]!.steps.find((s) => s.processType.processCode === ASSEMBLE_CODE)!;
+      await tx.auditLog.create({
+        data: {
+          entityType: "ProductionBatch",
+          entityId: wo.batchId!,
+          auditActionId: assemblyCompletedAction.auditActionId,
+          changedByUserId: actingUserId,
+          previousValue: { state: "Started" },
+          newValue: {
+            state: "Complete",
+            completedQty: completedQty.toString(),
+            scrapQty: scrapQty.toString(),
+            memberCount: members.length,
+            leadStepId: leadStep.workOrderStepId,
+          },
         },
-      },
-    });
+      });
+    } else {
+      await completeStepAndAdvance(tx, {
+        workOrderStepId: assembleStep.workOrderStepId,
+        completedQty,
+        scrapQty,
+        clearSubStatus: true,
+        actingUserId,
+      });
+
+      await tx.auditLog.create({
+        data: {
+          entityType: "WorkOrderStep",
+          entityId: assembleStep.workOrderStepId,
+          auditActionId: assemblyCompletedAction.auditActionId,
+          changedByUserId: actingUserId,
+          previousValue: { state: "Started" },
+          newValue: {
+            state: "Complete",
+            completedQty: completedQty.toString(),
+            scrapQty: scrapQty.toString(),
+          },
+        },
+      });
+    }
   }, { timeout: 30_000 });
 }
 
 // ─── updateAssemblySubStatus ──────────────────────────────────────────────────
 
-// Sets or clears the sub-status + optional note on the Assemble step.
+// Sets or clears the sub-status + optional note on the Assemble step(s).
 // subStatusId=null clears; note=null clears note.
+// Batch: all non-cancelled members, ONE batch-scoped audit.
 export async function updateAssemblySubStatus(
   workOrderId: number,
   subStatusId: number | null,
@@ -311,8 +496,11 @@ export async function updateAssemblySubStatus(
 
   const assembleStep = wo.steps.find((s) => s.processType.processCode === ASSEMBLE_CODE);
   if (!assembleStep) throw new AssembleStepNotFoundError(workOrderId);
+  if (!ACTIVE_STEP_STATES.has(assembleStep.state as StepState)) {
+    throw new AssembleStepNotInStateError(workOrderId, assembleStep.state, "Ready or Started");
+  }
 
-  // Validate the subStatusId belongs to the ASSEMBLE process (mirrors purchasing service pattern).
+  // Validate the subStatusId belongs to the ASSEMBLE process.
   if (subStatusId !== null) {
     const assembleProcess = await prisma.processType.findUniqueOrThrow({
       where: { processCode: ASSEMBLE_CODE },
@@ -325,29 +513,54 @@ export async function updateAssemblySubStatus(
     }
   }
 
+  const isBatch = wo.batchId !== null;
+  const members = isBatch
+    ? await prisma.workOrder.findMany({
+        where: { batchId: wo.batchId!, status: { not: "Cancelled" } },
+        include: {
+          steps: {
+            include: { processType: { select: { processCode: true } } },
+          },
+        },
+      })
+    : [wo as typeof wo];
+
   const subStatusUpdatedAction = await prisma.auditAction.findUniqueOrThrow({
     where: { actionName: "AssemblySubStatusUpdated" },
   });
 
   await prisma.$transaction(async (tx) => {
-    await tx.workOrderStep.update({
-      where: { workOrderStepId: assembleStep.workOrderStepId },
-      data: {
-        subStatusId: subStatusId ?? null,
-        subStatusNote: note ?? null,
-      },
-    });
+    for (const member of members) {
+      const memberStep = member.steps.find((s) => s.processType.processCode === ASSEMBLE_CODE);
+      if (!memberStep || TERMINAL_STEP_STATES.has(memberStep.state)) continue;
+      await tx.workOrderStep.update({
+        where: { workOrderStepId: memberStep.workOrderStepId },
+        data: { subStatusId: subStatusId ?? null, subStatusNote: note ?? null },
+      });
+    }
 
-    await tx.auditLog.create({
-      data: {
-        entityType: "WorkOrderStep",
-        entityId: assembleStep.workOrderStepId,
-        auditActionId: subStatusUpdatedAction.auditActionId,
-        changedByUserId: actingUserId,
-        previousValue: { subStatusId: assembleStep.subStatusId },
-        newValue: { subStatusId },
-      },
-    });
+    if (isBatch) {
+      await tx.auditLog.create({
+        data: {
+          entityType: "ProductionBatch",
+          entityId: wo.batchId!,
+          auditActionId: subStatusUpdatedAction.auditActionId,
+          changedByUserId: actingUserId,
+          newValue: { subStatusId, note, memberCount: members.length },
+        },
+      });
+    } else {
+      await tx.auditLog.create({
+        data: {
+          entityType: "WorkOrderStep",
+          entityId: assembleStep.workOrderStepId,
+          auditActionId: subStatusUpdatedAction.auditActionId,
+          changedByUserId: actingUserId,
+          previousValue: { subStatusId: assembleStep.subStatusId },
+          newValue: { subStatusId },
+        },
+      });
+    }
   }, { timeout: 30_000 });
 }
 
