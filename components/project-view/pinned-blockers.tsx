@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ShieldAlert, ChevronDown, ChevronUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { formatBlockerStatus } from "@/lib/blockers/service";
 import type { PinnedBlockerBanner } from "@/lib/project-view/pinned-blockers";
 
 type Props = {
@@ -10,10 +11,6 @@ type Props = {
   /** Called when user clicks a banner — scroll the BOM row into view */
   onScrollToWo?: (workOrderId: number) => void;
 };
-
-function statusLabel(status: "Open" | "PendingResolution") {
-  return status === "Open" ? "Open" : "Pending";
-}
 
 function statusClass(status: "Open" | "PendingResolution") {
   return status === "Open"
@@ -46,7 +43,7 @@ function PinnedBanner({
             <span
               className={`inline-flex items-center rounded px-1 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${statusClass(banner.status)}`}
             >
-              {statusLabel(banner.status)}
+              {formatBlockerStatus(banner.status)}
             </span>
             <span className="text-[11px] text-muted-foreground">
               {banner.processName}

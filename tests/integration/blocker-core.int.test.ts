@@ -29,6 +29,7 @@ import {
   BlockerResolvedError,
   BlockerAlreadyPendingError,
   BlockerNotPendingError,
+  BatchMembersDivergedError,
 } from "@/lib/errors/blocker-errors";
 
 describe.skipIf(!process.env.TIRION_TEST_DB)(
@@ -200,7 +201,7 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
 
       const pending = await markPending(blocker.blockerId, { note: "parts on order", userId: adminUserId });
       expect(pending.pendingAt).not.toBeNull();
-      expect(deriveBlockerStatus(pending)).toBe("Pending");
+      expect(deriveBlockerStatus(pending)).toBe("PendingResolution");
 
       const reverted = await revertPending(blocker.blockerId, { note: "parts delayed", userId: adminUserId });
       expect(reverted.pendingAt).toBeNull();
@@ -317,6 +318,87 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
           userId: adminUserId,
         }),
       ).rejects.toThrow(BlockerResolvedError);
+    });
+
+    // ——— Fix 1: batch panel path scopes to Batch (not WO) ————————————————————
+
+    test("createBlocker via member id from batch panel path → entityType=Batch, entityId=batchId", async () => {
+      const project = await createProject(adminUserId);
+      const part = await createPart({ partType: "Part", processCodes: ["WELD"] });
+      const woA = await createWorkOrder({ part, project });
+      const woB = await createWorkOrder({ part, project });
+      const batch = await createBatch([woA, woB]);
+
+      // The batch panel now passes a member's workOrderId (not batchId)
+      const blocker = await createBlocker({
+        workOrderId: woA.workOrderId,
+        note: "batch panel path test",
+        userId: adminUserId,
+      });
+
+      // Service must scope to Batch, not WorkOrder
+      expect(blocker.entityType).toBe("Batch");
+      expect(blocker.entityId).toBe(batch.batchId);
+
+      // No WO-entity blocker should exist for woA or woB
+      const woBlocker = await prisma.blocker.findFirst({
+        where: { entityType: "WorkOrder", entityId: woA.workOrderId },
+      });
+      expect(woBlocker).toBeNull();
+    });
+
+    // ——— OD-9: batch uniformity assertion ————————————————————————————————————
+
+    test("OD-9: createBlocker throws BATCH_MEMBERS_DIVERGED when members are at different steps", async () => {
+      const project = await createProject(adminUserId);
+      // Two-step routing: WELD → ASSEMBLE
+      const part = await createPart({ partType: "Part", processCodes: ["WELD", "ASSEMBLE"] });
+      const woA = await createWorkOrder({ part, project }); // WELD=Ready, ASSEMBLE=Waiting
+      // woB: WELD=Complete so its active step is ASSEMBLE=Waiting (different from woA's WELD=Ready)
+      const woB = await createWorkOrder({
+        part,
+        project,
+        stepStates: { WELD: { state: "Complete" }, ASSEMBLE: { state: "Ready" } },
+      });
+      await createBatch([woA, woB]);
+
+      await expect(
+        createBlocker({ workOrderId: woA.workOrderId, note: "diverged test", userId: adminUserId }),
+      ).rejects.toThrow(BatchMembersDivergedError);
+
+      // No blocker or step changes should have been written
+      const blockers = await prisma.blocker.findMany();
+      expect(blockers).toHaveLength(0);
+    });
+
+    test("OD-9: resolveCleared throws BATCH_MEMBERS_DIVERGED when members have diverged steps", async () => {
+      const project = await createProject(adminUserId);
+      const part = await createPart({ partType: "Part", processCodes: ["WELD"] });
+      const woA = await createWorkOrder({ part, project });
+      const woB = await createWorkOrder({ part, project });
+      await createBatch([woA, woB]);
+
+      // Create blocker normally (uniform batch)
+      const blocker = await createBlocker({
+        workOrderId: woA.workOrderId,
+        note: "setup",
+        userId: adminUserId,
+      });
+
+      // Artificially advance woB's step out of Blocked to simulate divergence
+      await prisma.workOrderStep.updateMany({
+        where: { workOrderId: woB.workOrderId, state: "Blocked" },
+        data: { state: "Ready" },
+      });
+
+      await expect(
+        resolveCleared(blocker.blockerId, {
+          resolutionType: "Cleared",
+          outcomeState: "Ready",
+          note: "resolve",
+          userId: adminUserId,
+        }),
+      ).rejects.toThrow(BatchMembersDivergedError);
     });
 
     test("resolveCleared: exactly one Batch-scoped audit entry for batch blocker", async () => {

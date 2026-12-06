@@ -281,7 +281,7 @@ describe("getWorkOrderDetail", () => {
     });
 
     const result = await getWorkOrderDetail(1001);
-    expect(result.wo.blocker?.status).toBe("Pending Resolution");
+    expect(result.wo.blocker?.status).toBe("PendingResolution");
   });
 
   it("populates batchContext with member count, priority, dueDate, and top members when WO is batched", async () => {

@@ -27,6 +27,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { apiFetch } from "@/lib/api/client";
+import { formatBlockerStatus } from "@/lib/blockers/service";
 import type { DetailBlocker } from "@/lib/detail/types";
 
 type Props = {
@@ -261,17 +262,18 @@ function ResolveDialog({
 
 // ─── Status chip ──────────────────────────────────────────────────────────────
 
-function StatusChip({ status }: { status: "Open" | "Pending Resolution" }) {
-  if (status === "Pending Resolution") {
+function StatusChip({ status }: { status: "Open" | "PendingResolution" }) {
+  const label = formatBlockerStatus(status);
+  if (status === "PendingResolution") {
     return (
       <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400">
-        Pending Resolution
+        {label}
       </span>
     );
   }
   return (
     <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400">
-      Open
+      {label}
     </span>
   );
 }
@@ -384,7 +386,7 @@ export function PanelBlocker({
                 Mark Pending Resolution
               </Button>
             )}
-            {blocker.status === "Pending Resolution" && (
+            {blocker.status === "PendingResolution" && (
               <Button
                 size="sm"
                 variant="outline"
@@ -405,12 +407,13 @@ export function PanelBlocker({
         </div>
       )}
 
-      {/* Create Blocker dialog */}
-      {(workOrderId || batchId) && (
+      {/* Create Blocker dialog — always pass a WorkOrder.workOrderId;
+          the service resolves batched WOs to the Batch entity (Entry 17). */}
+      {workOrderId !== undefined && (
         <BlockDialog
           open={createOpen}
           onOpenChange={setCreateOpen}
-          workOrderId={workOrderId ?? batchId!}
+          workOrderId={workOrderId}
           onSuccess={() => { setCreateOpen(false); refresh(); }}
         />
       )}

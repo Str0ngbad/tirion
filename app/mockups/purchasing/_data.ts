@@ -54,7 +54,7 @@ export type DefinitionChangeFlag = {
 };
 
 export type Blocker = {
-  status: "Open" | "Pending Resolution";
+  status: "Open" | "PendingResolution";
   createdAt: string;
   createdBy: string;
   note: string;

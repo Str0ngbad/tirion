@@ -1088,3 +1088,28 @@ after MACHINE (returns null), MACHINE step missing (returns null).
 Service: lib/assembly/service.ts. Test that open Blockers + open DCFs appear in the
 indicators array (type red/yellow) and that resolved ones are excluded. Borderline
 CRUD view-data, deferred per Rev 1 testing approach. Commit: edfbcc9.
+
+---
+
+## Phase 9 — Blocker panel role gating (Rev 2)
+
+**Type:** Unit / E2E
+**Area:** `components/detail-panel/sections/panel-blocker.tsx`, ADR-016
+**Why deferred:** Role-based access control deferred to Rev 2 (ADR-016). Actions
+currently render for all authenticated users.
+
+### What to test
+
+- Mark Pending Resolution button: visible only to users with `Supervisor` or
+  higher role.
+- Revert to Open button: same gating as Mark Pending.
+- Resolve button: visible only to users with `Supervisor` or higher role.
+- Create Blocker button: visible to all users who can see the panel
+  (gating may be process-type-scoped — clarify in Rev 2 role spec).
+
+### Notes
+
+- ADR-016 defines the Rev 2 role model. When roles ship, these tests should
+  be added as unit tests on the gating helper and E2E tests on the panel render.
+- Current behavior (no gating) is intentional for Rev 1; this entry exists so
+  the gap is not forgotten.

@@ -240,7 +240,7 @@ export async function buildBlocker(
   if (!blocker) return null;
   return {
     blockerId: blocker.blockerId,
-    status: blocker.pendingAt ? "Pending Resolution" : "Open",
+    status: blocker.pendingAt ? "PendingResolution" : "Open",
     note: blocker.note,
     category: blocker.category as "Local" | "Escalated",
     createdAt: blocker.createdAt,

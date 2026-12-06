@@ -104,7 +104,7 @@ describe("deriveBlockerStatus", () => {
   });
 
   test("returns Pending when pendingAt is set and resolvedAt is null", () => {
-    expect(deriveBlockerStatus({ resolvedAt: null, pendingAt: new Date() })).toBe("Pending");
+    expect(deriveBlockerStatus({ resolvedAt: null, pendingAt: new Date() })).toBe("PendingResolution");
   });
 
   test("returns Open when both are null", () => {

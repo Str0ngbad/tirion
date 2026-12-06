@@ -336,6 +336,20 @@ via archive (not a time window) is simpler and matches the existing project life
 
 ---
 
+## Entry 22 — OD-9 resolved: batch fan-out asserts member uniformity (assert-and-fail) (2026-12-06)
+
+**Decision:** OD-9 resolved. `createBlocker` and `resolveCleared` assert, before any fan-out write, that every non-cancelled batch member has the same `stepIndex` and `state` as the triggering WO's target step. If they diverge, the operation throws `409 BATCH_MEMBERS_DIVERGED` listing the diverged member ids, their step index, and their step state. No writes are made.
+
+**Reasoning:** Batch fan-out is predicated on all members being at the same routing position. Fanning out to members at different step indices or states would leave the batch in a physically incoherent state — some steps Blocked at index N, others still at an earlier step. The safe choice is to fail loudly before writing anything and let an operator diagnose the divergence. This matches the "never promote a Waiting member" rule the prompt stated. A diverged batch is an operator error (e.g. two separate block operations racing) and should not be silently healed by the system.
+
+**Receipt:**
+- DECISION_LOG.md — this entry
+- `lib/errors/blocker-errors.ts` — `BatchMembersDivergedError`
+- `lib/blockers/service.ts` — OD-9 assertion in `createBlocker` and `resolveCleared`
+- `tests/integration/blocker-core.int.test.ts` — integration test for diverged batch
+
+---
+
 ## BUILD_ALIGNMENT — Specs owed before later WS3 prompts
 
 Before WS3 Prompt 6 (Return to Stock detail): `return_to_stock_detail_spec.md` must be drafted.
