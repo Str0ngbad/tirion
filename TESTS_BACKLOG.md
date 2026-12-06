@@ -26,6 +26,41 @@ to write it later.
 
 ---
 
+## Phase 7 — Batching confirmDraft: batchId-before-Open ordering (DB integration)
+
+**Type:** Integration (real DB)
+**Area:** `lib/batching/service.ts` — `confirmDraft`, Assembly batch release path
+**Why deferred:** No test-DB integration harness exists for confirmDraft. The existing
+harness (`tests/sanity.test.ts`) is connectivity-only. Building a fixture/seed/teardown
+infrastructure for multi-WO Assembly scenarios with children is a Rev 1.5 task.
+
+### What to test
+
+The ordering fix in commit 1bd53cc ensures `batchId` is written to member WOs BEFORE
+`transitionWorkOrdersToOpen` runs. Without it, `recomputeAssemblyFirstStepReadiness`
+evaluates each Assembly member independently (batchId=null) and a partially-ready batch
+can release with one member Ready and the other Waiting.
+
+### Test outline
+
+1. Create Assembly part, two Assembly WOs as siblings (same part), each with child WOs.
+2. `confirmDraft` to form a new batch with both WOs.
+3. **Case A — partial readiness:** Mark only WO-A's children Complete. Assert both
+   first steps remain Waiting (batch waits for all members).
+4. **Case B — full readiness:** Mark WO-B's children Complete too. Assert both first
+   steps flip to Ready.
+5. **Weld batch:** `startWeld` on one member id → assert both members' Weld steps are
+   Started, one `ProductionBatch`-scoped AuditLog entry.
+
+### Notes
+
+- Commit 1bd53cc has zero regression protection for this correctness fix — the only
+  guard is the comment/contract on `transitionWorkOrdersToOpen`.
+- Same harness gap applies to the add-to-open-batch and merge-open call sites.
+- Prerequisite: a confirmDraft integration harness with seedable Assembly WO trees.
+
+---
+
 ## Entry Template
 
 ```markdown
