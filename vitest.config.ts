@@ -5,6 +5,11 @@ export default defineConfig({
   test: {
     include: ["tests/**/*.test.ts"],
 
+    // Loads dotenv + runs the DB guard before any test-file modules are imported.
+    // Solves the ESM hoisting problem: static imports in test files are hoisted
+    // before the test body, so dotenv must load before module resolution begins.
+    setupFiles: ["tests/integration/_harness/setup.ts"],
+
     // Run tests sequentially, one worker. isolate: true re-evaluates modules
     // per file, preventing vi.mock() factory instances from bleeding between
     // test files. DB state (external) is unaffected — files still run

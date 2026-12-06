@@ -10,7 +10,7 @@
  */
 
 import { prisma } from "./index";
-import type { Part, RoutingTemplateDefinition, Project, WorkOrder, ProductionBatch } from "@prisma/client";
+import type { Part, RoutingTemplateDefinition, Project, WorkOrder, ProductionBatch, StepState } from "@prisma/client";
 
 // — Counter ——————————————————————————————————————————————————————————————————
 
@@ -125,7 +125,7 @@ type CreateWorkOrderOpts = {
   stepStates?: Partial<Record<string, StepOverride>>;
 };
 
-export async function createWorkOrder(opts: CreateWorkOrderOpts): Promise<WorkOrder & { steps: { processCode: string; stepIndex: number; state: string }[] }> {
+export async function createWorkOrder(opts: CreateWorkOrderOpts): Promise<WorkOrder & { steps: { processCode: string; stepIndex: number; state: StepState }[] }> {
   const {
     part,
     project,
@@ -175,7 +175,7 @@ export async function createWorkOrder(opts: CreateWorkOrderOpts): Promise<WorkOr
     orderBy: { stepIndex: "asc" },
   });
 
-  const createdSteps: { processCode: string; stepIndex: number; state: string }[] = [];
+  const createdSteps: { processCode: string; stepIndex: number; state: StepState }[] = [];
   for (const tStep of templateSteps) {
     const override = stepStates[tStep.processType.processCode];
     // Default: first step Ready when Open, all steps Waiting otherwise
@@ -216,8 +216,8 @@ type CreateAssemblyWithChildrenOpts = {
 };
 
 type AssemblyWithChildren = {
-  assemblyWo: WorkOrder & { steps: { processCode: string; stepIndex: number; state: string }[] };
-  childWos: (WorkOrder & { steps: { processCode: string; stepIndex: number; state: string }[] })[];
+  assemblyWo: WorkOrder & { steps: { processCode: string; stepIndex: number; state: StepState }[] };
+  childWos: (WorkOrder & { steps: { processCode: string; stepIndex: number; state: StepState }[] })[];
   assemblyPart: Part & { routingTemplateDefinitionId: number | null };
   childPart: Part & { routingTemplateDefinitionId: number | null };
 };

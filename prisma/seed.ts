@@ -133,9 +133,11 @@ async function seedAuditActions() {
     { actionName: "WOAddedToOpenBatch", category: "Batch", description: "Unreleased candidate WO confirmed into an existing Open batch (distinct from BatchCreated which covers new batch creation)" },
     { actionName: "SingletonConfirmed", category: "Batch", description: "Singleton WO confirmed standalone — no batch created, WOStatus transitions Unreleased → Open" },
 
-    // Blocker (3)
+    // Blocker (5)
     { actionName: "BlockerCreated", category: "Blocker", description: "Blocker created on a WO or Batch" },
-    { actionName: "BlockerPending", category: "Blocker", description: "Blocker transitioned to Pending Resolution" },
+    { actionName: "BlockerMarkedPending", category: "Blocker", description: "Blocker transitioned to Pending Resolution" },
+    { actionName: "BlockerPendingReverted", category: "Blocker", description: "Blocker Pending Resolution status reverted to Open" },
+    { actionName: "BlockerPending", category: "Blocker", description: "Legacy alias — superseded by BlockerMarkedPending; kept for seed idempotency" },
     { actionName: "BlockerResolved", category: "Blocker", description: "Blocker resolved with type (Cleared, BatchAdjustment, RoutingRollback, WOSplit)" },
 
     // Project (10)

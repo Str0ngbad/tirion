@@ -322,6 +322,7 @@ model Blocker {
   processTypeId    Int               // which step is blocked
   category         BlockerCategory   @default(Local)
   preBlockerState  StepState         // captured at creation; surfaces as suggested default on Cleared resolution
+  note             String            // creation note — required (BLK-1)
   createdByUserId  Int
   createdAt        DateTime          @default(now())
   pendingAt        DateTime?         // set when transitioned to Pending Resolution
