@@ -95,15 +95,6 @@ marked resolved and removed.
 
 ---
 
-## OD-6 — "Open in Batch Editor" / active-batch editing destination
-
-- **Trigger:** Phase 9 close patch-back pass (workstream 6 per BUILD_ROADMAP.md Phase 9).
-- **What's being decided:** Where the "Open in Batch Editor" navigation link from Project View's Batch Context panel should route — no Batch Editor surface exists in Rev 1, and the link was removed from Project View scope pending this decision. The underlying intent is editing or creating active batches (distinct from initial production planning in the Batching Lens).
-- **Context:** The Batching Lens handles initial batch creation and planning (pre-Confirm). After batches are open/active (post-Confirm), there is no dedicated management surface for batch-level edits (priority, planned qty, member additions/removals). Whether this requires a separate Batch Editor surface, an expansion of the Batching Lens "Open Row" editing model, or a panel-only editing surface in Project View is TBD.
-- **Why deferred:** No Phase 9 workstream builds a Batch Editor surface. The link was removed from Project View rather than pointing nowhere. Decide at close of Phase 9 when the full management surface picture is clear.
-
----
-
 ## OD-7 — Anchor Step Filter Design in Project View
 
 - **Trigger:** Cycle 2c-2b — after anchor alignment (Cycle 2c-2a) is built

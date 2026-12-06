@@ -299,6 +299,7 @@ model ProductionBatch {
   /// UNUSED — derived on read via deriveBatchDueDate (earliest member due date); drop in Rev 2.
   dueDate           DateTime?     // inherited: earliest due date among member WOs
   currentStepIndex  Int           @default(1)
+  /// UNUSED — derived on read: Blocked if an open Blocker record exists for this batch, else follows members' shared step state. Drop in Rev 2.
   status            BatchStatus   @default(Planned)
   createdAt         DateTime      @default(now())
 

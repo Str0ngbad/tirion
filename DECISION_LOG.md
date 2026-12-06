@@ -248,3 +248,98 @@ via archive (not a time window) is simpler and matches the existing project life
 - `lib/detail/batch-detail-service.ts` — fixed to derive priority and dueDate from members instead of reading stored columns
 - `components/lens/priority-edit-cell.tsx` / `app/(operations-view)/operations/page.tsx` — batch-row priority cell made read-only; click opens member-list popover
 
+---
+
+## Entry 15 — Blocker resolution outcome state: user selects (2026-12-06)
+
+**Decision:** When resolving a Cleared blocker, the resolving user selects the step's post-resolution state from valid options (Ready, Started). `preBlockerState` is pre-selected as the default. The spec's original language "restored to preBlockerState" implied automatic restoration; the actual intent is that the user confirms or overrides that default.
+
+**Reasoning:** Pre-selection satisfies the common case (most blockages are cleared and the entity returns to the same state it was in). Giving the user the final choice handles the minority case where the manager wants the entity to start fresh at a different state (e.g., blocker interrupted a Started step, but on resolution the manager wants the operator to restart from Ready). Silent automatic restoration is not safe for all resolution scenarios.
+
+**Receipt:**
+- `spec/blocker_spec.md` §"1. Cleared" — wording updated to "set by the resolving user; preBlockerState is pre-selected"
+- DECISION_LOG.md — this entry
+
+---
+
+## Entry 16 — Pending Resolution note is required (2026-12-06)
+
+**Decision:** The note when transitioning an Open blocker to Pending Resolution is **required**, not optional.
+
+**Reasoning:** Silent Pending Resolution transitions are as bad as silent blocker creation — they communicate active ownership without saying what the owner is investigating or who is responsible. The note is load-bearing operational communication, not a courtesy field.
+
+**Receipt:**
+- `spec/blocker_spec.md` §"Pending Resolution Transition" Required Inputs — "Note (optional)" corrected to "Note (required)"
+- DECISION_LOG.md — this entry
+
+---
+
+## Entry 17 — Batch blocking at batch level; ProductionBatch.status UNUSED (2026-12-06)
+
+**Decision:** When a batched WO is blocked, the blocker is raised at the batch level (entity = Batch, HR14 reaffirmed). `ProductionBatch.status` is UNUSED — a batch's effective status is derived on-read: Blocked if an open batch-level `Blocker` record exists, otherwise it follows the members' shared step state. The stored `status` column is never written or read in service code.
+
+**Reasoning:** Storing a derived status invites write-path bugs (what triggers the status write?). The derivation is deterministic from the blocker table and WO step states, so storing it is redundant. Same analysis as `ProductionBatch.priority` and `dueDate` (Entry 14).
+
+**Receipt:**
+- `prisma/schema.prisma` — `ProductionBatch.status` annotated `/// UNUSED`
+- DECISION_LOG.md — this entry
+
+---
+
+## Entry 18 — Routing Rollback clears CompletedQty, ScrapQty, and staging (2026-12-06)
+
+**Decision:** When a Routing Rollback resets steps downstream of the blocked step back to Waiting: `completedQty`, `scrapQty`, and `stagedAt` are cleared (set to null) on each rolled-back step. The audit entry for the rollback records the cleared values in its payload.
+
+**Reasoning:** A step reset to Waiting has not completed any work from the system's perspective. Preserving a stale `completedQty` would mean the step shows partial completion data before any new work has begun. Clearing these fields ensures the rollback produces a clean slate. The audit payload preserves the historical record of what was cleared without keeping it live on the step.
+
+**Receipt:**
+- DECISION_LOG.md — this entry
+- Prompt 2+ implementation
+
+---
+
+## Entry 19 — WO Split conserves most recent completed step's CompletedQty (2026-12-06)
+
+**Decision:** When a WO is split, the most recent completed step's `completedQty` is conserved on the **original** WO. The new WO created by the split starts with no completedQty on any step (steps begin at Waiting). Scrap from the original step is not transferred.
+
+**Reasoning:** The original WO represents the work already done; its completedQty is a historical fact that must be preserved for audit and downstream accounting (Distribution, etc.). The new WO is a fresh unit of work representing the unfulfilled portion of demand; it starts clean so operators can record its production independently.
+
+**Receipt:**
+- DECISION_LOG.md — this entry
+- Prompt 2+ implementation
+
+---
+
+## Entry 20 — OD-6 resolved: Batch Adjustment is the editing surface for active batches (2026-12-06)
+
+**Decision:** OD-6 resolved. Active batch editing (member reshaping, WO reassignment) is handled via the **Batch Adjustment Workspace** — the resolver surface that is entered when a blocked batch needs structural changes. No separate "Batch Editor" surface is built in Rev 1. The "Open in Batch Editor" navigation link from Project View's Batch Context panel is deferred; the Batch Adjustment Workspace is the canonical surface for this use case.
+
+**Reasoning:** The Batch Adjustment Workspace already handles the full member-reshaping workflow with its draft-and-confirm interaction model, validity gates, and audit trail. Building a second editing surface for the non-blocked case would duplicate that work. The workspace's "blocked batch" precondition is the guard that prevents unintentional reshaping of running batches — an intentional gate, not a limitation.
+
+**Receipt:**
+- `OPEN_DECISIONS.md` — OD-6 removed (graduated here)
+- DECISION_LOG.md — this entry
+
+---
+
+## Entry 21 — Loss primitive definition; Blocker.note required (2026-12-06)
+
+**Decision (Loss primitive):** A Loss primitive moves good units to scrap on a step: `completedQty` decreases by `lossQty`, `scrapQty` increases by the same amount (good + scrap conserved). It does not reopen the step. If `completedQty` falls below demand, the standard shortfall blocker fires; the manager resolves it (typically Rollback or Split). For batched WOs, units come off the **lead member** (consistent with DEVIATIONS 2c8b42d scrap-on-lead). Member shortfall is settled at resolution via Batch Adjustment. Audit: one `StepLoss` entry scoped to the operated-on entity per Universal Rule 6, with step, lossQty, before/after `completedQty` and `scrapQty`, and note; the shortfall blocker's system note references that audit entry.
+
+**Decision (Blocker.note required):** `Blocker.note` is a required field at creation (no silent blockers). Schema migration adds `note String` (non-nullable) to `Blocker`. Owner-approved 2026-12-06. Migration and schema change land in Prompt 2.
+
+**Reasoning (Blocker.note):** Consistent with the existing spec language "Note (required — no silent blockers)" in §"Required Inputs" under Blocker Creation. The field was missing from the schema despite the spec requiring it — this entry records the approval to add it.
+
+**Receipt:**
+- DECISION_LOG.md — this entry
+- Prompt 2+ implementation (Loss service, Blocker.note migration)
+
+---
+
+## BUILD_ALIGNMENT — Specs owed before later WS3 prompts
+
+Before WS3 Prompt 6 (Return to Stock detail): `return_to_stock_detail_spec.md` must be drafted.
+Before WS3 Prompt 8 (Batch Adjustment Workspace): `batch_editor_spec.md` (covering the Batch Adjustment Workspace per OD-6 resolution above) must be drafted.
+
+These are spec-first gates, not code blockers for Prompts 1–5.
+
