@@ -7,7 +7,6 @@ import {
   WONotPaintCandidateError,
   PaintStepNotFoundError,
   PaintStepNotInStateError,
-  PaintBlockerCreationNotAvailableError,
 } from "@/lib/errors/paint-errors";
 import type { PaintRow } from "./types";
 import type { StepState } from "@/lib/types/step-state";
@@ -195,16 +194,6 @@ function deriveMaterialEta(wo: WOWithAllocations): Date | null {
     if (line.supplyOrder.expectedEta) return line.supplyOrder.expectedEta;
   }
   return null;
-}
-
-// ─── requirePaintBlocker (Phase 9 seam) ──────────────────────────────────────
-
-function requirePaintBlocker(ctx: {
-  kind: "operator-initiated";
-  workOrderId?: number;
-  batchId?: number;
-}): never {
-  throw new PaintBlockerCreationNotAvailableError(ctx.kind, ctx.workOrderId, ctx.batchId);
 }
 
 // ─── completePaint ────────────────────────────────────────────────────────────

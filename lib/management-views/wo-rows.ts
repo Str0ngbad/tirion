@@ -102,6 +102,7 @@ export type BlockerEntry = {
   blockerId: number;
   pendingAt: Date | null;
   note: string;
+  createdAt: Date;
   processType: { processCode: string; processName: string };
 };
 
@@ -184,6 +185,7 @@ export async function loadManagementWoRows(
         entityId: true,
         pendingAt: true,
         note: true,
+        createdAt: true,
         processType: { select: { processCode: true, processName: true } },
       },
     }),

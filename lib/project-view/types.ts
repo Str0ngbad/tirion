@@ -40,6 +40,7 @@ export type BlockerSummary = {
   note: string;
   processCode: string;
   processName: string;
+  createdAt: string; // ISO string — serialized for client
 };
 
 export type ReadinessInfo = {

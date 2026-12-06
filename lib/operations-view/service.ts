@@ -180,6 +180,7 @@ export function buildOperationsRows(
           note: rawBlocker.note,
           processCode: rawBlocker.processType.processCode,
           processName: rawBlocker.processType.processName,
+          createdAt: rawBlocker.createdAt.toISOString(),
         }
       : null;
 
@@ -288,6 +289,7 @@ export function buildOperationsRows(
           note: rawBlocker.note,
           processCode: rawBlocker.processType.processCode,
           processName: rawBlocker.processType.processName,
+          createdAt: rawBlocker.createdAt.toISOString(),
         }
       : null;
 

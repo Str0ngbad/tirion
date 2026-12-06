@@ -19,11 +19,14 @@ export type DetailBlocker = {
   blockerId: number;
   status: "Open" | "Pending Resolution";
   note: string | null;
+  category: "Local" | "Escalated";
   createdAt: Date;
   createdByDisplayName: string;
   processTypeCode: string;
+  processTypeName: string;
   preBlockerState: string;
   pendingAt: Date | null;
+  pendingByDisplayName: string | null;
 };
 
 export type DetailDefinitionFlag = {

@@ -37,6 +37,8 @@ import { Input } from "@/components/ui/input";
 import { Columns3, Eye, EyeOff, LayoutGrid, Maximize2, Search, X, ChevronUp, ChevronDown } from "lucide-react";
 import type { ProjectViewRow, ProjectInfo, StatusSignal, RoutingStepInfo } from "@/lib/project-view/types";
 import type { ShapedRow } from "@/lib/project-view/view-shaping";
+import { groupBlockersForPinnedArea } from "@/lib/project-view/pinned-blockers";
+import { PinnedBlockers } from "@/components/project-view/pinned-blockers";
 import { PROCESS_TYPE_META, type ProcessTypeKey } from "@/lib/process-types";
 import { stepVisual } from "@/lib/routing/step-visual";
 import {
@@ -369,6 +371,7 @@ function ProjectViewContent() {
   const [findTerm, setFindTerm] = useState("");
   const [findCurrentIdx, setFindCurrentIdx] = useState(0);
   const [scrollSeq, setScrollSeq] = useState(0);
+  const [pinnedScrollTarget, setPinnedScrollTarget] = useState<number | null>(null);
   const findInputRef = useRef<HTMLInputElement>(null);
 
   // ─── Anchor state (sessionStorage only — not persisted across sessions per AF-10) ──
@@ -477,6 +480,12 @@ function ProjectViewContent() {
     }),
     [rawRows, shapingState, anchorCode, anchorFilter]
   );
+
+  // ─── Pinned blockers ──────────────────────────────────────────────────────
+  const pinnedBanners = useMemo(() => {
+    const visibleIds = new Set(visibleRows.map((r) => r.workOrderId));
+    return groupBlockersForPinnedArea(rawRows, visibleIds);
+  }, [rawRows, visibleRows]);
 
   // ─── Find ──────────────────────────────────────────────────────────────────
   const { matchIds, hiddenMatchCount } = useMemo(
@@ -996,6 +1005,17 @@ function ProjectViewContent() {
           </div>
         )}
 
+        {/* Pinned blockers area */}
+        {pinnedBanners.length > 0 && (
+          <PinnedBlockers
+            banners={pinnedBanners}
+            onScrollToWo={(woId) => {
+              setPinnedScrollTarget(woId);
+              setScrollSeq((s) => s + 1);
+            }}
+          />
+        )}
+
         {/* Grid */}
         <div
           ref={scrollContainerRef}
@@ -1039,7 +1059,13 @@ function ProjectViewContent() {
               onColumnReorder={setColumnOrder}
               isRowExpanded={isRowExpanded}
               renderExpansion={renderExpansion}
-              scrollToRowKey={currentMatchId !== null ? String(currentMatchId) : undefined}
+              scrollToRowKey={
+                pinnedScrollTarget !== null
+                  ? String(pinnedScrollTarget)
+                  : currentMatchId !== null
+                  ? String(currentMatchId)
+                  : undefined
+              }
               scrollSeq={scrollSeq}
             />
           )}

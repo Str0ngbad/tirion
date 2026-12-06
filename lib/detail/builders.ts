@@ -232,7 +232,8 @@ export async function buildBlocker(
     },
     include: {
       createdBy: { select: { displayName: true } },
-      processType: { select: { processCode: true } },
+      pendingBy: { select: { displayName: true } },
+      processType: { select: { processCode: true, processName: true } },
     },
     orderBy: { createdAt: "desc" },
   });
@@ -240,14 +241,15 @@ export async function buildBlocker(
   return {
     blockerId: blocker.blockerId,
     status: blocker.pendingAt ? "Pending Resolution" : "Open",
-    // Schema has no creation note field; resolutionNote is only set on resolution.
-    // Expose resolutionNote here as the closest available descriptor.
-    note: blocker.resolutionNote ?? null,
+    note: blocker.note,
+    category: blocker.category as "Local" | "Escalated",
     createdAt: blocker.createdAt,
     createdByDisplayName: blocker.createdBy.displayName,
     processTypeCode: blocker.processType.processCode,
+    processTypeName: blocker.processType.processName,
     preBlockerState: blocker.preBlockerState,
     pendingAt: blocker.pendingAt,
+    pendingByDisplayName: blocker.pendingBy?.displayName ?? null,
   };
 }
 

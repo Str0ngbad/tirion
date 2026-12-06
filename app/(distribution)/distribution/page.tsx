@@ -34,6 +34,8 @@ import {
 } from "lucide-react";
 import { LensCardView } from "@/components/lens/lens-card-view";
 import type { LensGroup } from "@/components/lens/lens-grid";
+import { BlockDialog } from "@/components/lens/block-dialog";
+import { useQueryClient } from "@tanstack/react-query";
 
 // ─── Distribute confirm dialog ────────────────────────────────────────────────
 
@@ -152,9 +154,11 @@ function DistributeDialog({
 function ProcessStateCell({
   row,
   onOpenDistribute,
+  onOpenBlock,
 }: {
   row: DistributionRowWire;
   onOpenDistribute: (row: DistributionRowWire) => void;
+  onOpenBlock: (row: DistributionRowWire) => void;
 }) {
   const isShortfall = parseFloat(row.totalProduced) < parseFloat(row.demandQty);
 
@@ -177,21 +181,38 @@ function ProcessStateCell({
             </span>
           </TooltipTrigger>
           <TooltipContent side="bottom" className="text-xs">
-            Shortfall — blocker creation available in Phase 9
+            Shortfall — resolve via blocker (prompt 4)
           </TooltipContent>
         </Tooltip>
       );
     }
 
     return (
-      <Button
-        size="sm"
-        className="h-6 text-xs px-2 gap-1"
-        onClick={(e) => { e.stopPropagation(); onOpenDistribute(row); }}
-      >
-        <Truck className="h-3 w-3" />
-        Distribute
-      </Button>
+      <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+        <Button
+          size="sm"
+          className="h-6 text-xs px-2 gap-1"
+          onClick={(e) => { e.stopPropagation(); onOpenDistribute(row); }}
+        >
+          <Truck className="h-3 w-3" />
+          Distribute
+        </Button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-6 text-xs px-2 gap-1"
+              onClick={(e) => { e.stopPropagation(); onOpenBlock(row); }}
+            >
+              <ShieldAlert className="h-3 w-3" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom" className="text-xs">
+            Block work order
+          </TooltipContent>
+        </Tooltip>
+      </div>
     );
   }
 
@@ -207,11 +228,13 @@ function DistributionCard({
   isOpen,
   onRowClick,
   onOpenDistribute,
+  onOpenBlock,
 }: {
   row: DistributionRowWire;
   isOpen: boolean;
   onRowClick: (row: DistributionRowWire) => void;
   onOpenDistribute: (row: DistributionRowWire) => void;
+  onOpenBlock: (row: DistributionRowWire) => void;
 }) {
   const produced = parseFloat(row.totalProduced);
   const demand = parseFloat(row.demandQty);
@@ -265,7 +288,7 @@ function DistributionCard({
         style={{ width: 130 }}
         onClick={(e) => e.stopPropagation()}
       >
-        <ProcessStateCell row={row} onOpenDistribute={onOpenDistribute} />
+        <ProcessStateCell row={row} onOpenDistribute={onOpenDistribute} onOpenBlock={onOpenBlock} />
       </div>
 
       {/* Indicators */}
@@ -283,10 +306,12 @@ function DistributionCard({
 export default function DistributionPage() {
   const { data, isLoading, isFetching, isError } = useDistributionViewData();
   const distribute = useDistribute();
+  const qc = useQueryClient();
 
   const [search, setSearch] = useState("");
   const [openRowId, setOpenRowId] = useState<string | null>(null);
   const [distributeTarget, setDistributeTarget] = useState<DistributionRowWire | null>(null);
+  const [blockTarget, setBlockTarget] = useState<DistributionRowWire | null>(null);
 
   const rows: DistributionRowWire[] = data?.data ?? [];
 
@@ -402,6 +427,7 @@ export default function DistributionPage() {
                   isOpen={openRowId === row.rowId}
                   onRowClick={handleRowClick}
                   onOpenDistribute={(r) => setDistributeTarget(r)}
+                  onOpenBlock={(r) => setBlockTarget(r)}
                 />
               )}
             />
@@ -416,6 +442,19 @@ export default function DistributionPage() {
           open={!!distributeTarget}
           onClose={() => setDistributeTarget(null)}
           onConfirm={(qty, note) => handleDistribute(distributeTarget, qty, note)}
+        />
+      )}
+
+      {/* Block dialog */}
+      {blockTarget && (
+        <BlockDialog
+          open={!!blockTarget}
+          onOpenChange={(open) => { if (!open) setBlockTarget(null); }}
+          workOrderId={blockTarget.workOrderIds[0]!}
+          onSuccess={() => {
+            setBlockTarget(null);
+            qc.invalidateQueries({ queryKey: ["distribution"] });
+          }}
         />
       )}
 

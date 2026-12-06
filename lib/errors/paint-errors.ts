@@ -44,23 +44,3 @@ export class PaintStepNotInStateError extends DomainError {
   }
 }
 
-// Phase 9: wire blocker creation — see BLOCKER_SEAMS.md
-export class PaintBlockerCreationNotAvailableError extends DomainError {
-  readonly statusCode = 501;
-  readonly errorCode = "NOT_IMPLEMENTED";
-  readonly details: Record<string, unknown>;
-
-  constructor(
-    kind: "operator-initiated",
-    workOrderId?: number,
-    batchId?: number
-  ) {
-    super(`Blocker creation not yet available (Phase 9): ${kind}`);
-    this.details = {
-      kind,
-      ...(workOrderId !== undefined ? { workOrderId } : {}),
-      ...(batchId !== undefined ? { batchId } : {}),
-      seam: "BLOCKER_SEAMS.md",
-    };
-  }
-}

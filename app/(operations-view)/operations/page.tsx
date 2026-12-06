@@ -271,9 +271,10 @@ function CurrentStepCell({ row }: { row: OperationsShapedRow }) {
 
 type ProcessActionProps = {
   row: OperationsShapedRow;
+  onOpenAtBlocker?: (row: OperationsShapedRow) => void;
 };
 
-function CurrentStepActionCell({ row }: ProcessActionProps) {
+function CurrentStepActionCell({ row, onOpenAtBlocker }: ProcessActionProps) {
   const cs = row.currentStep;
   const woId = row.memberWorkOrderIds[0]!;
   const demand = parseFloat(row.demand);
@@ -292,8 +293,21 @@ function CurrentStepActionCell({ row }: ProcessActionProps) {
   const sendBlackener = useOvSendToBlackener();
   const receiveBlackener = useOvReceiveFromBlackener();
 
-  if (!cs || cs.state === "Waiting" || cs.state === "Blocked") {
+  if (!cs || cs.state === "Waiting") {
     return null;
+  }
+
+  if (cs.state === "Blocked") {
+    return (
+      <Button
+        size="sm"
+        variant="outline"
+        className="h-6 text-xs px-2"
+        onClick={(e) => { e.stopPropagation(); onOpenAtBlocker?.(row); }}
+      >
+        Resolve…
+      </Button>
+    );
   }
 
   const { processCode, processName, state } = cs;
@@ -557,6 +571,7 @@ function OperationsContent() {
   const { data, isLoading, isError } = useOperationsViewData();
 
   const [openEntity, setOpenEntity] = useState<DetailPanelEntity | null>(null);
+  const [openEntityInitialSection, setOpenEntityInitialSection] = useState<string | undefined>(undefined);
   const [shapingState, setShapingState] = useState<OperationsViewShapingState>(
     DEFAULT_OPERATIONS_STATE,
   );
@@ -794,7 +809,16 @@ function OperationsContent() {
   }, [visibleCols, columnOrder, routingColWidth, anchorCode, anchorOptions]);
 
   // ── Handlers ──────────────────────────────────────────────────────────────
-  const closePanel = useCallback(() => setOpenEntity(null), []);
+  const closePanel = useCallback(() => { setOpenEntity(null); setOpenEntityInitialSection(undefined); }, []);
+
+  const handleOpenAtBlocker = useCallback((row: OperationsShapedRow) => {
+    const entity: DetailPanelEntity =
+      row.kind === "Batch"
+        ? { type: "batch", id: row.batchId! }
+        : { type: "workOrder", id: row.memberWorkOrderIds[0]! };
+    setOpenEntityInitialSection("section-blocker");
+    setOpenEntity(entity);
+  }, []);
 
   const handleRowClick = useCallback((row: OperationsShapedRow) => {
     if (row.kind === "Batch") {
@@ -1006,7 +1030,7 @@ function OperationsContent() {
           return (
             <div className="flex items-center gap-2">
               <CurrentStepCell row={row} />
-              <CurrentStepActionCell row={row} />
+              <CurrentStepActionCell row={row} onOpenAtBlocker={handleOpenAtBlocker} />
             </div>
           );
 
@@ -1480,7 +1504,8 @@ function OperationsContent() {
               surface="management"
               onClose={closePanel}
               initialSectionId={
-                openEntity.type === "workOrder"
+                openEntityInitialSection ??
+                (openEntity.type === "workOrder"
                   ? (() => {
                       const row = (flatRows ?? (lensGroups?.flatMap((g) => g.rows) ?? [])).find(
                         (r) => r.memberWorkOrderIds.includes(openEntity.id as number),
@@ -1489,7 +1514,7 @@ function OperationsContent() {
                       if (!cs) return undefined;
                       return `section-step-${cs.workOrderStepId}`;
                     })()
-                  : undefined
+                  : undefined)
               }
             />
           </div>
