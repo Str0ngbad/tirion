@@ -11,7 +11,7 @@
  * Exported so the guard itself can be unit-tested without a DB connection.
  */
 
-export function assertTestDb(env: NodeJS.ProcessEnv = process.env): void {
+export function assertTestDb(env: Record<string, string | undefined> = process.env): void {
   if (env.TIRION_TEST_DB !== "1") {
     throw new Error(
       "TIRION_TEST_DB is not set to '1'. " +
