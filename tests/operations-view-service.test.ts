@@ -214,6 +214,8 @@ describe("buildOperationsRows — blocked flags", () => {
     lookups.blockerByBatchId.set(70, {
       blockerId: 999,
       pendingAt: null,
+      note: "test",
+      createdAt: new Date("2026-01-01"),
       processType: { processCode: "MACH", processName: "Machine" },
     } as any);
     const { rows } = buildOperationsRows([wo1], lookups);
