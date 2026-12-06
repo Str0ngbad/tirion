@@ -137,3 +137,19 @@ marked resolved and removed.
   unfiltered case. The decision about filter-narrowing (which approach, or
   Operations Lens only) is deferred until the owner has seen the built
   alignment and can evaluate whether dim-in-place fully satisfies the use case.
+
+---
+
+## OD-8 — Card-only Purchasing / Receiving lenses
+
+- **Trigger:** Owner review of grid column usage; also blocks deep-link row
+  focus from Operations Lens (`?wo=` / `?batch=` params, hidden-by-filter
+  warning — design agreed).
+- **What's being decided:** Whether Purchasing and Receiving lenses should
+  drop the grid view entirely and become permanent-detail-panel (card-only)
+  surfaces, with no column-selection options.
+- **Owner leaning:** Yes (2026-12-05).
+- **Open question:** Whether grid column-selection options are needed for any
+  use case that card-only cannot serve.
+- **Why deferred:** Owner review of grid column usage needed before committing
+  to removing the grid surface.

@@ -93,7 +93,7 @@ means the check has not happened yet.
 | Stock Size | From MaterialSpec — sortable |
 | Procurement Type | Make / Buy / MakeBuy |
 | Vendor (effective) | Display per order of precedence: WO-level override > Part's Default Vendor (see Side Panel section for full precedence rules) |
-| Priority | Global priority — MAX of member WOs for batch |
+| Priority | Global priority — most urgent (lowest number) of non-Cancelled member WOs for batch |
 | Due Date | Earliest due date — MIN of member WOs for batch |
 | Demand Quantity | Total demand for this Production Row |
 | Planned Quantity | From the Production Batch when batched; falls back to demand when no planned is set. The order-quantity driver — Supply Order lines default to this |

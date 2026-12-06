@@ -600,7 +600,7 @@ model ProductionBatch {
   partId            Int
   totalQuantity     Decimal       // sum of member WO quantities
   plannedQuantity   Decimal?      // planner overage target; null = use totalQuantity
-  priority          Int?          // inherited: max priority among member WOs
+  priority          Int?          // UNUSED — derived on read; most urgent (lowest) of non-Cancelled members
   dueDate           DateTime?     // inherited: earliest due date among member WOs
   currentStepIndex  Int           @default(1)
   status            BatchStatus   @default(Planned)
@@ -1143,7 +1143,7 @@ These values are computed by application logic, not stored as fields:
 |-------|------------|
 | WorkOrderStep Ready state | All steps with lower stepIndex on same WO are Complete or Skipped |
 | Assembly WO readiness fraction | COUNT of child WOs where status IN (Complete) / COUNT of child WOs where status != Cancelled. Cancelled descendants are excluded from both numerator and denominator |
-| ProductionBatch.priority | MAX(priority) across non-Cancelled member WorkOrders |
+| ProductionBatch.priority | MIN(priority) across non-Cancelled member WorkOrders (lower number = more urgent — see DECISION_LOG Entry 14) |
 | ProductionBatch.dueDate | MIN(dueDate) across non-Cancelled member WorkOrders |
 | Blocker status (Open / Pending / Resolved) | Derived from `pendingAt` and `resolvedAt` timestamps |
 | DefinitionChangeFlag status (Open / Resolved) | Derived from `resolvedAt` timestamp |

@@ -249,7 +249,7 @@ All member WOs share the same state at all times. They move as one unit.
 - State changes apply to the Batch and are inherited by all members simultaneously
 - If operational reality requires member WOs to diverge, a Batch split is required
   before the system will reflect different states
-- Batch priority = MAX priority among member WOs — re-derived when membership changes
+- Batch priority = most urgent member priority (lowest number) among non-Cancelled WOs — re-derived when membership changes (see DECISION_LOG Entry 14)
 - Batch due date = MIN due date among member WOs — re-derived when membership changes
 - User permissions for batch confirmation are Rev 2 — Rev 1 uses basic user selection
 

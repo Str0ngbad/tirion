@@ -191,10 +191,12 @@ type MemberDetail = { workOrderId: number; priority: number | null; projectNumbe
 function BatchPriorityCell({
   priority,
   members,
+  isTerminal,
   onSave,
 }: {
   priority: number | null;
   members: MemberDetail[];
+  isTerminal: boolean;
   onSave: (workOrderId: number, priority: number | null) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -229,7 +231,7 @@ function BatchPriorityCell({
                 <PriorityEditCell
                   workOrderId={m.workOrderId}
                   priority={m.priority}
-                  isTerminal={false}
+                  isTerminal={isTerminal}
                   onSave={(woId, p) => { onSave(woId, p); }}
                 />
               </div>
@@ -966,6 +968,7 @@ function OperationsContent() {
               <BatchPriorityCell
                 priority={row.priority}
                 members={row.memberDetails}
+                isTerminal={row.status === "Complete"}
                 onSave={handlePriorityChange}
               />
             );
