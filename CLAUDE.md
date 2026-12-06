@@ -354,6 +354,10 @@ STOPPED message by doing the step manually. Modified `project_manifest.md` /
 `project_tracker.md` after the squash are never detritus — `finish` stops if
 they are uncommitted.
 
+**All work is committed on the feature branch BEFORE prep.** If prep stops,
+fix the cause — never stash or move work to get past it. Commit subjects
+describe what landed, not what the prompt proposed.
+
 For multi-step features, use feature branches even though you're working
 solo — it gives you a clean rollback point and a single commit on `main`
 once merged.

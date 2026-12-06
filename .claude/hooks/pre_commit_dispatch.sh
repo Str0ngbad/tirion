@@ -30,6 +30,16 @@ PHASE_CHECKS="${PHASE_CHECKS_FILE:-${REPO_ROOT}/PHASE_CHECKS.md}"
 STDIN=$(cat)
 COMMAND=$(echo "$STDIN" | jq -r '.tool_input.command' 2>/dev/null || echo "")
 
+# ---- Gate 0: stash block ---------------------------------------------------
+# git stash bypasses the commit discipline; work must be committed on the
+# feature branch before prep. Override with GIT_STASH_OK=1.
+if [[ "$COMMAND" =~ (^|[;&|][[:space:]]*)git[[:space:]]+stash([[:space:]]|$) ]]; then
+  if [ "${GIT_STASH_OK:-0}" != "1" ]; then
+    printf "[Gate 0] git stash is blocked.\nCommit on the feature branch instead; prep requires committed work.\nOverride: GIT_STASH_OK=1\n" >&2
+    exit 2
+  fi
+fi
+
 # Fast-path: only gate on real git commit invocations (anchored regex).
 if ! [[ "$COMMAND" =~ (^|[;&|][[:space:]]*)git[[:space:]]+commit([[:space:]]|$) ]]; then
   exit 0

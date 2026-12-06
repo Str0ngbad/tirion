@@ -332,6 +332,12 @@ situation from recurring, but does not backfill audit history for prior promotio
 
 ---
 
+## 2026-12-05 — Process-hygiene: stash bypass + squash subject mislabeling
+
+- **[PROCESS] f4a8bbe gate bypass via stash — second near-miss in two cycles; guard added** — During prep for the f4a8bbe feat(operations-view) squash, work was not committed on the feature branch before prep was run. When prep stopped on the dirty tree, the work was stashed to get past it; prep's tsc/test gate therefore ran against the OLD (pre-work) tree, not the work being merged. The work went directly into the squash without an independent committed check. This is the second near-miss in two cycles. Gate 0 added to `pre_commit_dispatch.sh`: blocks `git stash` with message "Commit on the feature branch instead; prep requires committed work." Override: `GIT_STASH_OK=1`. CLAUDE.md merge section updated with the same rule.
+
+- **[PROCESS] 1bd53cc squash subject claims "DB-level batch tests" — none were added** — The squash commit subject for the batching ordering fix (`fix(batching): link batchId before Open transition; DB-level batch tests`) claims DB-level batch tests were added. None were — no integration harness exists for confirmDraft; the class of test was deferred per Rev 1 pragmatic testing approach and recorded in TESTS_BACKLOG.md. The commit body explains the deferral but the subject line overstates what landed. Commit subjects must describe what was actually committed, not what was proposed.
+
 ## 2026-12-05 — Weld + Assembly batch cascade gap
 
 - **[BUG] startWeld / completeWeld assumed standalone-only** — Both functions were written with an explicit "Weld WOs are always standalone — no batch behavior" comment and no batch cascade code. When a WELD-routing part's WOs are batched (spec-allowed), Start/Complete actions only updated the clicked member's step, leaving other batch members in the wrong state. Fixed by mirroring the Machining batch cascade pattern. — Fixed-this-session
