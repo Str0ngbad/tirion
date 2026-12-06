@@ -780,6 +780,29 @@ npm run test:watch
 npm run test:coverage
 ```
 
+### Integration tests (real DB)
+
+Integration tests live in `tests/integration/` and require a live Neon test branch.
+They are skipped automatically when `TIRION_TEST_DB` is not set, so `npm test` is safe
+in all environments.
+
+**To run integration tests:**
+
+```bash
+# Ensure .env.test has TIRION_TEST_DB=1 and TEST_DB_HOST set (already done)
+# Ensure test branch migrations are current (see "Keeping the test Neon branch current")
+TIRION_TEST_DB=1 npm test
+```
+
+**When to write integration vs mock tests:**
+- **Integration (real DB):** state-machine correctness that depends on FK semantics, ordering
+  guarantees, or multi-table cascade behavior (e.g., `confirmDraft` batchId-before-Open ordering,
+  `startWeld` batch fan-out). Use `tests/integration/_harness` — import `resetDb` and `prisma`
+  from `./_harness`, call `resetDb()` in `beforeEach`, wrap suites with
+  `describe.skipIf(!process.env.TIRION_TEST_DB)`.
+- **Unit / mock:** pure functions, schema validation, state-machine logic that does not require
+  actual FK resolution.
+
 ### Keeping the test Neon branch current
 
 **Background (ADR-011):** Three Neon branches isolate environments:
