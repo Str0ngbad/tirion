@@ -3,6 +3,10 @@
 Persistent log of bugs, friction, and findings surfaced during manual or workflow
 testing. Entries survive across sessions and context turnover.
 
+## 2026-12-05 — Process: direct commits to main as "trivial" follow-ups
+
+- **[PROCESS] 73cb990 and e04c062 committed directly to main** — Both were framed as "trivial" one-liner fixups to reviewer findings (73cb990: stale MAX comment; e04c062: OV dueDate/priority consolidation). Neither went through a branch. This is the pattern the CLAUDE.md merge section prohibits: reviewer findings of any severity go on a new branch. The `gate_main_commit` pre-commit gate was added in `chore/main-commit-guard` to block direct commits on `main` going forward. The squash form emitted by `merge-branch.sh prep` (contains "Squash of") is the only allowed path; override: `MAIN_COMMIT_OK=1`.
+
 **Distinct from:**
 - `TESTS_BACKLOG.md` — deferred test *ideas*
 - `DEVIATIONS.md` — spec-divergence discoveries
