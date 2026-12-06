@@ -269,7 +269,8 @@ export async function distribute(
       : derivedProduced;
 
   if (totalProduced.lt(totalDemand)) {
-    if (!opts.shortfallNote) throw new ShortfallNoteRequiredError();
+    const shortfallNote = opts.shortfallNote;
+    if (!shortfallNote) throw new ShortfallNoteRequiredError();
     const leadMember = isBatch ? members[0]! : wo;
     const leadDistStep = leadMember.steps.find((s) => s.processType.processCode === DISTRIBUTION_CODE)!;
     const allStepIds = members.map(
@@ -285,7 +286,7 @@ export async function distribute(
         allStepIds,
         goodQty: totalProduced,
         scrapQty: null,
-        note: opts.shortfallNote,
+        note: shortfallNote,
         category: opts.shortfallCategory,
         userId: actingUserId,
       });

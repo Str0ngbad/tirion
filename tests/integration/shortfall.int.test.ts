@@ -46,22 +46,22 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
         project,
         quantity: 10,
         status: "Open",
-        stepStates: { MACH: "Started" },
+        stepStates: { MACH: { state: "Started" } },
       });
 
-      const machStep = wo.steps.find((s) => s.processType.processCode === "MACH")!;
-      const processType = await prisma.processType.findFirstOrThrow({
-        where: { processCode: "MACH" },
+      const machStepRecord = await prisma.workOrderStep.findFirstOrThrow({
+        where: { workOrderId: wo.workOrderId },
+        include: { processType: true },
       });
 
       await prisma.$transaction(async (tx) => {
         await holdStepWithShortfall(tx, {
           entityType: "WorkOrder",
           entityId: wo.workOrderId,
-          processTypeId: processType.processTypeId,
+          processTypeId: machStepRecord.processTypeId,
           preBlockerState: "Started",
-          leadStepId: machStep.workOrderStepId,
-          allStepIds: [machStep.workOrderStepId],
+          leadStepId: machStepRecord.workOrderStepId,
+          allStepIds: [machStepRecord.workOrderStepId],
           goodQty: new Prisma.Decimal(7),
           scrapQty: new Prisma.Decimal(1),
           note: "Only 7 of 10 usable — material defect in last batch",
@@ -72,7 +72,7 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
 
       // Step is Blocked with partial completedQty and scrapQty
       const updatedStep = await prisma.workOrderStep.findUniqueOrThrow({
-        where: { workOrderStepId: machStep.workOrderStepId },
+        where: { workOrderStepId: machStepRecord.workOrderStepId },
       });
       expect(updatedStep.state).toBe("Blocked");
       expect(updatedStep.completedQty?.toString()).toBe("7");
@@ -89,10 +89,9 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
 
       // ONE WO-scoped audit entry
       const audits = await prisma.auditLog.findMany({
-        where: { workOrderId: wo.workOrderId },
+        where: { entityType: "WorkOrder", entityId: wo.workOrderId },
       });
       expect(audits).toHaveLength(1);
-      expect(audits[0]!.scope).toBe("WorkOrder");
     });
 
     test("standalone WO: null scrapQty is accepted (blacken-style, no scrap)", async () => {
@@ -103,22 +102,21 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
         project,
         quantity: 10,
         status: "Open",
-        stepStates: { MACH: "Started" },
+        stepStates: { MACH: { state: "Started" } },
       });
 
-      const machStep = wo.steps.find((s) => s.processType.processCode === "MACH")!;
-      const processType = await prisma.processType.findFirstOrThrow({
-        where: { processCode: "MACH" },
+      const machStepRecord = await prisma.workOrderStep.findFirstOrThrow({
+        where: { workOrderId: wo.workOrderId },
       });
 
       await prisma.$transaction(async (tx) => {
         await holdStepWithShortfall(tx, {
           entityType: "WorkOrder",
           entityId: wo.workOrderId,
-          processTypeId: processType.processTypeId,
+          processTypeId: machStepRecord.processTypeId,
           preBlockerState: "Started",
-          leadStepId: machStep.workOrderStepId,
-          allStepIds: [machStep.workOrderStepId],
+          leadStepId: machStepRecord.workOrderStepId,
+          allStepIds: [machStepRecord.workOrderStepId],
           goodQty: new Prisma.Decimal(5),
           scrapQty: null,
           note: "partial — no scrap",
@@ -127,7 +125,7 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
       });
 
       const updatedStep = await prisma.workOrderStep.findUniqueOrThrow({
-        where: { workOrderStepId: machStep.workOrderStepId },
+        where: { workOrderStepId: machStepRecord.workOrderStepId },
       });
       expect(updatedStep.state).toBe("Blocked");
       expect(updatedStep.completedQty?.toString()).toBe("5");
@@ -145,32 +143,33 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
         project,
         quantity: 5,
         status: "Open",
-        stepStates: { MACH: "Started" },
+        stepStates: { MACH: { state: "Started" } },
       });
       const wo2 = await createWorkOrder({
         part,
         project,
         quantity: 5,
         status: "Open",
-        stepStates: { MACH: "Started" },
+        stepStates: { MACH: { state: "Started" } },
       });
       const batch = await createBatch([wo1, wo2]);
 
-      const lead = wo1; // index 0
-      const leadStep = lead.steps.find((s) => s.processType.processCode === "MACH")!;
-      const memberStep2 = wo2.steps.find((s) => s.processType.processCode === "MACH")!;
-      const processType = await prisma.processType.findFirstOrThrow({
-        where: { processCode: "MACH" },
+      // Lead member = wo1 (index 0 in batch)
+      const step1 = await prisma.workOrderStep.findFirstOrThrow({
+        where: { workOrderId: wo1.workOrderId },
+      });
+      const step2 = await prisma.workOrderStep.findFirstOrThrow({
+        where: { workOrderId: wo2.workOrderId },
       });
 
       await prisma.$transaction(async (tx) => {
         await holdStepWithShortfall(tx, {
           entityType: "Batch",
           entityId: batch.batchId,
-          processTypeId: processType.processTypeId,
+          processTypeId: step1.processTypeId,
           preBlockerState: "Started",
-          leadStepId: leadStep.workOrderStepId,
-          allStepIds: [leadStep.workOrderStepId, memberStep2.workOrderStepId],
+          leadStepId: step1.workOrderStepId,
+          allStepIds: [step1.workOrderStepId, step2.workOrderStepId],
           goodQty: new Prisma.Decimal(6),
           scrapQty: new Prisma.Decimal(1),
           note: "Batch shortfall — 6 of 10 usable",
@@ -180,10 +179,10 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
 
       // Both steps Blocked
       const step1After = await prisma.workOrderStep.findUniqueOrThrow({
-        where: { workOrderStepId: leadStep.workOrderStepId },
+        where: { workOrderStepId: step1.workOrderStepId },
       });
       const step2After = await prisma.workOrderStep.findUniqueOrThrow({
-        where: { workOrderStepId: memberStep2.workOrderStepId },
+        where: { workOrderStepId: step2.workOrderStepId },
       });
       expect(step1After.state).toBe("Blocked");
       expect(step2After.state).toBe("Blocked");
@@ -203,12 +202,15 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
 
       // ONE Batch-scoped audit entry — no per-member entries
       const batchAudits = await prisma.auditLog.findMany({
-        where: { scope: "ProductionBatch", productionBatchId: batch.batchId },
+        where: { entityType: "Batch", entityId: batch.batchId },
       });
       expect(batchAudits).toHaveLength(1);
 
       const woAudits = await prisma.auditLog.findMany({
-        where: { workOrderId: { in: [wo1.workOrderId, wo2.workOrderId] } },
+        where: {
+          entityType: "WorkOrder",
+          entityId: { in: [wo1.workOrderId, wo2.workOrderId] },
+        },
       });
       expect(woAudits).toHaveLength(0);
     });
@@ -223,21 +225,20 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
         project,
         quantity: 10,
         status: "Open",
-        stepStates: { MACH: "Started" },
+        stepStates: { MACH: { state: "Started" } },
       });
 
-      const machStep = wo.steps.find((s) => s.processType.processCode === "MACH")!;
-      const processType = await prisma.processType.findFirstOrThrow({
-        where: { processCode: "MACH" },
+      const machStepRecord = await prisma.workOrderStep.findFirstOrThrow({
+        where: { workOrderId: wo.workOrderId },
       });
 
       const args = {
         entityType: "WorkOrder" as const,
         entityId: wo.workOrderId,
-        processTypeId: processType.processTypeId,
+        processTypeId: machStepRecord.processTypeId,
         preBlockerState: "Started" as const,
-        leadStepId: machStep.workOrderStepId,
-        allStepIds: [machStep.workOrderStepId],
+        leadStepId: machStepRecord.workOrderStepId,
+        allStepIds: [machStepRecord.workOrderStepId],
         goodQty: new Prisma.Decimal(5),
         scrapQty: null,
         note: "first shortfall",
@@ -267,7 +268,7 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
         project,
         quantity: 10,
         status: "Open",
-        stepStates: { MACH: "Started" },
+        stepStates: { MACH: { state: "Started" } },
       });
 
       await expect(
@@ -289,7 +290,7 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
         project,
         quantity: 10,
         status: "Open",
-        stepStates: { MACH: "Started" },
+        stepStates: { MACH: { state: "Started" } },
       });
 
       await completeMachining(
@@ -300,9 +301,8 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
         { shortfallNote: "partial run — tooling failure at unit 8", shortfallCategory: "Local" },
       );
 
-      const machStep = wo.steps.find((s) => s.processType.processCode === "MACH")!;
-      const updatedStep = await prisma.workOrderStep.findUniqueOrThrow({
-        where: { workOrderStepId: machStep.workOrderStepId },
+      const updatedStep = await prisma.workOrderStep.findFirstOrThrow({
+        where: { workOrderId: wo.workOrderId },
       });
       expect(updatedStep.state).toBe("Blocked");
       expect(updatedStep.completedQty?.toString()).toBe("7");
