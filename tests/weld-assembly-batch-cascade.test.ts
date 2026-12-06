@@ -10,12 +10,7 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { Prisma } from "@prisma/client";
-import {
-  WeldBlockerCreationNotAvailableError,
-} from "@/lib/errors/weld-errors";
-import {
-  AssemblyBlockerCreationNotAvailableError,
-} from "@/lib/errors/assembly-errors";
+import { ShortfallNoteRequiredError } from "@/lib/errors/blocker-errors";
 
 // ─── Mock prisma ──────────────────────────────────────────────────────────────
 
@@ -329,10 +324,10 @@ describe("completeWeld — batch cascade", () => {
       makeWeldWO({ workOrderId: 2, batchId: 5, weldStepState: "Started", quantity: 5 }),
     ] as any);
 
-    // completedQty=8 < 10 total demand → blocker seam
+    // completedQty=8 < 10 total demand without note → ShortfallNoteRequiredError
     await expect(
       completeWeld(1, new Prisma.Decimal(8), new Prisma.Decimal(0), 1)
-    ).rejects.toBeInstanceOf(WeldBlockerCreationNotAvailableError);
+    ).rejects.toBeInstanceOf(ShortfallNoteRequiredError);
   });
 
   it("fans out completeStepAndAdvance to each batch member", async () => {
@@ -436,7 +431,7 @@ describe("completeAssembly — batch cascade", () => {
 
     await expect(
       completeAssembly(1, new Prisma.Decimal(7), new Prisma.Decimal(0), 1)
-    ).rejects.toBeInstanceOf(AssemblyBlockerCreationNotAvailableError);
+    ).rejects.toBeInstanceOf(ShortfallNoteRequiredError);
   });
 
   it("fans out completeStepAndAdvance to each batch member", async () => {

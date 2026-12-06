@@ -47,11 +47,11 @@ import {
   SupplyOrderLineNotFoundError,
   SupplyOrderLineNoAllocationError,
   InvalidReceivingIntentError,
-  BlockerCreationNotAvailableError,
 } from "@/lib/errors/receiving-errors";
 import {
   StepNotCompleteError,
 } from "@/lib/errors/step-distribution";
+import { ShortfallNoteRequiredError } from "@/lib/errors/blocker-errors";
 
 const mockPrisma = prisma as any;
 const mockCompleteStep = completeStepAndAdvance as ReturnType<typeof vi.fn>;
@@ -509,11 +509,11 @@ describe("markReceived — split-shipment completion (regression)", () => {
 // ─── markReceived — Short ─────────────────────────────────────────────────────
 
 describe("markReceived — Short (received < ordered, intent=Short)", () => {
-  it("throws BlockerCreationNotAvailableError and applies nothing", async () => {
+  it("throws ShortfallNoteRequiredError when no note provided", async () => {
     mockPrisma.workOrder.findUnique.mockResolvedValue(MOCK_WO);
 
     await expect(markReceived(1, new Prisma.Decimal(2), "Short", 99))
-      .rejects.toBeInstanceOf(BlockerCreationNotAvailableError);
+      .rejects.toBeInstanceOf(ShortfallNoteRequiredError);
   });
 
   it("does not touch the step or the SO line on Short", async () => {

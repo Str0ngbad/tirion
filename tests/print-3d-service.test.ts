@@ -34,8 +34,8 @@ import {
   Print3DStepNotFoundError,
   Print3DStepNotInStateError,
   Print3DOperatorNotFoundError,
-  Print3DBlockerCreationNotAvailableError,
 } from "@/lib/errors/print-3d-errors";
+import { ShortfallNoteRequiredError } from "@/lib/errors/blocker-errors";
 
 const mockPrisma = prisma as any;
 const mockCompleteStep = completeStepAndAdvance as ReturnType<typeof vi.fn>;
@@ -199,13 +199,13 @@ describe("completePrint3D", () => {
     expect(auditCall.data.newValue.scrapQty).toBe("1");
   });
 
-  it("throws Print3DBlockerCreationNotAvailableError when completedQty < demand", async () => {
+  it("throws ShortfallNoteRequiredError when completedQty < demand and no note", async () => {
     const wo = makeWO({ print3dStepState: "Started", quantity: new Prisma.Decimal(5) });
     mockPrisma.workOrder.findUnique.mockResolvedValue(wo);
 
     await expect(
       completePrint3D(1, new Prisma.Decimal(3), new Prisma.Decimal(0), 42)
-    ).rejects.toThrow(Print3DBlockerCreationNotAvailableError);
+    ).rejects.toThrow(ShortfallNoteRequiredError);
   });
 
   it("throws Print3DStepNotInStateError when step is not Started", async () => {

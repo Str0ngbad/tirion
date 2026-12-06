@@ -40,13 +40,13 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
 
     test("standalone WO: step → Blocked, partial completedQty/scrapQty, WO-scoped audit", async () => {
       const project = await createProject(adminUserId);
-      const part = await createPart({ partType: "Part", processCodes: ["MACH"] });
+      const part = await createPart({ partType: "Part", processCodes: ["MACHINE"] });
       const wo = await createWorkOrder({
         part,
         project,
         quantity: 10,
         status: "Open",
-        stepStates: { MACH: { state: "Started" } },
+        stepStates: { MACHINE: { state: "Started" } },
       });
 
       const machStepRecord = await prisma.workOrderStep.findFirstOrThrow({
@@ -96,13 +96,13 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
 
     test("standalone WO: null scrapQty is accepted (blacken-style, no scrap)", async () => {
       const project = await createProject(adminUserId);
-      const part = await createPart({ partType: "Part", processCodes: ["MACH"] });
+      const part = await createPart({ partType: "Part", processCodes: ["MACHINE"] });
       const wo = await createWorkOrder({
         part,
         project,
         quantity: 10,
         status: "Open",
-        stepStates: { MACH: { state: "Started" } },
+        stepStates: { MACHINE: { state: "Started" } },
       });
 
       const machStepRecord = await prisma.workOrderStep.findFirstOrThrow({
@@ -136,21 +136,21 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
 
     test("batch shortfall: batch-level blocker, quantities on lead member only, one Batch audit", async () => {
       const project = await createProject(adminUserId);
-      const part = await createPart({ partType: "Part", processCodes: ["MACH"] });
+      const part = await createPart({ partType: "Part", processCodes: ["MACHINE"] });
 
       const wo1 = await createWorkOrder({
         part,
         project,
         quantity: 5,
         status: "Open",
-        stepStates: { MACH: { state: "Started" } },
+        stepStates: { MACHINE: { state: "Started" } },
       });
       const wo2 = await createWorkOrder({
         part,
         project,
         quantity: 5,
         status: "Open",
-        stepStates: { MACH: { state: "Started" } },
+        stepStates: { MACHINE: { state: "Started" } },
       });
       const batch = await createBatch([wo1, wo2]);
 
@@ -219,13 +219,13 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
 
     test("BlockerAlreadyOpenError: second shortfall on already-blocked entity rejected", async () => {
       const project = await createProject(adminUserId);
-      const part = await createPart({ partType: "Part", processCodes: ["MACH"] });
+      const part = await createPart({ partType: "Part", processCodes: ["MACHINE"] });
       const wo = await createWorkOrder({
         part,
         project,
         quantity: 10,
         status: "Open",
-        stepStates: { MACH: { state: "Started" } },
+        stepStates: { MACHINE: { state: "Started" } },
       });
 
       const machStepRecord = await prisma.workOrderStep.findFirstOrThrow({
@@ -262,13 +262,13 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
 
     test("completeMachining below demand: ShortfallNoteRequiredError without note", async () => {
       const project = await createProject(adminUserId);
-      const part = await createPart({ partType: "Part", processCodes: ["MACH"] });
+      const part = await createPart({ partType: "Part", processCodes: ["MACHINE"] });
       const wo = await createWorkOrder({
         part,
         project,
         quantity: 10,
         status: "Open",
-        stepStates: { MACH: { state: "Started" } },
+        stepStates: { MACHINE: { state: "Started" } },
       });
 
       await expect(
@@ -284,13 +284,13 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
 
     test("completeMachining below demand with note: step Blocked, blocker created", async () => {
       const project = await createProject(adminUserId);
-      const part = await createPart({ partType: "Part", processCodes: ["MACH"] });
+      const part = await createPart({ partType: "Part", processCodes: ["MACHINE"] });
       const wo = await createWorkOrder({
         part,
         project,
         quantity: 10,
         status: "Open",
-        stepStates: { MACH: { state: "Started" } },
+        stepStates: { MACHINE: { state: "Started" } },
       });
 
       await completeMachining(

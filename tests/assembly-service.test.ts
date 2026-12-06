@@ -9,8 +9,8 @@ import {
   WONotAssemblyCandidateError,
   AssembleStepNotFoundError,
   AssembleStepNotInStateError,
-  AssemblyBlockerCreationNotAvailableError,
 } from "@/lib/errors/assembly-errors";
+import { ShortfallNoteRequiredError } from "@/lib/errors/blocker-errors";
 
 // ─── Mock prisma ──────────────────────────────────────────────────────────────
 
@@ -281,7 +281,7 @@ describe("completeAssembly", () => {
     ).rejects.toBeInstanceOf(AssembleStepNotInStateError);
   });
 
-  it("throws AssemblyBlockerCreationNotAvailableError (501) when completedQty < demand (HR7)", async () => {
+  it("throws ShortfallNoteRequiredError when completedQty < demand and no note (HR7)", async () => {
     const { prisma } = await import("@/lib/db/client");
     const { completeAssembly } = await import("@/lib/assembly/service");
 
@@ -291,7 +291,7 @@ describe("completeAssembly", () => {
 
     await expect(
       completeAssembly(1, new Prisma.Decimal(3), new Prisma.Decimal(0), 1)
-    ).rejects.toBeInstanceOf(AssemblyBlockerCreationNotAvailableError);
+    ).rejects.toBeInstanceOf(ShortfallNoteRequiredError);
   });
 
   it("completes when completedQty equals demand", async () => {

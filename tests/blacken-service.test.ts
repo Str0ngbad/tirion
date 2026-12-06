@@ -26,8 +26,8 @@ import {
   WONotBlackenCandidateError,
   BlackenStepNotFoundError,
   BlackenStepNotInStateError,
-  BlackenBlockerCreationNotAvailableError,
 } from "@/lib/errors/blacken-errors";
+import { ShortfallNoteRequiredError } from "@/lib/errors/blocker-errors";
 
 const mockPrisma = prisma as any;
 const mockCompleteStep = completeStepAndAdvance as ReturnType<typeof vi.fn>;
@@ -230,12 +230,12 @@ describe("receiveFromBlackener", () => {
     );
   });
 
-  it("under-demand: fires BlackenBlockerCreationNotAvailableError (501 seam)", async () => {
+  it("under-demand without note: throws ShortfallNoteRequiredError", async () => {
     const wo = makeWO({ blackenStepState: "Started", quantity: new Prisma.Decimal(10) });
     mockPrisma.workOrder.findUnique.mockResolvedValue(wo);
 
     await expect(receiveFromBlackener(1, new Prisma.Decimal(5), 42)).rejects.toThrow(
-      BlackenBlockerCreationNotAvailableError
+      ShortfallNoteRequiredError
     );
   });
 
