@@ -263,6 +263,12 @@ export function buildOperationsRows(
       vendorId,
       vendorName,
       sentQty: deriveBlackenSentQty(rep.steps),
+      memberDetails: members.map((m) => ({
+        workOrderId: m.workOrderId,
+        priority: m.priority !== null ? Number(m.priority) : null,
+        projectNumber: m.project.projectNumber,
+        projectColor: m.project.color,
+      })),
       lastActivityAt: lastActivityAt?.toISOString() ?? null,
       isBlocked,
       blockerSummary,
@@ -344,6 +350,12 @@ export function buildOperationsRows(
       vendorId,
       vendorName,
       sentQty: deriveBlackenSentQty(wo.steps),
+      memberDetails: [{
+        workOrderId: wo.workOrderId,
+        priority: wo.priority !== null ? Number(wo.priority) : null,
+        projectNumber: wo.project.projectNumber,
+        projectColor: wo.project.color,
+      }],
       lastActivityAt: lat?.toISOString() ?? null,
       isBlocked,
       blockerSummary,
@@ -398,9 +410,11 @@ function buildRoutingGrid(steps: readonly StepLike[]): RoutingStepInfo[] {
   }));
 }
 
-/** Returns a stable string key for divergence comparison: "stepIndex:state" or null. */
+/** Returns a stable string key for divergence comparison: "stepIndex:state:subStatusId" or null. */
 function currentStepKey(steps: readonly StepLike[]): string | null {
   const cs = buildCurrentStep(steps);
   if (cs == null) return null;
-  return `${cs.stepIndex}:${cs.state}`;
+  // Include subStatusId so divergent sub-statuses (uniform rule violation) are detected.
+  const subStatusId = steps.find((s) => s.stepIndex === cs.stepIndex)?.subStatus?.processTypeSubStatusId ?? null;
+  return `${cs.stepIndex}:${cs.state}:${subStatusId ?? "null"}`;
 }

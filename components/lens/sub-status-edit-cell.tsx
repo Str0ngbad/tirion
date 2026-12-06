@@ -85,10 +85,14 @@ export function SubStatusEditCell({ workOrderId, subStatus, activeStep, onSave }
   }
 
   if (!stepEditable) {
+    const hint =
+      activeStep.state === "Waiting"
+        ? "Sub-status available once the step is Ready"
+        : `Step is ${activeStep.state} — sub-status can only be edited when Ready, Started, or Blocked`;
     return (
       <span
         className="text-xs truncate cursor-default"
-        title={`Step is ${activeStep.state} — sub-status can only be edited when Ready, Started, or Blocked`}
+        title={hint}
         onClick={(e) => e.stopPropagation()}
       >
         {subStatus ?? <span className="text-muted-foreground/40">—</span>}

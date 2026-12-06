@@ -33,8 +33,13 @@ export function usePatchWorkOrderPriority() {
         method: "PATCH",
         body: JSON.stringify({ priority }),
       }),
-    onSuccess: () => {
+    onSuccess: (result) => {
       qc.invalidateQueries({ queryKey: [PROJECT_VIEW_QUERY_KEY] });
+      // Batch priority is derived from members — invalidate the open detail panel
+      // so it reflects the new minimum across members.
+      if (result.data.batchId != null) {
+        qc.invalidateQueries({ queryKey: ["batchDetail", result.data.batchId] });
+      }
     },
   });
 }

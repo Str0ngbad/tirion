@@ -88,6 +88,7 @@ function makeRow(
     vendorId: null,
     vendorName: null,
     sentQty: null,
+    memberDetails: [{ workOrderId: id, priority: null, projectNumber: "P-001", projectColor: null }],
     lastActivityAt: null,
     isBlocked: false,
     blockerSummary: null,
