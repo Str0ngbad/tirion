@@ -250,3 +250,26 @@ sort by Priority. Decimal priority gets its first end-to-end exercise in Operati
   sufficiently similar, converge them. The shared component's `complete` variant
   already matches the weld/assembly/machining dialog structure.
 
+
+---
+
+## Spec owed before WS3 prompts (DECISION_LOG Entry 20)
+
+### batch_editor_spec — unified batch editing + Batch Adjustment surface (owed before WS3 Prompt 8)
+
+- **Owed:** `batch_editor_spec.md` — covers the unified batch editing surface and the
+  Batch Adjustment Workspace (the active-batch editing surface resolved by DECISION_LOG
+  Entry 20). Must exist and be reviewed before WS3 Prompt 8 begins.
+- **Provenance:** DECISION_LOG Entry 20 (OD-6 resolution); BUILD_ALIGNMENT note in
+  DECISION_LOG appended 2026-12-06.
+- **Status:** Spec not yet written. Gate: do not start WS3 Prompt 8 until spec exists
+  and is reviewed.
+
+### return_to_stock_detail_spec — Return to Stock detail spec (owed before WS3 Prompt 6)
+
+- **Owed:** `return_to_stock_detail_spec.md` (or equivalent spec section) — covers the
+  Return to Stock detail flow referenced in WS3. Must exist and be reviewed before WS3
+  Prompt 6 begins.
+- **Provenance:** BUILD_ALIGNMENT note in DECISION_LOG appended 2026-12-06.
+- **Status:** Spec not yet written. Gate: do not start WS3 Prompt 6 until spec exists
+  and is reviewed.

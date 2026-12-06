@@ -81,6 +81,16 @@ marked resolved and removed.
 
 ---
 
+## OD-6 — Batch Adjustment Workspace definition ✅ RESOLVED
+
+- **Resolved:** 2026-12-06 — DECISION_LOG Entry 20.
+- **Decision location:** `DECISION_LOG.md` Entry 20 — Batch Adjustment Workspace is the
+  active-batch editing surface (unified batch editing); `batch_editor_spec.md` owed before
+  WS3 Prompt 8; `return_to_stock_detail_spec.md` owed before WS3 Prompt 6.
+- **Build gate:** See `BUILD_ALIGNMENT.md` — "Spec owed before WS3 prompts."
+
+---
+
 ## OD-5 — Batching Open Row Case 3 re-derivation
 
 - **Trigger:** Start of the Phase 9 Batching Open Row validation workstream (workstream 4 of 6 per BUILD_ROADMAP.md Phase 9). Must be resolved before that build begins — do NOT start the workstream before this decision is made.
