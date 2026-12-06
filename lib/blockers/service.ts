@@ -1,0 +1,351 @@
+/**
+ * Blocker core service.
+ *
+ * Implements the blocker lifecycle: Create → (optionally) Pending Resolution ↔ Open → Resolve.
+ * See spec/blocker_spec.md for the full lifecycle and BLK-* rules.
+ *
+ * Key design decisions:
+ *   - DECISION_LOG Entry 17 / HR14: batched WO → blocker entity is the Batch
+ *     (entityType=Batch, entityId=batchId), not the individual WO.
+ *   - DECISION_LOG Entry 15: Cleared resolution outcome state is user-selected
+ *     (Ready|Started); preBlockerState is only the UI default.
+ *   - DECISION_LOG Entry 16: Pending Resolution note is required.
+ *   - Universal Rule 6 (UR6): batch actions audit at batch level — ONE
+ *     ProductionBatch-scoped AuditLog entry, not per-member entries.
+ *   - One open blocker per entity at a time (409 BLOCKER_ALREADY_OPEN).
+ */
+
+import { prisma } from "@/lib/db/client";
+import type { Blocker, StepState } from "@prisma/client";
+import {
+  BlockerWorkOrderNotFoundError,
+  NoBlockableStepError,
+  StepNotBlockableError,
+  BlockerAlreadyOpenError,
+  BlockerNotFoundError,
+  BlockerResolvedError,
+  BlockerAlreadyPendingError,
+  BlockerNotPendingError,
+} from "@/lib/errors/blocker-errors";
+
+// — Types ———————————————————————————————————————————————————————————————————
+
+export type BlockerStatus = "Open" | "Pending" | "Resolved";
+
+export type BlockerSummary = Blocker & { status: BlockerStatus };
+
+// — Helpers —————————————————————————————————————————————————————————————————
+
+/** Derives the lifecycle status from timestamp fields. */
+export function deriveBlockerStatus(blocker: Pick<Blocker, "resolvedAt" | "pendingAt">): BlockerStatus {
+  if (blocker.resolvedAt !== null) return "Resolved";
+  if (blocker.pendingAt !== null) return "Pending";
+  return "Open";
+}
+
+/**
+ * Returns the open (unresolved) blocker for a given entity, or null if none.
+ * "Open" here means: not yet resolved — includes both Open and Pending states.
+ */
+export async function getOpenBlockerForEntity(
+  entityType: "WorkOrder" | "Batch",
+  entityId: number,
+): Promise<Blocker | null> {
+  return prisma.blocker.findFirst({
+    where: { entityType, entityId, resolvedAt: null },
+  });
+}
+
+/** Returns true if the given work order (by id) has an open blocker. */
+export async function isWorkOrderBlocked(workOrderId: number): Promise<boolean> {
+  const b = await getOpenBlockerForEntity("WorkOrder", workOrderId);
+  return b !== null;
+}
+
+/** Returns true if the given batch (by id) has an open blocker. */
+export async function isBatchBlocked(batchId: number): Promise<boolean> {
+  const b = await getOpenBlockerForEntity("Batch", batchId);
+  return b !== null;
+}
+
+// — createBlocker ————————————————————————————————————————————————————————————
+
+type CreateBlockerInput = {
+  workOrderId: number;
+  note: string;
+  category?: "Local" | "Escalated";
+  userId: number;
+};
+
+/**
+ * Creates a Blocker for the given work order (or its batch, per Entry 17).
+ *
+ * Target step: lowest-index non-Complete/non-Skipped step. Only Ready or Started
+ * steps are blockable (409 STEP_NOT_BLOCKABLE otherwise).
+ *
+ * If the WO is in a batch, the blocker entity is the Batch (UR6 / Entry 17).
+ * For a batch blocker, all non-cancelled member WOs' target steps are set to Blocked.
+ * ONE audit entry scoped to the entity (UR6).
+ */
+export async function createBlocker(input: CreateBlockerInput): Promise<Blocker> {
+  const { workOrderId, note, category = "Local", userId } = input;
+
+  // 1. Resolve the WO and its batch membership
+  const wo = await prisma.workOrder.findUnique({
+    where: { workOrderId },
+    include: {
+      steps: { orderBy: { stepIndex: "asc" } },
+    },
+  });
+  if (!wo) throw new BlockerWorkOrderNotFoundError(workOrderId);
+
+  // 2. Determine entity (batch or WO) per DECISION_LOG Entry 17
+  const isBatched = wo.batchId !== null;
+  const entityType = isBatched ? ("Batch" as const) : ("WorkOrder" as const);
+  const entityId = isBatched ? wo.batchId! : workOrderId;
+
+  // 3. One open blocker per entity — check BEFORE step validation so a second
+  //    create attempt on an already-blocked entity gets BLOCKER_ALREADY_OPEN,
+  //    not STEP_NOT_BLOCKABLE (the step is Blocked because the blocker exists).
+  const existing = await getOpenBlockerForEntity(entityType, entityId);
+  if (existing) throw new BlockerAlreadyOpenError(entityType, entityId, existing.blockerId);
+
+  // 4. Find target step on this WO (lowest non-Complete/non-Skipped)
+  const targetStep = wo.steps.find(
+    (s) => s.state !== "Complete" && s.state !== "Skipped",
+  );
+  if (!targetStep) throw new NoBlockableStepError(workOrderId);
+  if (targetStep.state !== "Ready" && targetStep.state !== "Started") {
+    throw new StepNotBlockableError(workOrderId, targetStep.state);
+  }
+
+  // 5. For batch: gather all non-cancelled member WO ids for step fan-out
+  let batchMemberWoIds: number[] = [];
+  if (isBatched) {
+    const members = await prisma.workOrder.findMany({
+      where: { batchId: wo.batchId!, status: { not: "Cancelled" } },
+      include: { steps: { orderBy: { stepIndex: "asc" } } },
+    });
+    batchMemberWoIds = members.map((m) => m.workOrderId);
+  }
+
+  // 6. Look up the audit action id
+  const auditAction = await prisma.auditAction.findUniqueOrThrow({
+    where: { actionName: "BlockerCreated" },
+  });
+
+  // 7. Write blocker + step transitions + audit in one transaction
+  const blocker = await prisma.$transaction(async (tx) => {
+    const created = await tx.blocker.create({
+      data: {
+        entityType,
+        entityId,
+        processTypeId: targetStep.processTypeId,
+        category,
+        preBlockerState: targetStep.state as StepState,
+        note,
+        createdByUserId: userId,
+      },
+    });
+
+    if (isBatched) {
+      // Fan out: set target step of every non-cancelled batch member to Blocked
+      for (const memberWoId of batchMemberWoIds) {
+        const memberWo = await tx.workOrder.findUnique({
+          where: { workOrderId: memberWoId },
+          include: { steps: { orderBy: { stepIndex: "asc" } } },
+        });
+        if (!memberWo) continue;
+        const memberTarget = memberWo.steps.find(
+          (s) => s.state !== "Complete" && s.state !== "Skipped",
+        );
+        if (memberTarget) {
+          await tx.workOrderStep.update({
+            where: { workOrderStepId: memberTarget.workOrderStepId },
+            data: { state: "Blocked" },
+          });
+        }
+      }
+    } else {
+      await tx.workOrderStep.update({
+        where: { workOrderStepId: targetStep.workOrderStepId },
+        data: { state: "Blocked" },
+      });
+    }
+
+    // ONE audit entry scoped to the entity (UR6)
+    await tx.auditLog.create({
+      data: {
+        auditActionId: auditAction.auditActionId,
+        entityType,
+        entityId,
+        changedByUserId: userId,
+        note,
+      },
+    });
+
+    return created;
+  });
+
+  return blocker;
+}
+
+// — markPending ——————————————————————————————————————————————————————————————
+
+type PendingInput = {
+  note: string;
+  userId: number;
+};
+
+/**
+ * Transitions an open blocker to Pending Resolution.
+ * Note is required (DECISION_LOG Entry 16).
+ */
+export async function markPending(blockerId: number, input: PendingInput): Promise<Blocker> {
+  const { note, userId } = input;
+
+  const blocker = await prisma.blocker.findUnique({ where: { blockerId } });
+  if (!blocker) throw new BlockerNotFoundError(blockerId);
+  if (blocker.resolvedAt !== null) throw new BlockerResolvedError(blockerId);
+  if (blocker.pendingAt !== null) throw new BlockerAlreadyPendingError(blockerId);
+
+  const auditAction = await prisma.auditAction.findUniqueOrThrow({
+    where: { actionName: "BlockerMarkedPending" },
+  });
+
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.blocker.update({
+      where: { blockerId },
+      data: { pendingAt: new Date(), pendingByUserId: userId },
+    });
+    await tx.auditLog.create({
+      data: {
+        auditActionId: auditAction.auditActionId,
+        entityType: blocker.entityType,
+        entityId: blocker.entityId,
+        changedByUserId: userId,
+        note,
+      },
+    });
+    return updated;
+  });
+}
+
+// — revertPending ————————————————————————————————————————————————————————————
+
+/**
+ * Reverts a Pending Resolution blocker back to Open.
+ * Note is required (DECISION_LOG Entry 16).
+ */
+export async function revertPending(blockerId: number, input: PendingInput): Promise<Blocker> {
+  const { note, userId } = input;
+
+  const blocker = await prisma.blocker.findUnique({ where: { blockerId } });
+  if (!blocker) throw new BlockerNotFoundError(blockerId);
+  if (blocker.resolvedAt !== null) throw new BlockerResolvedError(blockerId);
+  if (blocker.pendingAt === null) throw new BlockerNotPendingError(blockerId);
+
+  const auditAction = await prisma.auditAction.findUniqueOrThrow({
+    where: { actionName: "BlockerPendingReverted" },
+  });
+
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.blocker.update({
+      where: { blockerId },
+      data: { pendingAt: null, pendingByUserId: null },
+    });
+    await tx.auditLog.create({
+      data: {
+        auditActionId: auditAction.auditActionId,
+        entityType: blocker.entityType,
+        entityId: blocker.entityId,
+        changedByUserId: userId,
+        note,
+      },
+    });
+    return updated;
+  });
+}
+
+// — resolveCleared ————————————————————————————————————————————————————————————
+
+type ResolveInput = {
+  resolutionType: "Cleared";
+  outcomeState: "Ready" | "Started";
+  note: string;
+  userId: number;
+};
+
+/**
+ * Resolves a blocker with resolutionType=Cleared.
+ *
+ * outcomeState (Ready|Started) is chosen by the user (DECISION_LOG Entry 15).
+ * preBlockerState is only the UI default; the actual outcome is whatever the
+ * user selected. For a batch blocker, fans out to all non-cancelled member WOs.
+ * ONE audit entry scoped to the entity (UR6).
+ */
+export async function resolveCleared(blockerId: number, input: ResolveInput): Promise<Blocker> {
+  const { outcomeState, note, userId } = input;
+
+  const blocker = await prisma.blocker.findUnique({ where: { blockerId } });
+  if (!blocker) throw new BlockerNotFoundError(blockerId);
+  if (blocker.resolvedAt !== null) throw new BlockerResolvedError(blockerId);
+
+  const auditAction = await prisma.auditAction.findUniqueOrThrow({
+    where: { actionName: "BlockerResolved" },
+  });
+
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.blocker.update({
+      where: { blockerId },
+      data: {
+        resolvedAt: new Date(),
+        resolvedByUserId: userId,
+        resolutionType: "Cleared",
+        resolutionNote: note,
+      },
+    });
+
+    if (blocker.entityType === "Batch") {
+      // Fan out: restore all non-cancelled member target steps to outcomeState
+      const members = await tx.workOrder.findMany({
+        where: { batchId: blocker.entityId, status: { not: "Cancelled" } },
+        include: { steps: { orderBy: { stepIndex: "asc" } } },
+      });
+      for (const member of members) {
+        const targetStep = member.steps.find((s) => s.state === "Blocked");
+        if (targetStep) {
+          await tx.workOrderStep.update({
+            where: { workOrderStepId: targetStep.workOrderStepId },
+            data: { state: outcomeState },
+          });
+        }
+      }
+    } else {
+      // Single WO: restore the blocked step
+      const step = await tx.workOrderStep.findFirst({
+        where: { workOrderId: blocker.entityId, state: "Blocked" },
+        orderBy: { stepIndex: "asc" },
+      });
+      if (step) {
+        await tx.workOrderStep.update({
+          where: { workOrderStepId: step.workOrderStepId },
+          data: { state: outcomeState },
+        });
+      }
+    }
+
+    // ONE audit entry scoped to entity (UR6)
+    await tx.auditLog.create({
+      data: {
+        auditActionId: auditAction.auditActionId,
+        entityType: blocker.entityType,
+        entityId: blocker.entityId,
+        changedByUserId: userId,
+        note,
+      },
+    });
+
+    return updated;
+  });
+}

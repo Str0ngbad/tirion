@@ -169,19 +169,11 @@ pattern is already correct — there simply won't be any rows.
 
 ## Schema gaps (Phase 9 prerequisites)
 
-### Blocker.note — creation note column missing
+### Blocker.note — ✅ RESOLVED (WS3 Prompt 2)
 
 **Spec requirement (BLK-1):** Blocker creation requires a creation note (the
 reason the operator is raising the blocker).
 
-**Current schema:** `Blocker` has only `resolutionNote: String?` — there is no
-creation note column. The `blockerSummary.note` field on `ProjectViewRow` was
-removed (Cycle 2a fix-up) because it cannot be populated without this column.
-
-**Resolution required at start of Workstream 3:** either add `Blocker.note`
-via a migration, or decide to source the creation note from the AuditLog entry
-created at blocker-creation time. Owner decision pending.
-
-**Impact:** `blockerSummary` will not include a note field until this gap is
-resolved. No seam guard is active; this is a spec/schema discrepancy to resolve
-before the blocker creation endpoints are built.
+**Resolution:** `Blocker.note String` added via migration `20261206191008_add_blocker_note`.
+The `blockerSummary.note` field can now be populated from `Blocker.note` when
+wiring the Project View patch-back in Phase 9.

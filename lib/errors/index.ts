@@ -121,3 +121,13 @@ export {
   WorkOrderStepNotActionableError,
   WorkOrderPriorityGatingError,
 } from "@/lib/errors/work-order-errors";
+export {
+  BlockerWorkOrderNotFoundError,
+  StepNotBlockableError,
+  NoBlockableStepError,
+  BlockerAlreadyOpenError,
+  BlockerNotFoundError,
+  BlockerResolvedError,
+  BlockerAlreadyPendingError,
+  BlockerNotPendingError,
+} from "@/lib/errors/blocker-errors";

@@ -50,3 +50,24 @@ describe("assertTestDb guard", () => {
     expect(() => assertTestDb(VALID_ENV)).not.toThrow();
   });
 });
+
+describe("assertTestDb guard — clientUrlInUse", () => {
+  test("throws when client URL host does not match TEST_DB_HOST even if env matches", () => {
+    // Simulates ESM hoisting: env looks fine but the Prisma client bound to dev
+    expect(() =>
+      assertTestDb(VALID_ENV, "postgresql://user:pass@dev-host.neon.tech/db"),
+    ).toThrow('Prisma client bound to "dev-host.neon.tech" but TEST_DB_HOST is "test-host.neon.tech"');
+  });
+
+  test("throws when client URL is not a valid URL", () => {
+    expect(() => assertTestDb(VALID_ENV, "not-a-url")).toThrow(
+      "Prisma client URL is not a valid URL",
+    );
+  });
+
+  test("passes when client URL host matches TEST_DB_HOST", () => {
+    expect(() =>
+      assertTestDb(VALID_ENV, "postgresql://user:pass@test-host.neon.tech/db"),
+    ).not.toThrow();
+  });
+});

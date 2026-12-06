@@ -1,30 +1,15 @@
 /**
  * Integration test harness — real-DB setup and teardown for Tirion integration tests.
  *
- * Safety guard: THROWS unless BOTH hold:
- *   1. TIRION_TEST_DB === "1"
- *   2. DATABASE_URL hostname === TEST_DB_HOST
- *
- * The guard is fail-closed and unconditional — it does NOT return early when
- * TIRION_TEST_DB is absent. Test-file describe.skipIf handles runtime skipping
- * independently. The guard prevents any destructive helper from reaching a
- * non-test database regardless of skip state.
- *
- * Load order: .env first, then .env.test overrides. All integration test files
- * must import from this harness before importing prisma/services.
+ * Safety guard and dotenv loading live in setup.ts (a vitest setupFiles entry),
+ * which vitest runs before any test-file modules are imported. This solves the
+ * ESM hoisting problem: static `import` statements are hoisted above the module
+ * body, so dotenv cannot be loaded here — it must be loaded before module
+ * resolution begins.
  *
  * Run `npm run test:db:prepare` before running integration tests to apply migrations
  * and seed the test branch.
  */
-
-import path from "path";
-import dotenv from "dotenv";
-import { assertTestDb } from "./guard";
-
-dotenv.config({ path: path.join(process.cwd(), ".env") });
-dotenv.config({ path: path.join(process.cwd(), ".env.test"), override: true });
-
-assertTestDb();
 
 import { prisma } from "@/lib/db/client";
 

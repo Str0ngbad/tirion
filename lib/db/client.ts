@@ -13,6 +13,8 @@ import { PrismaPg } from "@prisma/adapter-pg";
  * hot-reloading happens, so we instantiate normally.
  */
 
+let _databaseUrlInUse: string | undefined;
+
 function createPrismaClient() {
   const connectionString = process.env.DATABASE_URL;
 
@@ -20,6 +22,7 @@ function createPrismaClient() {
     throw new Error("DATABASE_URL is not set");
   }
 
+  _databaseUrlInUse = connectionString;
   const adapter = new PrismaPg({ connectionString });
 
   return new PrismaClient({ adapter });
@@ -27,10 +30,17 @@ function createPrismaClient() {
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
+  databaseUrlInUse: string | undefined;
 };
 
 export const prisma = globalForPrisma.prisma ?? createPrismaClient();
 
+// The connection string the Prisma client was actually constructed with.
+// Used by the integration-test guard to verify the client bound to the test DB,
+// not a shell DATABASE_URL that was overridden by dotenv after client init.
+export const databaseUrlInUse: string = (globalForPrisma.databaseUrlInUse ?? _databaseUrlInUse)!;
+
 if (process.env.NODE_ENV !== "production") {
   globalForPrisma.prisma = prisma;
+  globalForPrisma.databaseUrlInUse = databaseUrlInUse;
 }
