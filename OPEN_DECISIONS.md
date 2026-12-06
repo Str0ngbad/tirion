@@ -157,38 +157,11 @@ marked resolved and removed.
 
 ---
 
-## OD-9 — createBlocker batch fan-out: guard member step states or trust Entry 13
+## ~~OD-9~~ RESOLVED — createBlocker batch fan-out: assert-and-fail on member divergence
 
-- **Trigger:** Next touch of `lib/blockers/service.ts` — either adding a guard or formally
-  documenting why none is needed. Reviewer concern surfaced on commit `3698a5a` (2026-12-06).
-- **What's being decided:** Whether `createBlocker`'s batch fan-out should validate each
-  member's target step state before forcing it to `Blocked`, or whether the DECISION_LOG
-  Entry 13 invariant ("batch moves as a unit") is sufficient assurance that all members are
-  in lockstep and no guard is needed.
-- **Code path in question:** `lib/blockers/service.ts` lines 151–168. The function validates
-  only the *triggering* WO's target step (must be Ready/Started at lines 118–120). The fan-out
-  then sets every non-cancelled member's lowest non-Complete/non-Skipped step to `Blocked`
-  without checking its state. A member whose target step is `Waiting` would be forced to
-  `Blocked`, then advanced to the user-chosen `Ready/Started` on Cleared resolution — promoting
-  a step that never reached actionable state.
-- **Scenario that triggers it:** A batch member gets out of lockstep with its peers before
-  `createBlocker` runs. DECISION_LOG Entry 13 says the batch moves as a unit; if that
-  invariant is faithfully maintained everywhere, all members should be in Ready/Started when
-  the triggering member is. The [Medium] reviewer finding notes the spec is silent on
-  member-state divergence and the invariant is not checked inside `createBlocker` itself.
-- **Known past gap:** The 2026-12-05 FINDINGS_LOG records that `startWeld`/`startAssembly`
-  and `recomputeAssemblyFirstStepReadiness` were originally standalone-only (no batch cascade),
-  which could have created divergent member step states before those gaps were fixed. If a
-  batch was blocked while one of those gaps was live, a Waiting member could exist.
-- **Options:**
-  1. Add a guard: skip (or throw) for members whose target step is not Ready/Started. Strictly
-     correct; adds a small runtime check; may mask a deeper lockstep violation rather than
-     catching it cleanly.
-  2. Trust Entry 13: add a comment citing the invariant; no code change. Simpler; relies on
-     Entry 13 being maintained across all future touch-points.
-  3. Assert and fail fast: throw if any member target step is not in {Ready, Started, Blocked}.
-     The strictest option; makes lockstep violations observable.
-- **Why deferred:** No active bug is confirmed (all known gap sources were fixed 2026-12-05).
-  The decision is architectural (guard vs. trust invariant), not a time-critical correctness fix.
-  The right answer depends on how much belt-and-suspenders trust the codebase warrants at this
-  stage. Owner decision needed.
+**Resolved 2026-12-06 — commit 84953d1 — DECISION_LOG Entry 22.**
+
+Option 3 (assert-and-fail) was chosen: `createBlocker` and `resolveCleared` now verify every
+non-cancelled member has the same `stepIndex` and `state` as the triggering WO's target step
+before any fan-out write. Divergence throws `409 BATCH_MEMBERS_DIVERGED`.
+Integration tests cover uniform batch (passes) and deliberately diverged batch (throws, no writes).
