@@ -99,7 +99,7 @@ A Manager or Admin can transition an Open blocker to Pending Resolution to
 signal active ownership.
 
 ### Required Inputs
-- Note (optional — context about what's being investigated or who's owning it)
+- Note (required — context about what's being investigated or who's owning it)
 
 ### Behavior
 - `pendingAt` set to current timestamp
@@ -130,7 +130,7 @@ mind or hands off:
 **1. Cleared**
 The issue is resolved with no structural change to the WO or batch.
 - Resolution note required
-- Entity's affected step state restored to `preBlockerState`
+- Entity's affected step state set by the resolving user (valid options: Ready, Started); `preBlockerState` is pre-selected as the default
 - If WO is batched: Batch state restored to its pre-blocker state
 - Available to: Operators (their station only), Managers, Admins
 
