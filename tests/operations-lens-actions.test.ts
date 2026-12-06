@@ -101,6 +101,7 @@ type FieldConfig = {
   defaultValue: number;
   min: number;
   errorOnBelowDemand: boolean; // true if validation fails when value < demand
+  belowSentBlocked?: boolean;  // true if submission blocked when value < sentQty
 };
 
 type DialogConfig = {
@@ -112,6 +113,7 @@ function getDialogConfig(
   variant: "complete" | "send" | "receive",
   processName: string,
   demand: number,
+  sentQty?: number | null,
 ): DialogConfig {
   if (variant === "complete") {
     return {
@@ -130,10 +132,11 @@ function getDialogConfig(
       ],
     };
   }
+  const receiveDefault = sentQty ?? demand;
   return {
     title: "Receive from Blackener",
     fields: [
-      { name: "receivedQty", defaultValue: demand, min: 0, errorOnBelowDemand: false },
+      { name: "receivedQty", defaultValue: receiveDefault, min: 0, errorOnBelowDemand: false, belowSentBlocked: sentQty != null },
     ],
   };
 }
@@ -167,12 +170,26 @@ describe("getDialogConfig — per-variant field defaults", () => {
     expect(cfg.fields[0]!.min).toBe(1);
   });
 
-  it("receive: single receivedQty field, defaults to demand", () => {
+  it("receive (no sentQty): defaults to demand, no belowSentBlocked", () => {
     const cfg = getDialogConfig("receive", "Blacken", demand);
     expect(cfg.title).toBe("Receive from Blackener");
     expect(cfg.fields).toHaveLength(1);
     expect(cfg.fields[0]!.name).toBe("receivedQty");
     expect(cfg.fields[0]!.defaultValue).toBe(demand);
     expect(cfg.fields[0]!.min).toBe(0);
+    expect(cfg.fields[0]!.belowSentBlocked).toBe(false);
+  });
+
+  it("receive (sentQty present): defaults to sentQty, belowSentBlocked=true", () => {
+    const cfg = getDialogConfig("receive", "Blacken", demand, 8);
+    const f = cfg.fields[0]!;
+    expect(f.defaultValue).toBe(8);
+    expect(f.belowSentBlocked).toBe(true);
+  });
+
+  it("receive (sentQty null): falls back to demand", () => {
+    const cfg = getDialogConfig("receive", "Blacken", demand, null);
+    expect(cfg.fields[0]!.defaultValue).toBe(demand);
+    expect(cfg.fields[0]!.belowSentBlocked).toBe(false);
   });
 });

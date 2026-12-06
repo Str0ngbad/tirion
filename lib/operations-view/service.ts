@@ -262,6 +262,7 @@ export function buildOperationsRows(
       subStatus,
       vendorId,
       vendorName,
+      sentQty: deriveBlackenSentQty(rep.steps),
       lastActivityAt: lastActivityAt?.toISOString() ?? null,
       isBlocked,
       blockerSummary,
@@ -342,6 +343,7 @@ export function buildOperationsRows(
       subStatus,
       vendorId,
       vendorName,
+      sentQty: deriveBlackenSentQty(wo.steps),
       lastActivityAt: lat?.toISOString() ?? null,
       isBlocked,
       blockerSummary,
@@ -369,10 +371,19 @@ type StepLike = {
   workOrderStepId: number;
   stepIndex: number;
   state: StepState;
+  completedQty: unknown;
+  sentQty: { toNumber(): number } | null;
   subStatusNote: string | null;
   processType: { processTypeId: number; processCode: string; processName: string };
   subStatus: { processTypeSubStatusId: number; subStatusName: string } | null;
 };
+
+/** sentQty from the BLACKEN step if currentStep is BLACKEN + Started; null otherwise. */
+function deriveBlackenSentQty(steps: readonly StepLike[]): number | null {
+  const blackenStep = steps.find((s) => s.processType.processCode === "BLACKEN");
+  if (blackenStep == null || blackenStep.state !== "Started") return null;
+  return blackenStep.sentQty != null ? blackenStep.sentQty.toNumber() : null;
+}
 
 function buildRoutingGrid(steps: readonly StepLike[]): RoutingStepInfo[] {
   return steps.map((s) => ({
