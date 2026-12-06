@@ -179,7 +179,35 @@ gate_schema_comments() {
   fi
 }
 
+# ---- Gate BOM: UTF-8 BOM guard -------------------------------------------
+# Blocks staged files that begin with a BOM (EF BB BF).
+# Override with: BOM_OK=1
+check_bom() {
+  local bom_files=""
+  while IFS= read -r file; do
+    [ -z "$file" ] && continue
+    # git show :file streams the staged content; head -c 3 | xxd checks the bytes
+    local hex
+    hex=$(git show ":${file}" 2>/dev/null | head -c 3 | xxd -p 2>/dev/null | tr -d '\n' || true)
+    if [ "$hex" = "efbbbf" ]; then
+      bom_files="${bom_files}    • ${file}\n"
+    fi
+  done < <(git diff --cached --name-only --diff-filter=ACM 2>/dev/null)
+
+  if [ -z "$bom_files" ]; then
+    return 0
+  fi
+
+  if [ "${BOM_OK:-0}" = "1" ]; then
+    printf "[pre-commit] Warning: staged files begin with a UTF-8 BOM:\n%b" "$bom_files" >&2
+    return 0
+  fi
+
+  BLOCK_REASONS="${BLOCK_REASONS}[Gate BOM] Staged files begin with a UTF-8 BOM:\n${bom_files}Strip the BOM (sed -i '1s/^\\xEF\\xBB\\xBF//' file) or set BOM_OK=1 to allow.\n"
+}
+
 gate_main_commit
+check_bom
 gate_deviation_stubs
 gate_phase_close
 gate_schema_comments
