@@ -436,6 +436,16 @@ first Management surface. Production Views populates as Phase 3+ lenses
 land. Both Production and Management categories remain visible in the nav;
 Management shows Project View now, Production uses a placeholder dropdown.
 
+### Read-only state of an editable cell
+
+When an editable cell is locked (terminal WO, step state disallows edit, purchase
+complete, etc.), render it as: **muted text** (`text-muted-foreground`) + **hover
+text stating why** (e.g. `title="Vendor locked — purchase complete"`). Never a lock
+icon — too much visual weight for its value. Never a silent no-op click.
+
+Established by: `PriorityEditCell` (terminal), `SubStatusEditCell` (non-editable
+step state), `VendorEditCell` (purchase complete / no active purchase step).
+
 ### Radix/shadcn SelectItem values
 
 **`<SelectItem>` must never use `value=""`** — Radix reserves the empty

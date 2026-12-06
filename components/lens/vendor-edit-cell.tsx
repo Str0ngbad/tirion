@@ -33,7 +33,7 @@ export function VendorEditCell({ workOrderId, vendorId, vendorName, routingGrid,
         title={lockedTitle}
         onClick={(e) => e.stopPropagation()}
       >
-        🔒 {vendorName}
+        {vendorName}
       </span>
     ) : (
       <span
@@ -41,7 +41,7 @@ export function VendorEditCell({ workOrderId, vendorId, vendorName, routingGrid,
         title={lockedTitle}
         onClick={(e) => e.stopPropagation()}
       >
-        🔒 —
+        —
       </span>
     );
   }
@@ -50,7 +50,7 @@ export function VendorEditCell({ workOrderId, vendorId, vendorName, routingGrid,
     const readOnlyTitle = "No active purchase step — vendor cannot be edited";
     return vendorName ? (
       <span
-        className="text-xs truncate cursor-default"
+        className="text-xs truncate cursor-default text-muted-foreground"
         title={readOnlyTitle}
         onClick={(e) => e.stopPropagation()}
       >

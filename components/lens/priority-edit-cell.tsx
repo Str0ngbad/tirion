@@ -69,7 +69,7 @@ export function PriorityEditCell({ workOrderId, priority, isTerminal, onSave }: 
       }
       className={[
         "tabular-nums text-xs rounded px-1 min-w-[2rem] text-center transition-colors",
-        isTerminal ? "cursor-default" : "hover:bg-muted/60 cursor-pointer",
+        isTerminal ? "cursor-default text-muted-foreground" : "hover:bg-muted/60 cursor-pointer",
       ].join(" ")}
     >
       {formatted !== null ? (
