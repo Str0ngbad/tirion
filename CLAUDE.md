@@ -362,6 +362,11 @@ For multi-step features, use feature branches even though you're working
 solo — it gives you a clean rollback point and a single commit on `main`
 once merged.
 
+**Reviewer findings after a merge — any severity — go on a new branch, never
+a direct commit to main.** The gate (`gate_main_commit`) enforces this: direct
+commits on `main` are blocked; only the squash form from `merge-branch.sh prep`
+is allowed. Override: `MAIN_COMMIT_OK=1`.
+
 ### README.md
 
 The repo's `README.md` should contain:

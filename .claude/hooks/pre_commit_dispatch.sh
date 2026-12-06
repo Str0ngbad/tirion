@@ -5,6 +5,8 @@
 #
 # Gates housed here (never add a second PreToolUse Bash entry in settings.json
 # — that starves stdin exactly as the PostToolUse dispatcher's header documents):
+#   gate_main_commit       — blocks direct commits on main; only allows the squash
+#                            form produced by merge-branch.sh prep (unless MAIN_COMMIT_OK=1)
 #   gate_deviation_stubs   — warns on open DEVIATIONS stubs; blocks on phase-close
 #   gate_phase_close       — blocks phase-close if PHASE_CHECKS.md PASS is absent
 #   gate_schema_comments   — blocks if staged schema.prisma has fewer // or ///
@@ -57,6 +59,37 @@ if echo "$COMMAND" | grep -qE 'Phase-Close:[[:space:]]*[0-9]'; then
 fi
 
 BLOCK_REASONS=""
+
+# ---- Gate 0b: direct-commit-on-main guard ----------------------------------
+# Direct commits on main bypass the reviewer, manifest/tracker regeneration,
+# and audit trail for the branch history. Only the squash form emitted by
+# merge-branch.sh prep is allowed: git commit -m "..." -m "$(cat .git/MERGE_BODY.txt)"
+# Override with: MAIN_COMMIT_OK=1
+gate_main_commit() {
+  # Only applies on main
+  local current_branch
+  current_branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
+  if [[ "$current_branch" != "main" ]]; then
+    return 0
+  fi
+
+  # Explicit override
+  if [ "${MAIN_COMMIT_OK:-0}" = "1" ]; then
+    return 0
+  fi
+
+  # Allow the squash form: must reference .git/MERGE_BODY.txt
+  # merge-branch.sh prep prints: git commit -m "..." -m "$(cat .git/MERGE_BODY.txt)"
+  # Claude Code expands the subshell before passing the command string, so the
+  # actual command will contain the MERGE_BODY.txt content. We check for the
+  # presence of "Squash of " which is written by merge-branch.sh as the first
+  # line of MERGE_BODY.txt.
+  if echo "$COMMAND" | grep -qF "Squash of "; then
+    return 0
+  fi
+
+  BLOCK_REASONS="${BLOCK_REASONS}[Gate 0b] Direct commits on main are blocked.\nStart a branch: bash scripts/merge-branch.sh start <branch>\nPost-merge fixups go on a new branch.\nOverride: MAIN_COMMIT_OK=1\n"
+}
 
 # ---- Gate 1: deviation-stub closure ----------------------------------------
 # Open stubs carry exactly: **Status:** Captured (rationale TBD)
@@ -148,6 +181,7 @@ gate_schema_comments() {
   fi
 }
 
+gate_main_commit
 gate_deviation_stubs
 gate_phase_close
 gate_schema_comments
