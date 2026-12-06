@@ -45,6 +45,19 @@ export function deriveBatchPriority(
 }
 
 /**
+ * Returns the batch due date: earliest non-null dueDate among non-Cancelled members.
+ * Returns null if all non-Cancelled members have null dueDate.
+ * ProductionBatch.dueDate is UNUSED — computed on-read by all consumers.
+ */
+export function deriveBatchDueDate(
+  members: { dueDate: Date | null; status: string }[]
+): Date | null {
+  return members
+    .filter((m) => m.status !== "Cancelled" && m.dueDate != null)
+    .reduce<Date | null>((min, m) => (min == null || m.dueDate! < min ? m.dueDate! : min), null);
+}
+
+/**
  * Sets or clears priority on one or more work orders (bulk).
  * Every WO must be Unreleased or Open (409 otherwise).
  * One AuditLog entry per WO, one transaction for all.

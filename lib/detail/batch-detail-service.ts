@@ -17,7 +17,7 @@ import { buildDistributionProcess } from "./process-builders/distribution";
 import { fetchMachineHistory } from "@/lib/queries/machine-history";
 import type { BatchDetail, DetailRoutingStep } from "./types";
 import { Prisma } from "@prisma/client";
-import { deriveBatchPriority } from "@/lib/work-orders/priority";
+import { deriveBatchPriority, deriveBatchDueDate } from "@/lib/work-orders/priority";
 
 const PURCHASE_CODE = "PURCHASE";
 const RECEIVE_CODE = "RECEIVE";
@@ -321,9 +321,7 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
       // ProductionBatch.priority and .dueDate are stored columns that are never
       // written — batch priority/dueDate are always derived from members (DECISION_LOG Entry 14).
       priority: deriveBatchPriority(batch.memberWOs),
-      dueDate: batch.memberWOs
-        .filter((m) => m.status !== "Cancelled" && m.dueDate != null)
-        .reduce<Date | null>((min, m) => (min == null || m.dueDate! < min ? m.dueDate! : min), null),
+      dueDate: deriveBatchDueDate(batch.memberWOs),
       lastActivityAt,
       memberWOs: batch.memberWOs.map((m) => ({
         workOrderId: m.workOrderId,

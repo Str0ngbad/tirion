@@ -304,7 +304,7 @@ Due Date, etc.), the modified values display in **bright blue**.
 
 This applies to:
 - Candidate rows that received additional chips (their Demand Quantity increases
-  beyond their own; Priority becomes MAX; Due Date becomes MIN — all shown in
+  beyond their own; Priority becomes most urgent (lowest number); Due Date becomes MIN — all shown in
   bright blue if changed)
 - Open rows that received chips (their Demand Quantity, Priority, Due Date show
   the post-confirmation values in bright blue if different from current)
@@ -452,7 +452,7 @@ These values re-derive automatically whenever batch membership changes:
 | Value | Derivation |
 |-------|-----------|
 | Batch Demand Quantity | Sum of all non-Cancelled member WO demand quantities |
-| Batch Priority | MAX priority among non-Cancelled member WOs |
+| Batch Priority | Most urgent member priority (lowest number) among non-Cancelled member WOs — see DECISION_LOG Entry 14 |
 | Batch Due Date | MIN due date among non-Cancelled member WOs |
 
 ---
@@ -561,7 +561,7 @@ via the Blocker workflow, or other Project View primitives.
 | Member WOs | ✓ | | For Open batch rows: expandable list of existing member WOs. For draft batch state on candidate or Open rows: lists chip-members in proposed composition |
 | Demand Quantity | ✓ | ✓ | Auto-derived. Bright blue if modified by draft chip composition |
 | Planned Quantity | ✓ | ✓ | Editable. Not shown on Assembly rows. Bright blue if modified by draft state |
-| Priority | ✓ | ✓ | MAX of non-Cancelled members for batch. Bright blue if modified by draft state |
+| Priority | ✓ | ✓ | Most urgent (lowest number) of non-Cancelled members for batch. Bright blue if modified by draft state |
 | Due Date | ✓ | ✓ | MIN of non-Cancelled members for batch. Bright blue if modified by draft state |
 | Projects | ✓ | | Condensed list of Project IDs |
 | Project ID | | ✓ | |

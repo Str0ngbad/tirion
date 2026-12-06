@@ -8,7 +8,7 @@
  * Sub-status inventory (Commit 1 — 2026-12-04):
  *   updateMachiningSubStatus  — note ✓, batch ✓, wo.status=Open only, ACTIVE_STEP_STATES gate
  *   updateSubStatus (purchase) — note ✗, batch ✓, wo.status=Open+project.status=Active gate
- *   updateAssemblySubStatus   — note ✓, batch ✗, wo.status=Open+project.status=Active gate
+ *   updateAssemblySubStatus   — note ✓, batch ✓ (cascades since fa54b47), wo.status=Open+project.status=Active gate
  *   updateReceiveSubStatus    — note ✓, batch ✓, reason enum (not subStatusId), no WO status gate
  *
  * Rules differ across lenses — wrappers NOT created. This generic function

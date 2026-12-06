@@ -347,7 +347,7 @@ Visible only when the Production Row is batched.
 | Member count | Total members; non-Cancelled count if any are Cancelled |
 | Top 3 members | WO ID, Qty, Project, Due Date, Parent — expandable to full list |
 | Batch state | Same as Production Row state when batched |
-| Batch Priority | MAX of non-Cancelled members |
+| Batch Priority | Most urgent (lowest number) of non-Cancelled members — see DECISION_LOG Entry 14 |
 | Batch Due Date | MIN of non-Cancelled members |
 
 Batch state is authoritative — no member-specific states displayed in the

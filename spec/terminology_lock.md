@@ -51,9 +51,10 @@ single-WO concept — a batch with only one member dissolves back to a standalon
 **Hard rule:** All member WOs must share the same PartID and identical routing
 template. A batch dissolves if membership drops to one WO.
 
-**Hard rule:** Batch priority is derived as the highest priority among member WOs.
-Batch due date is derived as the earliest due date among member WOs. Both
-re-derive whenever membership changes.
+**Hard rule:** Batch priority is derived as the most urgent (lowest number) priority
+among non-Cancelled member WOs. Batch due date is derived as the earliest due date
+among non-Cancelled member WOs. Both re-derive whenever membership changes.
+(Lower number = more urgent — see DECISION_LOG Entry 14.)
 
 **Hard rule:** A Production Batch is a first-class entity and the
 operated-on unit when its WOs are batched. Operations on a batch — state,
@@ -996,7 +997,7 @@ during implementation and review.
 |---|------|
 | 1 | A Work Order is never called a batch. A Production Batch is never called a work order. |
 | 2 | A batch dissolves if membership drops to one WO. |
-| 3 | Batch priority = MAX priority of members. Batch due date = MIN due date of members. |
+| 3 | Batch priority = most urgent (lowest number) of non-Cancelled members. Batch due date = earliest (MIN) due date of non-Cancelled members. |
 | 4 | Assembly routing templates may never include Purchase or Receive steps. |
 | 5 | Assembly first step Ready only when all child WOs are Complete. |
 | 6 | Assembly blockers apply only to the Assembly's own routing — not to child WOs. |
