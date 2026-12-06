@@ -25,6 +25,14 @@ export type AnchorFilter =
 const TERMINAL_STEP_STATES = new Set<StepState>(["Complete", "Skipped"]);
 const READY_ANCHOR_STATES = new Set<StepState>(["Ready", "Started", "Blocked"]);
 
+export const ANCHOR_FILTERS: AnchorFilter[] = [
+  "None",
+  "Includes",
+  "Pending",
+  "Ready for Anchor",
+  "Waiting for Anchor",
+];
+
 export const ANCHOR_FILTER_LABELS: Record<AnchorFilter, string> = {
   None: "None",
   Includes: "Includes Anchor",

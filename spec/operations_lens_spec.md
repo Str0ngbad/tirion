@@ -219,6 +219,34 @@ context view. From this panel, managers can:
   by supply-order and receipt records; not directly actionable from here).
 - Distribution step: opens the Distribution lens allocation flow or links there.
 
+### Current-Step Action Table (as built, Phase 9 Workstream 2)
+
+Action control is rendered inside the Current Step cell. Dispatch is by
+`currentStep.processCode × currentStep.state`.
+
+| processCode | state=Ready | state=Started | state=Waiting/Blocked |
+|-------------|-------------|---------------|-----------------------|
+| MACH        | Start (1-click) | Complete (dialog: goodQty, scrapQty) | — |
+| 3DPRINT     | Start (1-click) | Complete (dialog: goodQty, scrapQty) | — |
+| ASSEMBLE    | Start (1-click) | Complete (dialog: goodQty, scrapQty) | — |
+| WELD        | Start (1-click) | Complete (dialog: goodQty, scrapQty) | — |
+| PAINT       | Complete (1-click, no dialog) | — | — |
+| BLACKEN     | Send (dialog: sentQty) | Receive (dialog: receivedQty) | — |
+| DIST        | Link → /distribution | — | — |
+| PURCHASE    | Link → /purchasing | — | — |
+| RECEIVE     | Link → /receiving | — | — |
+
+Dialog defaults: goodQty = demand, scrapQty = 0, sentQty = demand, receivedQty = demand.
+Validation: goodQty ≥ demand; sentQty > 0; receivedQty ≥ 0.
+
+Shared `StepQuantityDialog` (`components/lens/step-quantity-dialog.tsx`) is config-driven
+with three variants: `complete`, `send`, `receive`.
+
+Batch rows: `memberWorkOrderIds[0]` passed as `workOrderId`; server cascades to all batch members.
+
+Refresh: OV wrapper hooks in `lib/api/operations-view.ts` invalidate `operationsViewData`
+and `projectViewData` after each mutation.
+
 **Corrective / backward moves** (Rollback, Loss, un-complete) and **blocker
 management** are handled via the state-edit modal (Workstream 3).
 

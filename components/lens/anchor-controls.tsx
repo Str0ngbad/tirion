@@ -12,11 +12,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import {
   ANCHOR_FILTER_LABELS,
+  ANCHOR_FILTERS,
   type AnchorFilter,
 } from "@/lib/routing/anchor-filter";
 import type { AnchorOption } from "@/lib/routing/anchor-layout";
-
-const ANCHOR_FILTERS: AnchorFilter[] = ["None", "Includes", "Pending", "Ready for Anchor", "Waiting for Anchor"];
 
 type Props = {
   anchorCode: string | null;

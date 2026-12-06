@@ -80,20 +80,20 @@ export function RoutingAnchorCompact({
   anchorCode,
   preZoneWidth,
   postZoneWidth,
-  isBlocked,
+  suppressDim,
 }: {
   steps: RoutingStepInfo[];
   anchorCode: string;
   preZoneWidth: number;
   postZoneWidth: number;
-  isBlocked: boolean;
+  suppressDim: boolean;
 }) {
   const idx = anchorPosition(steps, anchorCode);
   const layout = layoutRow(steps, idx);
 
   if (layout.unaligned != null) {
     return (
-      <div className={isBlocked ? undefined : "opacity-40"}>
+      <div className={suppressDim ? undefined : "opacity-40"}>
         <RoutingCompact steps={layout.unaligned} />
       </div>
     );
@@ -185,21 +185,21 @@ export function RoutingAnchorExpanded({
   preWidth,
   anchorWidth,
   postWidth,
-  isBlocked,
+  suppressDim,
 }: {
   steps: RoutingStepInfo[];
   anchorCode: string;
   preWidth: number;
   anchorWidth: number;
   postWidth: number;
-  isBlocked: boolean;
+  suppressDim: boolean;
 }) {
   const idx = anchorPosition(steps, anchorCode);
   const layout = layoutRow(steps, idx);
 
   if (layout.unaligned != null) {
     return (
-      <div className={isBlocked ? undefined : "opacity-40"}>
+      <div className={suppressDim ? undefined : "opacity-40"}>
         <RoutingExpanded steps={layout.unaligned} />
       </div>
     );

@@ -223,3 +223,30 @@ sort by Priority. Decimal priority gets its first end-to-end exercise in Operati
   batch behavior, WO status gate, and input type are incidental (not a reason to
   maintain five separate implementations). The generic function's per-step gate
   is intentional and retained as the canonical gate.
+
+---
+
+## Distribution Action: Link vs. Extract (Phase 9 Workstream 2)
+
+- **Decision:** Operations Lens links to `/distribution` for the DIST current step, rather
+  than extracting `DistributeDialog` from the Distribution lens.
+- **Why:** `DistributeDialog` carries derived logic beyond fields+validation —
+  `remainder`, `isShortfall`, conditional `noteRequired` based on `isShortfall` —
+  which is non-trivial state that belongs in the Distribution lens, not duplicated.
+  The prompt rule: "STOP if dialog carries logic beyond fields+validation."
+- **Logged at:** Phase 9 Workstream 2, commit on `feat/operations-lens-actions`.
+
+---
+
+## StepQuantityDialog — Not Refactored into Process Lenses (Phase 9 Workstream 2)
+
+- **Status:** `components/lens/step-quantity-dialog.tsx` is a new Operations-specific
+  config-driven dialog for complete/send/receive actions in the grid. The existing
+  lens-specific dialogs (Weld's `CompleteDialog`, Assembly's `CompleteDialog`, etc.)
+  are NOT yet refactored to use it.
+- **Why deferred:** The per-lens dialogs are already built and tested. Refactoring
+  them to use the shared component is a convergence task with no Rev 1 deadline.
+- **Future convergence:** When the per-lens dialogs and `StepQuantityDialog` are
+  sufficiently similar, converge them. The shared component's `complete` variant
+  already matches the weld/assembly/machining dialog structure.
+

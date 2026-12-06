@@ -3,10 +3,7 @@
 import React, { useState, useMemo, useCallback, useRef, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useProjectViewData, usePatchWorkOrderPriority, usePatchWorkOrderVendor, usePatchStepSubStatus } from "@/lib/api/project-view";
-import { useVendors } from "@/lib/api/vendors";
-import { apiFetch } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/client-error";
-import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   shapeRows,
@@ -15,6 +12,7 @@ import {
   type ViewShapingState,
   type AnchorFilter,
 } from "@/lib/project-view/view-shaping";
+import { ANCHOR_FILTERS } from "@/lib/routing/anchor-filter";
 import { findMatches } from "@/lib/project-view/find";
 import {
   DetailPanel,
@@ -35,20 +33,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { Columns3, Eye, EyeOff, LayoutGrid, Maximize2, Search, X, ChevronUp, ChevronDown } from "lucide-react";
 import type { ProjectViewRow, ProjectInfo, StatusSignal, RoutingStepInfo } from "@/lib/project-view/types";
 import type { ShapedRow } from "@/lib/project-view/view-shaping";
@@ -78,6 +63,9 @@ import {
   RoutingAnchorCompact,
   RoutingAnchorExpanded,
 } from "@/components/lens/routing-cells";
+import { PriorityEditCell } from "@/components/lens/priority-edit-cell";
+import { SubStatusEditCell } from "@/components/lens/sub-status-edit-cell";
+import { VendorEditCell } from "@/components/lens/vendor-edit-cell";
 import { PROJECT_COLOR_MAP } from "@/components/batching/project-chip";
 import { ProjectKeyChip } from "@/components/lens/project-key-chip";
 import { CURRENT_USER_ID } from "@/lib/api/client";
@@ -301,272 +289,7 @@ function BatchMemberExpansion({ row, allRows }: { row: ProjectViewRow; allRows: 
   );
 }
 
-// ─── Inline-edit: Priority cell ──────────────────────────────────────────────
-
-function PriorityEditCell({
-  row,
-  onSave,
-}: {
-  row: ProjectViewRow;
-  onSave: (workOrderId: number, priority: number | null) => void;
-}) {
-  const isTerminal = row.status === "Complete" || row.status === "Cancelled";
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState("");
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  function startEdit(e: React.MouseEvent) {
-    e.stopPropagation();
-    if (isTerminal) return;
-    setDraft(row.priority !== null ? String(row.priority) : "");
-    setEditing(true);
-    setTimeout(() => inputRef.current?.select(), 0);
-  }
-
-  function commit() {
-    setEditing(false);
-    const trimmed = draft.trim();
-    if (trimmed === "") {
-      if (row.priority !== null) onSave(row.workOrderId, null);
-      return;
-    }
-    const n = parseFloat(trimmed);
-    if (isNaN(n) || n <= 0) return;
-    if (n !== row.priority) onSave(row.workOrderId, n);
-  }
-
-  if (editing) {
-    return (
-      <input
-        ref={inputRef}
-        type="number"
-        step="0.1"
-        min="0.1"
-        className="w-12 h-5 text-center text-xs tabular-nums rounded border border-border bg-background focus:outline-none focus:ring-1 focus:ring-ring"
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") { e.currentTarget.blur(); }
-          if (e.key === "Escape") { setEditing(false); }
-        }}
-        autoFocus
-      />
-    );
-  }
-
-  const formatted = formatPriority(row.priority);
-
-  return (
-    <button
-      type="button"
-      onClick={startEdit}
-      title={isTerminal ? "Cannot edit priority: work order is Complete or Cancelled" : "Click to edit priority"}
-      className={[
-        "tabular-nums text-xs rounded px-1 min-w-[2rem] text-center transition-colors",
-        isTerminal ? "cursor-default" : "hover:bg-muted/60 cursor-pointer",
-      ].join(" ")}
-    >
-      {formatted !== null ? `P${formatted}` : (
-        <span className="text-muted-foreground/40">—</span>
-      )}
-    </button>
-  );
-}
-
-// ─── Inline-edit: Sub-Status cell ────────────────────────────────────────────
-
-type SubStatusOption = { processTypeSubStatusId: number; subStatusName: string };
-
-function SubStatusEditCell({
-  row,
-  onSave,
-}: {
-  row: ProjectViewRow;
-  onSave: (workOrderId: number, workOrderStepId: number, subStatusId: number | null, note: string | null) => void;
-}) {
-  const activeStep = row.activeStep;
-  const [open, setOpen] = useState(false);
-  const [draftId, setDraftId] = useState<string>("");
-  const [draftNote, setDraftNote] = useState("");
-
-  const { data: subStatusOptions } = useQuery<SubStatusOption[]>({
-    queryKey: ["process-type-sub-statuses", activeStep?.processTypeId],
-    queryFn: () =>
-      apiFetch<{ data: SubStatusOption[] }>(
-        `/api/v1/process-type-sub-statuses?processTypeId=${activeStep!.processTypeId}`
-      ).then((r) => r.data),
-    enabled: !!activeStep,
-  });
-
-  const NONE_SENTINEL = "__none__";
-
-  function handleOpen(val: boolean) {
-    if (val && activeStep) {
-      setDraftId(activeStep.subStatusId !== null ? String(activeStep.subStatusId) : NONE_SENTINEL);
-      setDraftNote(activeStep.subStatusNote ?? "");
-    }
-    if (!val && activeStep) {
-      const id = draftId === NONE_SENTINEL ? null : parseInt(draftId, 10);
-      const note = draftNote.trim() || null;
-      if (id !== activeStep.subStatusId || note !== (activeStep.subStatusNote ?? null)) {
-        onSave(row.workOrderId, activeStep.workOrderStepId, id, note);
-      }
-    }
-    setOpen(val);
-  }
-
-  const EDITABLE_STEP_STATES = new Set(["Ready", "Started", "Blocked"]);
-  const stepEditable = !!activeStep && EDITABLE_STEP_STATES.has(activeStep.state);
-
-  if (!activeStep) {
-    return (
-      <span
-        className="text-muted-foreground/40 text-xs"
-        onClick={(e) => e.stopPropagation()}
-      >
-        —
-      </span>
-    );
-  }
-
-  if (!stepEditable) {
-    return (
-      <span
-        className="text-xs truncate cursor-default"
-        title={`Step is ${activeStep.state} — sub-status can only be edited when Ready, Started, or Blocked`}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {row.subStatus ?? <span className="text-muted-foreground/40">—</span>}
-      </span>
-    );
-  }
-
-  return (
-    <Popover open={open} onOpenChange={handleOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          className="text-xs text-left truncate hover:bg-muted/60 rounded px-1 transition-colors max-w-full"
-          title="Click to edit sub-status"
-          onClick={(e) => e.stopPropagation()}
-        >
-          {row.subStatus ?? <span className="text-muted-foreground/40">—</span>}
-        </button>
-      </PopoverTrigger>
-      <PopoverContent className="w-64 p-3 space-y-2" align="start">
-        <div className="text-xs font-medium text-muted-foreground mb-1">
-          {activeStep.processName} sub-status
-        </div>
-        <Select value={draftId} onValueChange={setDraftId}>
-          <SelectTrigger className="h-7 text-xs">
-            <SelectValue placeholder="None" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={NONE_SENTINEL}>None</SelectItem>
-            {(subStatusOptions ?? []).map((s) => (
-              <SelectItem key={s.processTypeSubStatusId} value={String(s.processTypeSubStatusId)}>
-                {s.subStatusName}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Textarea
-          className="text-xs h-16 resize-none"
-          placeholder="Note (optional)"
-          value={draftNote}
-          maxLength={500}
-          onChange={(e) => setDraftNote(e.target.value)}
-        />
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-// ─── Inline-edit: Vendor cell ─────────────────────────────────────────────────
-
-function VendorEditCell({
-  row,
-  onSave,
-}: {
-  row: ProjectViewRow;
-  onSave: (workOrderId: number, vendorOverrideId: number | null) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const { data: vendors } = useVendors({ active: "true" });
-
-  // Editable only when WO has a purchase step that isn't Complete/Cancelled
-  const hasPurchaseStep = row.routingGrid.some(
-    (s) => s.processCode === "PURCHASE" && s.state !== "Complete" && s.state !== "Skipped"
-  );
-
-  if (!hasPurchaseStep) {
-    const readOnlyTitle = "No active purchase step — vendor cannot be edited";
-    return row.vendorName ? (
-      <span
-        className="text-xs truncate cursor-default"
-        title={readOnlyTitle}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {row.vendorName}
-      </span>
-    ) : (
-      <span
-        className="text-muted-foreground/40 text-xs cursor-default"
-        title={readOnlyTitle}
-        onClick={(e) => e.stopPropagation()}
-      >
-        —
-      </span>
-    );
-  }
-
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          className="text-xs text-left truncate hover:bg-muted/60 rounded px-1 transition-colors max-w-full"
-          title="Click to set vendor override"
-          onClick={(e) => e.stopPropagation()}
-        >
-          {row.vendorName ?? <span className="text-muted-foreground/40">—</span>}
-        </button>
-      </PopoverTrigger>
-      <PopoverContent className="w-56 p-2 space-y-1" align="start">
-        <div className="text-xs font-medium text-muted-foreground mb-1">Vendor override</div>
-        <div className="max-h-48 overflow-y-auto space-y-0.5">
-          <button
-            type="button"
-            className="w-full text-left text-xs px-2 py-1 rounded hover:bg-muted transition-colors text-muted-foreground"
-            onClick={() => { onSave(row.workOrderId, null); setOpen(false); }}
-          >
-            Clear
-          </button>
-          {(vendors ?? []).filter((v) => v.isActive).map((v) => (
-            <button
-              key={v.vendorId}
-              type="button"
-              className={[
-                "w-full text-left text-xs px-2 py-1 rounded hover:bg-muted transition-colors",
-                row.vendorId === v.vendorId ? "font-medium" : "",
-              ].join(" ")}
-              onClick={() => { onSave(row.workOrderId, v.vendorId); setOpen(false); }}
-            >
-              {v.vendorName}
-            </button>
-          ))}
-        </div>
-      </PopoverContent>
-    </Popover>
-  );
-}
-
 // ─── Main page ────────────────────────────────────────────────────────────────
-
-// Needed for anchor filter validation in the session-restore effect.
-const ANCHOR_FILTERS: AnchorFilter[] = ["None", "Includes", "Pending", "Ready for Anchor", "Waiting for Anchor"];
 
 type RoutingMode = "Compact" | "Expanded";
 
@@ -999,7 +722,7 @@ function ProjectViewContent() {
                 anchorCode={anchorCode}
                 preZoneWidth={anchorGeometry.preZoneWidth}
                 postZoneWidth={anchorGeometry.postZoneWidth}
-                isBlocked={row.isBlocked}
+                suppressDim={row.isBlocked}
               />
             );
           }
@@ -1010,7 +733,7 @@ function ProjectViewContent() {
               preWidth={anchorGeometry.preWidth}
               anchorWidth={anchorGeometry.anchorWidth}
               postWidth={anchorGeometry.postWidth}
-              isBlocked={row.isBlocked}
+              suppressDim={row.isBlocked}
             />
           );
         }
@@ -1019,9 +742,9 @@ function ProjectViewContent() {
           : <RoutingExpanded steps={row.routingGrid} />;
       }
       case "subStatus":
-        return <SubStatusEditCell row={row} onSave={handleSubStatusChange} />;
+        return <SubStatusEditCell workOrderId={row.workOrderId} subStatus={row.subStatus} activeStep={row.activeStep} onSave={handleSubStatusChange} />;
       case "priority":
-        return <PriorityEditCell row={row} onSave={handlePriorityChange} />;
+        return <PriorityEditCell workOrderId={row.workOrderId} priority={row.priority} isTerminal={row.status === "Complete" || row.status === "Cancelled"} onSave={handlePriorityChange} />;
       case "dueDate":
         return row.dueDate ? (
           <span className="text-xs">{formatDate(row.dueDate)}</span>
@@ -1041,7 +764,7 @@ function ProjectViewContent() {
           <span className="text-muted-foreground/40 text-xs">—</span>
         );
       case "vendor":
-        return <VendorEditCell row={row} onSave={handleVendorChange} />;
+        return <VendorEditCell workOrderId={row.workOrderId} vendorId={row.vendorId} vendorName={row.vendorName} routingGrid={row.routingGrid} onSave={handleVendorChange} />;
       case "materialEta":
         return <MaterialEtaCell eta={row.materialEta.eta} received={row.materialEta.received} />;
       case "cumulativeDemand":
