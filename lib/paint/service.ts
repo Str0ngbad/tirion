@@ -18,7 +18,7 @@ const RECEIVE_CODE = "RECEIVE";
 
 const TERMINAL_STEP_STATES = new Set(["Complete", "Skipped"]);
 // Pipeline states shown in the Paint Lens (no Started — single-stage)
-const PIPELINE_STEP_STATES: StepState[] = ["Waiting", "Ready"];
+const PIPELINE_STEP_STATES: StepState[] = ["Waiting", "Ready", "Blocked"];
 
 // ─── getPaintViewData ─────────────────────────────────────────────────────────
 
@@ -294,31 +294,4 @@ export async function completePaint(
   }, { timeout: 30_000 });
 }
 
-// ─── blockPaint ───────────────────────────────────────────────────────────────
 
-// Operator-initiated block: routes to Phase 9 seam. See BLOCKER_SEAMS.md.
-export async function blockPaint(
-  workOrderId: number,
-  _note: string,
-  _category: "Local" | "Escalated",
-  _actingUserId: number
-): Promise<void> {
-  const wo = await prisma.workOrder.findUnique({
-    where: { workOrderId },
-    include: {
-      steps: {
-        include: { processType: { select: { processCode: true } } },
-      },
-    },
-  });
-
-  if (!wo) throw new WONotPaintCandidateError(workOrderId, "work order not found");
-
-  const paintStep = wo.steps.find((s) => s.processType.processCode === PAINT_CODE);
-  if (!paintStep) throw new PaintStepNotFoundError(workOrderId);
-
-  requirePaintBlocker({
-    kind: "operator-initiated",
-    ...(wo.batchId !== null ? { batchId: wo.batchId } : { workOrderId }),
-  });
-}

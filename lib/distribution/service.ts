@@ -64,8 +64,7 @@ function requireDistributionBlocker(ctx: {
 // ─── getDistributionViewData ──────────────────────────────────────────────────
 
 export async function getDistributionViewData(): Promise<DistributionRow[]> {
-  // Candidacy: DISTRIBUTION step state = Ready (all prior steps Complete by invariant),
-  // WO Open, project Active. Blocked excluded until Phase 9.
+  // Candidacy: DISTRIBUTION step state = Ready or Blocked, WO Open, project Active.
   const wos = await prisma.workOrder.findMany({
     where: {
       status: "Open",
@@ -73,7 +72,7 @@ export async function getDistributionViewData(): Promise<DistributionRow[]> {
       steps: {
         some: {
           processType: { processCode: DISTRIBUTION_CODE },
-          state: "Ready",
+          state: { in: ["Ready", "Blocked"] },
         },
       },
     },
@@ -365,35 +364,4 @@ export async function distribute(
   }, { timeout: 30_000 });
 }
 
-// ─── blockDistribution ────────────────────────────────────────────────────────
 
-// Operator-initiated block: Ready → Blocked.
-// Routes to the Phase 9 blocker seam. See BLOCKER_SEAMS.md.
-export async function blockDistribution(
-  workOrderId: number,
-  _note: string,
-  _category: "Local" | "Escalated",
-  _actingUserId: number
-): Promise<void> {
-  const wo = await prisma.workOrder.findUnique({
-    where: { workOrderId },
-    include: {
-      steps: {
-        include: { processType: { select: { processCode: true } } },
-      },
-    },
-  });
-
-  if (!wo) throw new WONotDistributionCandidateError(workOrderId, "work order not found");
-
-  const distStep = wo.steps.find((s) => s.processType.processCode === DISTRIBUTION_CODE);
-  if (!distStep) throw new DistributionStepNotFoundError(workOrderId);
-  if (distStep.state !== "Ready") {
-    throw new DistributionStepNotInStateError(workOrderId, distStep.state, "Ready");
-  }
-
-  requireDistributionBlocker({
-    kind: "operator-initiated",
-    ...(wo.batchId !== null ? { batchId: wo.batchId } : { workOrderId }),
-  });
-}

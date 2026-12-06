@@ -55,6 +55,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { LensCardView } from "@/components/lens/lens-card-view";
+import { BlockDialog } from "@/components/lens/block-dialog";
 import ProcessTypeChip from "@/components/process-type-chip";
 import type { ProcessTypeKey } from "@/lib/process-types";
 import { Switch } from "@/components/ui/switch";
@@ -222,10 +223,12 @@ function ProcessStateCell({
   row,
   onStart,
   onOpenComplete,
+  onBlock,
 }: {
   row: MachiningRowWire;
   onStart: (row: MachiningRowWire) => void;
   onOpenComplete: (row: MachiningRowWire) => void;
+  onBlock: (row: MachiningRowWire) => void;
 }) {
   if (row.processState === "Waiting") {
     return (
@@ -260,25 +263,15 @@ function ProcessStateCell({
           <CheckSquare className="h-3 w-3" />
           Complete
         </Button>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <span>
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-6 text-xs px-2 gap-1 opacity-40 cursor-not-allowed"
-                disabled
-                onClick={(e) => e.stopPropagation()}
-              >
-                <ShieldAlert className="h-3 w-3" />
-                Block
-              </Button>
-            </span>
-          </TooltipTrigger>
-          <TooltipContent side="bottom" className="text-xs">
-            Available in Phase 9
-          </TooltipContent>
-        </Tooltip>
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-6 text-xs px-2 gap-1"
+          onClick={(e) => { e.stopPropagation(); onBlock(row); }}
+        >
+          <ShieldAlert className="h-3 w-3" />
+          Block
+        </Button>
       </div>
     );
   }
@@ -340,6 +333,7 @@ function MachiningCard({
   subStatuses,
   onStart,
   onOpenComplete,
+  onBlock,
   onSubStatus,
 }: {
   row: MachiningRowWire;
@@ -348,6 +342,7 @@ function MachiningCard({
   subStatuses: MachiningSubStatus[];
   onStart: (row: MachiningRowWire) => void;
   onOpenComplete: (row: MachiningRowWire) => void;
+  onBlock: (row: MachiningRowWire) => void;
   onSubStatus: (row: MachiningRowWire, subStatusId: number | null) => void;
 }) {
   // Raw Material line 1: "{stockSize} {materialSpecName} @ {blankLength}"" (omit @ part when null)
@@ -416,7 +411,7 @@ function MachiningCard({
         style={{ width: 180 }}
         onClick={(e) => e.stopPropagation()}
       >
-        <ProcessStateCell row={row} onStart={onStart} onOpenComplete={onOpenComplete} />
+        <ProcessStateCell row={row} onStart={onStart} onOpenComplete={onOpenComplete} onBlock={onBlock} />
         {row.processState === "Started" && (
           <SubStatusPopover row={row} subStatuses={subStatuses} onSelect={(id) => onSubStatus(row, id)} />
         )}
@@ -446,6 +441,7 @@ export default function MachiningPage() {
   const [search, setSearch] = useState("");
   const [openRowId, setOpenRowId] = useState<string | null>(null);
   const [completeTarget, setCompleteTarget] = useState<MachiningRowWire | null>(null);
+  const [blockTarget, setBlockTarget] = useState<MachiningRowWire | null>(null);
   const [visibleCols, setVisibleCols] = useState<Set<string>>(DEFAULT_VISIBLE);
   const [columnOrder, setColumnOrder] = useState<string[]>(() => MCH_COLUMNS.map((c) => c.id));
   const [includeWaiting, setIncludeWaiting] = useState(true);
@@ -597,6 +593,7 @@ export default function MachiningPage() {
             row={row}
             onStart={handleStart}
             onOpenComplete={(r) => setCompleteTarget(r)}
+            onBlock={(r) => setBlockTarget(r)}
           />
         );
       case "subStatus":
@@ -695,6 +692,7 @@ export default function MachiningPage() {
                     subStatuses={subStatuses}
                     onStart={handleStart}
                     onOpenComplete={(r) => setCompleteTarget(r)}
+                    onBlock={(r) => setBlockTarget(r)}
                     onSubStatus={handleSubStatus}
                   />
                 )}
@@ -725,6 +723,16 @@ export default function MachiningPage() {
           open={!!completeTarget}
           onClose={() => setCompleteTarget(null)}
           onSubmit={(completedQty, scrapQty) => handleComplete(completeTarget, completedQty, scrapQty)}
+        />
+      )}
+
+      {/* Block dialog */}
+      {blockTarget && (
+        <BlockDialog
+          open={!!blockTarget}
+          onOpenChange={(v) => { if (!v) setBlockTarget(null); }}
+          workOrderId={blockTarget.workOrderIds[0]!}
+          onSuccess={() => setBlockTarget(null)}
         />
       )}
 

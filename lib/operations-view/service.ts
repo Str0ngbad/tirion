@@ -177,6 +177,7 @@ export function buildOperationsRows(
           status: (rawBlocker.pendingAt != null ? "PendingResolution" : "Open") as
             | "Open"
             | "PendingResolution",
+          note: rawBlocker.note,
           processCode: rawBlocker.processType.processCode,
           processName: rawBlocker.processType.processName,
         }
@@ -284,6 +285,7 @@ export function buildOperationsRows(
           status: (rawBlocker.pendingAt != null ? "PendingResolution" : "Open") as
             | "Open"
             | "PendingResolution",
+          note: rawBlocker.note,
           processCode: rawBlocker.processType.processCode,
           processName: rawBlocker.processType.processName,
         }

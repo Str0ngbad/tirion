@@ -3,6 +3,7 @@ import { requireUser } from "@/lib/api/auth";
 import { handleApiError } from "@/lib/api/errors";
 import { RevertPendingSchema } from "@/lib/blockers/schemas";
 import { revertPending } from "@/lib/blockers/service";
+import { validationError } from "@/lib/api/validation-error";
 
 export async function POST(
   request: NextRequest,
@@ -23,7 +24,7 @@ export async function POST(
     const parsed = RevertPendingSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: { code: "VALIDATION_ERROR", message: "Invalid request body", details: parsed.error.flatten() } },
+        validationError(parsed.error),
         { status: 400 },
       );
     }

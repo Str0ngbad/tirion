@@ -37,6 +37,7 @@ export type MaterialEtaInfo = {
 export type BlockerSummary = {
   blockerId: number;
   status: "Open" | "PendingResolution";
+  note: string;
   processCode: string;
   processName: string;
 };

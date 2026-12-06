@@ -651,10 +651,3 @@ export async function resolveAssemblerReviewFlag(
   }, { timeout: 30_000 });
 }
 
-// ─── blockAssembly (Phase 9 seam) ─────────────────────────────────────────────
-
-// Single guarded seam for assembly blocker creation. Phase 9 replaces this body.
-// See BLOCKER_SEAMS.md.
-export async function blockAssembly(workOrderId: number): Promise<never> {
-  throw new AssemblyBlockerCreationNotAvailableError(workOrderId);
-}

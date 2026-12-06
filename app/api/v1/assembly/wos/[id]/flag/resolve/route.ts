@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveAssemblerReviewFlag } from "@/lib/assembly/service";
 import { handleApiError } from "@/lib/api/errors";
+import { validationError } from "@/lib/api/validation-error";
 
 const ResolveFlagSchema = z.object({
   flagId: z.number().int().positive(),
@@ -43,7 +44,7 @@ export async function POST(
   const parsed = ResolveFlagSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
-      { error: { code: "VALIDATION_ERROR", message: "Invalid request body", details: parsed.error.flatten() } },
+      validationError(parsed.error),
       { status: 400 }
     );
   }

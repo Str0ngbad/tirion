@@ -27,8 +27,10 @@ import {
   Columns3,
   LayoutList,
   CheckCircle2,
+  ShieldAlert,
   Table as TableIcon,
 } from "lucide-react";
+import { BlockDialog } from "@/components/lens/block-dialog";
 import { LensCardView } from "@/components/lens/lens-card-view";
 import ProcessTypeChip from "@/components/process-type-chip";
 import type { ProcessTypeKey } from "@/lib/process-types";
@@ -69,9 +71,11 @@ const DEFAULT_VISIBLE = new Set<string>(
 function ProcessStateCell({
   row,
   onComplete,
+  onBlock,
 }: {
   row: PaintRowWire;
   onComplete: (row: PaintRowWire) => void;
+  onBlock: (row: PaintRowWire) => void;
 }) {
   if (row.processState === "Waiting") {
     return (
@@ -83,14 +87,25 @@ function ProcessStateCell({
 
   if (row.processState === "Ready") {
     return (
-      <Button
-        size="sm"
-        className="h-6 text-xs px-2 gap-1"
-        onClick={(e) => { e.stopPropagation(); onComplete(row); }}
-      >
-        <CheckCircle2 className="h-3 w-3" />
-        Mark Complete
-      </Button>
+      <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+        <Button
+          size="sm"
+          className="h-6 text-xs px-2 gap-1"
+          onClick={(e) => { e.stopPropagation(); onComplete(row); }}
+        >
+          <CheckCircle2 className="h-3 w-3" />
+          Mark Complete
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-6 text-xs px-2 gap-1"
+          onClick={(e) => { e.stopPropagation(); onBlock(row); }}
+        >
+          <ShieldAlert className="h-3 w-3" />
+          Block
+        </Button>
+      </div>
     );
   }
 
@@ -149,11 +164,13 @@ function PaintCard({
   isOpen,
   onRowClick,
   onComplete,
+  onBlock,
 }: {
   row: PaintRowWire;
   isOpen: boolean;
   onRowClick: (row: PaintRowWire) => void;
   onComplete: (row: PaintRowWire) => void;
+  onBlock: (row: PaintRowWire) => void;
 }) {
   const matParts = [row.stockSize, row.materialSpecName].filter(Boolean);
   const matLine1Parts = matParts.length > 0 ? matParts.join(" ") : null;
@@ -220,7 +237,7 @@ function PaintCard({
         style={{ width: 180 }}
         onClick={(e) => e.stopPropagation()}
       >
-        <ProcessStateCell row={row} onComplete={onComplete} />
+        <ProcessStateCell row={row} onComplete={onComplete} onBlock={onBlock} />
       </div>
 
       {/* Indicators */}
@@ -244,6 +261,7 @@ export default function PaintPage() {
   const [viewMode, setViewMode] = useState<ViewMode>("Card");
   const [search, setSearch] = useState("");
   const [openRowId, setOpenRowId] = useState<string | null>(null);
+  const [blockTarget, setBlockTarget] = useState<PaintRowWire | null>(null);
   const [visibleCols, setVisibleCols] = useState<Set<string>>(DEFAULT_VISIBLE);
   const [columnOrder, setColumnOrder] = useState<string[]>(() => PAINT_COLUMNS.map((c) => c.id));
   const [includeWaiting, setIncludeWaiting] = useState(true);
@@ -366,6 +384,7 @@ export default function PaintPage() {
           <ProcessStateCell
             row={row}
             onComplete={handleComplete}
+            onBlock={(r) => setBlockTarget(r)}
           />
         );
       case "indicators":
@@ -456,6 +475,7 @@ export default function PaintPage() {
                   isOpen={openRowId === row.rowId}
                   onRowClick={handleRowClick}
                   onComplete={handleComplete}
+                  onBlock={(r) => setBlockTarget(r)}
                 />
               )}
             />
@@ -477,6 +497,16 @@ export default function PaintPage() {
           </div>
         )}
       </div>
+
+      {/* Block dialog */}
+      {blockTarget && (
+        <BlockDialog
+          open={!!blockTarget}
+          onOpenChange={(v) => { if (!v) setBlockTarget(null); }}
+          workOrderId={blockTarget.workOrderIds[0]!}
+          onSuccess={() => setBlockTarget(null)}
+        />
+      )}
 
       {/* Detail panel */}
       {panelEntity && (

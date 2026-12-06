@@ -406,16 +406,6 @@ describe("completeWeld", () => {
   });
 });
 
-// ─── blockWeld (Phase 9 seam) ─────────────────────────────────────────────────
-
-describe("blockWeld", () => {
-  it("always throws WeldBlockerCreationNotAvailableError (501 seam)", async () => {
-    const { blockWeld } = await import("@/lib/weld/service");
-
-    await expect(blockWeld(42)).rejects.toBeInstanceOf(WeldBlockerCreationNotAvailableError);
-  });
-});
-
 // ─── Children-gate cascade for WELD ──────────────────────────────────────────
 //
 // Closes process_lens_addendum.md §106 open question.

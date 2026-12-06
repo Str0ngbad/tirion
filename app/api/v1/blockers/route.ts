@@ -1,8 +1,9 @@
-import { NextRequest, NextResponse } from "next/server";
+﻿import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/api/auth";
 import { handleApiError } from "@/lib/api/errors";
 import { CreateBlockerSchema } from "@/lib/blockers/schemas";
 import { createBlocker } from "@/lib/blockers/service";
+import { validationError } from "@/lib/api/validation-error";
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
@@ -11,7 +12,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const parsed = CreateBlockerSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: { code: "VALIDATION_ERROR", message: "Invalid request body", details: parsed.error.flatten() } },
+        validationError(parsed.error),
         { status: 400 },
       );
     }

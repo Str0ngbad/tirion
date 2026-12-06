@@ -29,11 +29,6 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import {
   ChevronDown,
   ChevronRight,
   Play,
@@ -43,6 +38,7 @@ import {
 } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
+import { BlockDialog } from "@/components/lens/block-dialog";
 
 // ─── Components Ready cell ────────────────────────────────────────────────────
 
@@ -159,10 +155,12 @@ function WeldStateCell({
   row,
   onStart,
   onOpenComplete,
+  onBlock,
 }: {
   row: WeldRowWire;
   onStart: (row: WeldRowWire) => void;
   onOpenComplete: (row: WeldRowWire) => void;
+  onBlock: (row: WeldRowWire) => void;
 }) {
   const state = row.weldStepState;
 
@@ -195,25 +193,15 @@ function WeldStateCell({
           <CheckSquare className="h-3 w-3" />
           Complete
         </Button>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <span>
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-6 text-xs px-2 gap-1 opacity-40 cursor-not-allowed"
-                disabled
-                onClick={(e) => e.stopPropagation()}
-              >
-                <ShieldAlert className="h-3 w-3" />
-                Block
-              </Button>
-            </span>
-          </TooltipTrigger>
-          <TooltipContent side="bottom" className="text-xs">
-            Available in Phase 9
-          </TooltipContent>
-        </Tooltip>
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-6 text-xs px-2 gap-1"
+          onClick={(e) => { e.stopPropagation(); onBlock(row); }}
+        >
+          <ShieldAlert className="h-3 w-3" />
+          Block
+        </Button>
       </div>
     );
   }
@@ -298,6 +286,7 @@ function ChildRow({
 type WeldCardProps = {
   row: WeldRowWire;
   isSelected: boolean;
+  onBlock: (row: WeldRowWire) => void;
   isExpanded: boolean;
   showAllChildren: boolean;
   panelWoId: number | null;
@@ -319,6 +308,7 @@ function WeldCard({
   onToggleExpand,
   onStart,
   onOpenComplete,
+  onBlock,
 }: WeldCardProps) {
   const hasChildren = row.isAssembly && row.children.length > 0;
   const visibleChildren = showAllChildren
@@ -417,7 +407,7 @@ function WeldCard({
           style={{ width: COL_ACTION_W }}
           onClick={(e) => e.stopPropagation()}
         >
-          <WeldStateCell row={row} onStart={onStart} onOpenComplete={onOpenComplete} />
+          <WeldStateCell row={row} onStart={onStart} onOpenComplete={onOpenComplete} onBlock={onBlock} />
         </div>
       </div>
 
@@ -448,6 +438,7 @@ export default function WeldPage() {
   const [search, setSearch] = useState("");
   const [panelWoId, setPanelWoId] = useState<number | null>(null);
   const [completeTarget, setCompleteTarget] = useState<WeldRowWire | null>(null);
+  const [blockTarget, setBlockTarget] = useState<WeldRowWire | null>(null);
   const [includeWaiting, setIncludeWaiting] = useState(true);
   const [expandedRowIds, setExpandedRowIds] = useState<Set<string>>(new Set());
   const [showAllChildren, setShowAllChildren] = useState(false);
@@ -611,6 +602,7 @@ export default function WeldPage() {
                   onToggleExpand={toggleExpand}
                   onStart={handleStart}
                   onOpenComplete={(r) => setCompleteTarget(r)}
+                  onBlock={(r) => setBlockTarget(r)}
                 />
               ))}
             </div>
@@ -625,6 +617,16 @@ export default function WeldPage() {
           open={!!completeTarget}
           onClose={() => setCompleteTarget(null)}
           onSubmit={(completedQty, scrapQty) => handleComplete(completeTarget, completedQty, scrapQty)}
+        />
+      )}
+
+      {/* Block dialog */}
+      {blockTarget && (
+        <BlockDialog
+          open={!!blockTarget}
+          onOpenChange={(v) => { if (!v) setBlockTarget(null); }}
+          workOrderId={blockTarget.workOrderIds[0]!}
+          onSuccess={() => setBlockTarget(null)}
         />
       )}
 

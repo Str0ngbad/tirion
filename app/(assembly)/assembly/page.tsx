@@ -36,11 +36,6 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import {
   ChevronDown,
   ChevronRight,
   Play,
@@ -50,6 +45,7 @@ import {
 } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
+import { BlockDialog } from "@/components/lens/block-dialog";
 
 // ─── Components Ready cell ────────────────────────────────────────────────────
 
@@ -206,10 +202,12 @@ function AssemblyStateCell({
   row,
   onStart,
   onOpenComplete,
+  onBlock,
 }: {
   row: AssemblyRowWire;
   onStart: (row: AssemblyRowWire) => void;
   onOpenComplete: (row: AssemblyRowWire) => void;
+  onBlock: (row: AssemblyRowWire) => void;
 }) {
   const state = row.assembleStepState;
 
@@ -242,25 +240,15 @@ function AssemblyStateCell({
           <CheckSquare className="h-3 w-3" />
           Complete
         </Button>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <span>
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-6 text-xs px-2 gap-1 opacity-40 cursor-not-allowed"
-                disabled
-                onClick={(e) => e.stopPropagation()}
-              >
-                <ShieldAlert className="h-3 w-3" />
-                Block
-              </Button>
-            </span>
-          </TooltipTrigger>
-          <TooltipContent side="bottom" className="text-xs">
-            Available in Phase 9
-          </TooltipContent>
-        </Tooltip>
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-6 text-xs px-2 gap-1"
+          onClick={(e) => { e.stopPropagation(); onBlock(row); }}
+        >
+          <ShieldAlert className="h-3 w-3" />
+          Block
+        </Button>
       </div>
     );
   }
@@ -345,6 +333,7 @@ function ChildRow({
 
 type AssemblyCardProps = {
   row: AssemblyRowWire;
+  onBlock: (row: AssemblyRowWire) => void;
   isSelected: boolean;
   isExpanded: boolean;
   showAllChildren: boolean;
@@ -360,6 +349,7 @@ type AssemblyCardProps = {
 
 function AssemblyCard({
   row,
+  onBlock,
   isSelected,
   isExpanded,
   showAllChildren,
@@ -470,7 +460,7 @@ function AssemblyCard({
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex flex-col gap-1 items-start">
-            <AssemblyStateCell row={row} onStart={onStart} onOpenComplete={onOpenComplete} />
+            <AssemblyStateCell row={row} onStart={onStart} onOpenComplete={onOpenComplete} onBlock={onBlock} />
             {row.subStatus && (
               <SubStatusPopover row={row} subStatuses={subStatuses} onSelect={(id) => onSubStatus(row, id)} />
             )}
@@ -506,6 +496,7 @@ export default function AssemblyPage() {
   const [search, setSearch] = useState("");
   const [panelWoId, setPanelWoId] = useState<number | null>(null);
   const [completeTarget, setCompleteTarget] = useState<AssemblyRowWire | null>(null);
+  const [blockTarget, setBlockTarget] = useState<AssemblyRowWire | null>(null);
   const [includeWaiting, setIncludeWaiting] = useState(true);
   const [expandedRowIds, setExpandedRowIds] = useState<Set<string>>(new Set());
   const [showAllChildren, setShowAllChildren] = useState(false);
@@ -681,6 +672,7 @@ export default function AssemblyPage() {
                   onToggleExpand={toggleExpand}
                   onStart={handleStart}
                   onOpenComplete={(r) => setCompleteTarget(r)}
+                  onBlock={(r) => setBlockTarget(r)}
                   onSubStatus={handleSubStatus}
                 />
               ))}
@@ -696,6 +688,16 @@ export default function AssemblyPage() {
           open={!!completeTarget}
           onClose={() => setCompleteTarget(null)}
           onSubmit={(completedQty, scrapQty) => handleComplete(completeTarget, completedQty, scrapQty)}
+        />
+      )}
+
+      {/* Block dialog */}
+      {blockTarget && (
+        <BlockDialog
+          open={!!blockTarget}
+          onOpenChange={(v) => { if (!v) setBlockTarget(null); }}
+          workOrderId={blockTarget.workOrderIds[0]!}
+          onSuccess={() => setBlockTarget(null)}
         />
       )}
 

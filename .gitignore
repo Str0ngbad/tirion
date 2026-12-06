@@ -91,3 +91,9 @@ data-import/import-report-*.txt
 
 # Pending code-review staging file (written by sub-agent, appended to .claude/reviews/log.md by hook)
 .review-pending.md
+
+# Ad-hoc diagnostic / dev scripts (not part of the codebase)
+scripts/dev/
+
+# Claude Code hook debug log
+.claude/hook-debug.log

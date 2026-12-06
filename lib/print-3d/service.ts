@@ -18,7 +18,7 @@ const PURCHASE_CODE = "PURCHASE";
 const RECEIVE_CODE = "RECEIVE";
 
 const TERMINAL_STEP_STATES = new Set(["Complete", "Skipped"]);
-const PIPELINE_STEP_STATES: StepState[] = ["Waiting", "Ready", "Started"];
+const PIPELINE_STEP_STATES: StepState[] = ["Waiting", "Ready", "Started", "Blocked"];
 const ACTIVE_STEP_STATES = new Set<StepState>(["Ready", "Started"]);
 
 // ─── getPrint3DViewData ───────────────────────────────────────────────────────
@@ -489,33 +489,4 @@ export async function setPrint3DOperator(
   });
 }
 
-// ─── blockPrint3D ─────────────────────────────────────────────────────────────
 
-export async function blockPrint3D(
-  workOrderId: number,
-  _note: string,
-  _category: "Local" | "Escalated",
-  _actingUserId: number
-): Promise<void> {
-  const wo = await prisma.workOrder.findUnique({
-    where: { workOrderId },
-    include: {
-      steps: {
-        include: { processType: { select: { processCode: true } } },
-      },
-    },
-  });
-
-  if (!wo) throw new WONot3DPrintCandidateError(workOrderId, "work order not found");
-
-  const print3dStep = wo.steps.find((s) => s.processType.processCode === PRINT_3D_CODE);
-  if (!print3dStep) throw new Print3DStepNotFoundError(workOrderId);
-  if (print3dStep.state !== "Started") {
-    throw new Print3DStepNotInStateError(workOrderId, print3dStep.state, "Started");
-  }
-
-  requirePrint3DBlocker({
-    kind: "operator-initiated",
-    ...(wo.batchId !== null ? { batchId: wo.batchId } : { workOrderId }),
-  });
-}

@@ -27,7 +27,6 @@ import {
   startPrint3D,
   completePrint3D,
   setPrint3DOperator,
-  blockPrint3D,
   getPrint3DViewData,
 } from "@/lib/print-3d/service";
 import {
@@ -252,28 +251,6 @@ describe("setPrint3DOperator", () => {
     mockPrisma.user.findUnique.mockResolvedValue(null);
 
     await expect(setPrint3DOperator(1, 999, 42)).rejects.toThrow(Print3DOperatorNotFoundError);
-  });
-});
-
-// ─── blockPrint3D (501 seam) ──────────────────────────────────────────────────
-
-describe("blockPrint3D", () => {
-  it("throws Print3DBlockerCreationNotAvailableError (501 seam) when step is Started", async () => {
-    const wo = makeWO({ print3dStepState: "Started" });
-    mockPrisma.workOrder.findUnique.mockResolvedValue(wo);
-
-    await expect(
-      blockPrint3D(1, "filament jam", "Local", 42)
-    ).rejects.toThrow(Print3DBlockerCreationNotAvailableError);
-  });
-
-  it("throws WONot3DPrintCandidateError when step is not Started", async () => {
-    const wo = makeWO({ print3dStepState: "Ready" });
-    mockPrisma.workOrder.findUnique.mockResolvedValue(wo);
-
-    await expect(
-      blockPrint3D(1, "note", "Local", 42)
-    ).rejects.toThrow(Print3DStepNotInStateError);
   });
 });
 

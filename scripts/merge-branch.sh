@@ -115,22 +115,47 @@ cmd_prep() {
   run npx tsc --noEmit
   run npm test
 
-  # 4. migration check
+  # 4. migration check — verify test Neon branch is current when migrations exist
+  # FINDINGS_LOG: prior to this gate, --test-db-migrated was accepted on trust alone;
+  # the test branch was never actually queried. This gate replaces that with a live
+  # prisma migrate status check so drift is caught deterministically.
   echo ""
   echo "── Step 4: migration check ──"
   local migration_diff
   migration_diff=$(git diff --name-only "main...$branch" -- prisma/migrations)
   if [[ -n "$migration_diff" ]]; then
-    if [[ "$test_db_migrated" -eq 0 ]]; then
-      echo ""
-      echo "New migrations on this branch:"
-      echo "$migration_diff"
-      stop "test Neon branch not migrated — run:
-  DIRECT_URL=<test-direct-url> npx prisma migrate deploy
-then re-run prep with --test-db-migrated"
-    else
-      echo "Migrations present; --test-db-migrated passed — continuing."
+    echo "New migrations on this branch:"
+    echo "$migration_diff"
+    echo ""
+    echo "Checking test Neon branch migration status..."
+    # Derive test-branch direct URL: load .env.test DATABASE_URL, strip -pooler from hostname
+    local test_db_url
+    test_db_url=$(node -e "
+require('dotenv').config({path:'.env'});
+require('dotenv').config({path:'.env.test',override:true});
+const u = process.env.DATABASE_URL;
+if (!u) { process.stderr.write('DATABASE_URL not set in .env.test\n'); process.exit(1); }
+try {
+  const p = new URL(u);
+  p.hostname = p.hostname.replace(/-pooler(?=\.)/, '');
+  process.stdout.write(p.toString());
+} catch(e) { process.stderr.write('Invalid DATABASE_URL: ' + e.message + '\n'); process.exit(1); }
+" 2>&1) || stop "Could not derive test DB direct URL: $test_db_url"
+
+    local migrate_status_out
+    if ! migrate_status_out=$(DIRECT_URL="$test_db_url" npx prisma migrate status 2>&1); then
+      echo "$migrate_status_out"
+      stop "Test branch migration status check failed — run:
+  node scripts/test-db-migrate.cjs
+then re-run prep$([ "$test_db_migrated" -eq 1 ] && echo " (--test-db-migrated is acknowledged)")"
     fi
+    if ! echo "$migrate_status_out" | grep -q "Database schema is up to date"; then
+      echo "$migrate_status_out"
+      stop "Test Neon branch has pending migrations — run:
+  node scripts/test-db-migrate.cjs
+then re-run prep$([ "$test_db_migrated" -eq 1 ] && echo " (--test-db-migrated is acknowledged)")"
+    fi
+    echo "Test branch up to date.$([ "$test_db_migrated" -eq 1 ] && echo " (--test-db-migrated acknowledged)")"
   else
     echo "No migrations on this branch."
   fi
