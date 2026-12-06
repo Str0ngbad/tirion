@@ -181,6 +181,8 @@ describe("getProjectViewData", () => {
         entityType: "WorkOrder",
         entityId: 1,
         pendingAt: null,
+        note: "test",
+        createdAt: new Date("2026-01-01"),
         processType: { processCode: "MACHINE", processName: "Machine" },
       },
     ]);
@@ -199,6 +201,8 @@ describe("getProjectViewData", () => {
         entityType: "WorkOrder",
         entityId: 1,
         pendingAt: new Date(),
+        note: "test",
+        createdAt: new Date("2026-01-01"),
         processType: { processCode: "MACHINE", processName: "Machine" },
       },
     ]);
@@ -307,6 +311,8 @@ describe("getProjectViewData", () => {
         entityType: "WorkOrder",
         entityId: 2,
         pendingAt: null,
+        note: "test",
+        createdAt: new Date("2026-01-01"),
         processType: { processCode: "MACHINE", processName: "Machine" },
       },
     ]);

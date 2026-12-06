@@ -233,6 +233,7 @@ function buildRow(wo: ManagementWORow, lookups: Lookups): ProjectViewRow {
         note: rawBlocker.note,
         processCode: rawBlocker.processType.processCode,
         processName: rawBlocker.processType.processName,
+        createdAt: rawBlocker.createdAt.toISOString(),
       }
     : null;
 
