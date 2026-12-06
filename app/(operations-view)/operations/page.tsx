@@ -300,7 +300,7 @@ function CurrentStepActionCell({ row }: ProcessActionProps) {
       <button
         type="button"
         className="text-xs px-2 py-0.5 rounded bg-primary/10 hover:bg-primary/20 text-primary transition-colors"
-        onClick={(e) => { e.stopPropagation(); completePaint.mutate({ workOrderId: woId }); }}
+        onClick={(e) => { e.stopPropagation(); completePaint.mutate({ workOrderId: woId, batchId: row.batchId }); }}
         disabled={completePaint.isPending}
       >
         Complete
@@ -348,6 +348,7 @@ function CurrentStepActionCell({ row }: ProcessActionProps) {
             variant="receive"
             processName={processName}
             demand={demand}
+            sentQty={row.sentQty}
             onConfirm={handleConfirm}
             isPending={receiveBlackener.isPending}
           />

@@ -43,10 +43,17 @@ function useOvInvalidator() {
     ]);
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function withInvalidate(invalidate: () => Promise<unknown[]>, opts: any) {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return { ...opts, onSuccess: async (...args: any[]) => { await invalidate(); opts?.onSuccess?.(...args); } };
+function withInvalidate<TData, TError, TVariables, TContext>(
+  invalidate: () => Promise<unknown[]>,
+  opts?: import("@tanstack/react-query").MutateOptions<TData, TError, TVariables, TContext>,
+): import("@tanstack/react-query").MutateOptions<TData, TError, TVariables, TContext> {
+  return {
+    ...opts,
+    onSuccess: async (data, variables, context, mutation) => {
+      await invalidate();
+      await opts?.onSuccess?.(data, variables, context, mutation);
+    },
+  };
 }
 
 export function useOvPatchWorkOrderPriority() {

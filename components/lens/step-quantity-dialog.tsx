@@ -26,7 +26,7 @@ type VariantConfig = {
   }[];
 };
 
-function getConfig(variant: StepQuantityVariant, processName: string, demand: number): VariantConfig {
+function getConfig(variant: StepQuantityVariant, processName: string, demand: number, sentQty?: number | null): VariantConfig {
   if (variant === "complete") {
     return {
       title: `Complete ${processName}`,
@@ -63,15 +63,21 @@ function getConfig(variant: StepQuantityVariant, processName: string, demand: nu
     };
   }
   // receive
+  const receiveDefault = sentQty ?? demand;
   return {
     title: "Receive from Blackener",
     fields: [
       {
         name: "receivedQty",
         label: "Qty received",
-        defaultValue: demand,
+        defaultValue: receiveDefault,
         min: 0,
-        validate: (v) => v < 0 ? "Qty cannot be negative" : null,
+        validate: (v) =>
+          v < 0
+            ? "Qty cannot be negative"
+            : sentQty != null && v < sentQty
+              ? `Received qty below sent qty (${sentQty})`
+              : null,
       },
     ],
   };
@@ -83,6 +89,8 @@ type Props = {
   variant: StepQuantityVariant;
   processName: string;
   demand: number;
+  /** sentQty for receive variant: defaults to this if set, blocks submission below it */
+  sentQty?: number | null;
   onConfirm: (values: Record<string, number>) => void;
   isPending?: boolean;
 };
@@ -93,10 +101,11 @@ export function StepQuantityDialog({
   variant,
   processName,
   demand,
+  sentQty,
   onConfirm,
   isPending,
 }: Props) {
-  const config = getConfig(variant, processName, demand);
+  const config = getConfig(variant, processName, demand, sentQty);
 
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(config.fields.map((f) => [f.name, String(f.defaultValue)]))

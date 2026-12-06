@@ -47,6 +47,8 @@ export type OperationsRow = {
   subStatus: string | null;
   vendorId: number | null;
   vendorName: string | null;
+  /** sentQty from the representative member's BLACKEN step; non-null only when currentStep is BLACKEN + Started */
+  sentQty: number | null;
 
   /** ISO string; max lastActivityAt over non-Cancelled members */
   lastActivityAt: string | null;

@@ -87,6 +87,7 @@ function makeRow(
     subStatus: null,
     vendorId: null,
     vendorName: null,
+    sentQty: null,
     lastActivityAt: null,
     isBlocked: false,
     blockerSummary: null,
