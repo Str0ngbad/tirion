@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
-import { deriveBatchPriority } from "@/lib/work-orders/priority";
+import { deriveBatchPriority, deriveBatchDueDate } from "@/lib/work-orders/priority";
 import {
   PurchaseStepNotFoundError,
   PurchaseStepNotActiveError,
@@ -423,11 +423,7 @@ export async function getPurchasingViewData(): Promise<PurchasingRow[]> {
     const plannedQty =
       batch.plannedQuantity !== null ? batch.plannedQuantity : demandQty;
     const priority = deriveBatchPriority(members);
-    const dueDate = members.reduce(
-      (min: Date | null, w) =>
-        w.dueDate === null ? min : min === null ? w.dueDate : w.dueDate < min ? w.dueDate : min,
-      null as Date | null
-    );
+    const dueDate = deriveBatchDueDate(members);
 
     // Purchase step info from first member (all members share same routing template).
     const purchaseStep = first.steps.find(
