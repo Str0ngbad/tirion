@@ -188,6 +188,7 @@ function WOPanel({
       sectionIds.push({ id: "section-bom", label: "BOM" });
     }
   }
+  sectionIds.push({ id: "section-blocker", label: "Blocker" });
   sectionIds.push({ id: "section-notes", label: "Notes" });
   sectionIds.push({ id: "section-audit", label: "Audit" });
 
@@ -265,8 +266,18 @@ function WOPanel({
               processCode={activeProcessCode}
             />
 
-            {/* Section 8: Blocker — deferred */}
-            <PanelBlocker blocker={wo.blocker} />
+            {/* Section 8: Blocker */}
+            <PanelBlocker
+              blocker={wo.blocker}
+              workOrderId={wo.workOrderId}
+              batchId={wo.batchId ?? undefined}
+              isBatchedMember={false}
+              activeStepState={
+                wo.routingSteps.find(
+                  (s) => s.state === "Ready" || s.state === "Started"
+                )?.state
+              }
+            />
           </>
         )}
 
@@ -317,14 +328,23 @@ function BatchPanel({
   id,
   surface,
   onClose,
+  initialSectionId,
 }: {
   id: number;
   surface: DetailPanelSurface;
   onClose?: () => void;
+  initialSectionId?: string;
 }) {
   const { data, isLoading, isError } = useBatchDetail(id);
   const layers = layersFor(surface);
   const activeProcessCode = SURFACE_PROCESS[surface] ?? "";
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!initialSectionId || !scrollContainerRef.current || !data) return;
+    const target = scrollContainerRef.current.querySelector(`#${initialSectionId}`);
+    if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [initialSectionId, data]);
 
   if (isLoading) return <PanelSkeleton />;
   if (isError || !data) return <PanelError />;
@@ -343,6 +363,7 @@ function BatchPanel({
     sectionIds.push({ id: "section-machining", label: "Machining" });
   }
   sectionIds.push({ id: "section-batch", label: "Batch" });
+  sectionIds.push({ id: "section-blocker", label: "Blocker" });
   if (layers.part) {
     sectionIds.push({ id: "section-inventory", label: "Inventory" });
     sectionIds.push({ id: "section-bom", label: "BOM" });
@@ -366,7 +387,7 @@ function BatchPanel({
         onClose={onClose}
       />
 
-      <div className="flex-1 overflow-y-auto">
+      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto">
         <PanelRoutingDetail
           routingSteps={batch.routingSteps}
           activeStepIndex={batch.activeStepIndex}
@@ -391,7 +412,15 @@ function BatchPanel({
         />
 
         <PanelDefinitionFlags flags={batch.definitionFlags} />
-        <PanelBlocker blocker={batch.blocker} />
+        <PanelBlocker
+          blocker={batch.blocker}
+          batchId={batch.batchId}
+          activeStepState={
+            batch.routingSteps.find(
+              (s) => s.state === "Ready" || s.state === "Started"
+            )?.state
+          }
+        />
 
         {/* Part Context tier: read-only cross-cutting part reference */}
         {layers.part && (
@@ -436,5 +465,5 @@ export function DetailPanel({ entity, surface, onClose, initialSectionId }: Prop
       />
     );
   }
-  return <BatchPanel id={entity.id} surface={surface} onClose={onClose} />;
+  return <BatchPanel id={entity.id} surface={surface} onClose={onClose} initialSectionId={initialSectionId} />;
 }
