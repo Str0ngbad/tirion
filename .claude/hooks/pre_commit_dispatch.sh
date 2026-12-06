@@ -80,11 +80,9 @@ gate_main_commit() {
 
   # Allow the squash form: must reference .git/MERGE_BODY.txt
   # merge-branch.sh prep prints: git commit -m "..." -m "$(cat .git/MERGE_BODY.txt)"
-  # Claude Code expands the subshell before passing the command string, so the
-  # actual command will contain the MERGE_BODY.txt content. We check for the
-  # presence of "Squash of " which is written by merge-branch.sh as the first
-  # line of MERGE_BODY.txt.
-  if echo "$COMMAND" | grep -qF "Squash of "; then
+  # The hook sees the raw unexpanded command string, so we detect by the literal
+  # file reference — not the expanded content.
+  if echo "$COMMAND" | grep -qF ".git/MERGE_BODY.txt"; then
     return 0
   fi
 
