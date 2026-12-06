@@ -101,6 +101,7 @@ export type ManagementWORow = Prisma.WorkOrderGetPayload<{
 export type BlockerEntry = {
   blockerId: number;
   pendingAt: Date | null;
+  note: string;
   processType: { processCode: string; processName: string };
 };
 
@@ -182,6 +183,7 @@ export async function loadManagementWoRows(
         entityType: true,
         entityId: true,
         pendingAt: true,
+        note: true,
         processType: { select: { processCode: true, processName: true } },
       },
     }),

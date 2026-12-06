@@ -332,18 +332,6 @@ describe("completeAssembly", () => {
   });
 });
 
-// ─── blockAssembly (Phase 9 seam) ─────────────────────────────────────────────
-
-describe("blockAssembly", () => {
-  it("always throws AssemblyBlockerCreationNotAvailableError (501 seam)", async () => {
-    const { blockAssembly } = await import("@/lib/assembly/service");
-
-    await expect(blockAssembly(42)).rejects.toBeInstanceOf(
-      AssemblyBlockerCreationNotAvailableError
-    );
-  });
-});
-
 // ─── createAssemblerReviewFlag ─────────────────────────────────────────────────
 
 describe("createAssemblerReviewFlag", () => {

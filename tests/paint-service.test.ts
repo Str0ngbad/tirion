@@ -18,14 +18,12 @@ import { prisma } from "@/lib/db/client";
 import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
 import {
   completePaint,
-  blockPaint,
   getPaintViewData,
 } from "@/lib/paint/service";
 import {
   WONotPaintCandidateError,
   PaintStepNotFoundError,
   PaintStepNotInStateError,
-  PaintBlockerCreationNotAvailableError,
 } from "@/lib/errors/paint-errors";
 
 const mockPrisma = prisma as any;
@@ -210,33 +208,6 @@ describe("getPaintViewData candidacy", () => {
     const states = rows.map((r) => r.processState);
     expect(states).toContain("Waiting");
     expect(states).toContain("Ready");
-  });
-});
-
-// ─── blockPaint (501 seam) ────────────────────────────────────────────────────
-
-describe("blockPaint", () => {
-  it("throws PaintBlockerCreationNotAvailableError (501 seam)", async () => {
-    const wo = makeWO({ paintStepState: "Ready" });
-    mockPrisma.workOrder.findUnique.mockResolvedValue(wo);
-
-    await expect(blockPaint(1, "defect", "Local", 42)).rejects.toThrow(
-      PaintBlockerCreationNotAvailableError
-    );
-  });
-
-  it("thrown error has statusCode 501 and errorCode NOT_IMPLEMENTED", async () => {
-    const wo = makeWO({ paintStepState: "Ready" });
-    mockPrisma.workOrder.findUnique.mockResolvedValue(wo);
-
-    try {
-      await blockPaint(1, "defect", "Local", 42);
-      expect.fail("should have thrown");
-    } catch (err) {
-      expect(err).toBeInstanceOf(PaintBlockerCreationNotAvailableError);
-      expect((err as PaintBlockerCreationNotAvailableError).statusCode).toBe(501);
-      expect((err as PaintBlockerCreationNotAvailableError).errorCode).toBe("NOT_IMPLEMENTED");
-    }
   });
 });
 

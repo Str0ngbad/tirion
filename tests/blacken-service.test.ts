@@ -20,7 +20,6 @@ import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
 import {
   sendToBlackener,
   receiveFromBlackener,
-  blockBlacken,
   getBlackenViewData,
 } from "@/lib/blacken/service";
 import {
@@ -262,38 +261,6 @@ describe("receiveFromBlackener", () => {
     const auditCall = mockPrisma.auditLog.create.mock.calls[0][0];
     expect(auditCall.data.entityType).toBe("ProductionBatch");
     expect(auditCall.data.entityId).toBe(7);
-  });
-});
-
-// ─── blockBlacken ─────────────────────────────────────────────────────────────
-
-describe("blockBlacken", () => {
-  it("always throws BlackenBlockerCreationNotAvailableError (501 seam)", async () => {
-    const wo = makeWO({ blackenStepState: "Started" });
-    mockPrisma.workOrder.findUnique.mockResolvedValue(wo);
-
-    await expect(
-      blockBlacken(1, "some note", "Local", 42)
-    ).rejects.toThrow(BlackenBlockerCreationNotAvailableError);
-  });
-
-  it("throws BlackenStepNotInStateError when step is not Started", async () => {
-    const wo = makeWO({ blackenStepState: "Ready" });
-    mockPrisma.workOrder.findUnique.mockResolvedValue(wo);
-
-    await expect(
-      blockBlacken(1, "some note", "Local", 42)
-    ).rejects.toThrow(BlackenStepNotInStateError);
-  });
-
-  it("throws WONotBlackenCandidateError when WO not found", async () => {
-    mockPrisma.workOrder.findUnique.mockResolvedValue(null);
-    await expect(blockBlacken(999, "note", "Local", 42)).rejects.toThrow(WONotBlackenCandidateError);
-  });
-
-  it("BlackenBlockerCreationNotAvailableError has statusCode 501", async () => {
-    const err = new BlackenBlockerCreationNotAvailableError("operator-initiated", 1);
-    expect(err.statusCode).toBe(501);
   });
 });
 

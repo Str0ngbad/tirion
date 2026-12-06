@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { SetVendorOverrideSchema } from "@/lib/purchasing/schemas";
 import { setVendorOverride } from "@/lib/purchasing/service";
 import { WONotPurchasingCandidateError, VendorNotFoundError } from "@/lib/errors/purchasing-errors";
+import { validationError } from "@/lib/api/validation-error";
 
 export async function PATCH(
   req: NextRequest,
@@ -38,7 +39,7 @@ export async function PATCH(
   const parsed = SetVendorOverrideSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
-      { error: { code: "VALIDATION_ERROR", message: "Invalid request body", details: parsed.error.flatten() } },
+      validationError(parsed.error),
       { status: 400 }
     );
   }

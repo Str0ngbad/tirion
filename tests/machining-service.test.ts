@@ -30,7 +30,6 @@ import {
   completeMachining,
   updateMachiningSubStatus,
   setOperatorAssignment,
-  blockMachining,
   getMachiningViewData,
 } from "@/lib/machining/service";
 import {
@@ -353,48 +352,6 @@ describe("setOperatorAssignment", () => {
     expect(mockPrisma.auditLog.create).toHaveBeenCalledOnce();
     const auditCall = mockPrisma.auditLog.create.mock.calls[0][0];
     expect(auditCall.data.entityType).toBe("ProductionBatch");
-  });
-});
-
-// ─── blockMachining ───────────────────────────────────────────────────────────
-
-describe("blockMachining", () => {
-  it("throws BlockerCreationNotAvailableError (501 seam) for operator-initiated block", async () => {
-    const wo = makeWO({ machineStepState: "Started" });
-    mockPrisma.workOrder.findUnique.mockResolvedValue(wo);
-
-    const err = await completeMachining(1, new Prisma.Decimal(5), new Prisma.Decimal(0), 42).catch((e) => e);
-    // ^ use completeMachining under-demand as equivalent seam test
-    // Direct blockMachining test:
-    mockPrisma.workOrder.findUnique.mockResolvedValue(wo);
-    await expect(
-      blockMachining(1, "tool broke", "Local", 42)
-    ).rejects.toThrow(BlockerCreationNotAvailableError);
-  });
-
-  it("throws BlockerCreationNotAvailableError with kind=operator-initiated", async () => {
-    const wo = makeWO({ machineStepState: "Started" });
-    mockPrisma.workOrder.findUnique.mockResolvedValue(wo);
-
-    let caught: BlockerCreationNotAvailableError | null = null;
-    try {
-      await blockMachining(1, "tool broke", "Local", 42);
-    } catch (e) {
-      caught = e as BlockerCreationNotAvailableError;
-    }
-
-    expect(caught).toBeInstanceOf(BlockerCreationNotAvailableError);
-    expect(caught!.details.kind).toBe("operator-initiated");
-    expect(caught!.statusCode).toBe(501);
-  });
-
-  it("throws MachineStepNotInStateError when step is not Started", async () => {
-    const wo = makeWO({ machineStepState: "Ready" });
-    mockPrisma.workOrder.findUnique.mockResolvedValue(wo);
-
-    await expect(
-      blockMachining(1, "note", "Local", 42)
-    ).rejects.toThrow(MachineStepNotInStateError);
   });
 });
 

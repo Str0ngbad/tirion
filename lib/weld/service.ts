@@ -458,10 +458,3 @@ export async function completeWeld(
   }, { timeout: 30_000 });
 }
 
-// ─── blockWeld (Phase 9 seam) ─────────────────────────────────────────────────
-
-// Single guarded seam for weld blocker creation. Phase 9 replaces this body.
-// See BLOCKER_SEAMS.md.
-export async function blockWeld(workOrderId: number): Promise<never> {
-  throw new WeldBlockerCreationNotAvailableError(workOrderId);
-}

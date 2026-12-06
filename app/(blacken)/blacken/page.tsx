@@ -32,11 +32,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { BlockDialog } from "@/components/lens/block-dialog";
 import {
   Columns3,
   LayoutList,
@@ -209,10 +205,12 @@ function ProcessStateCell({
   row,
   onOpenSend,
   onOpenReceive,
+  onBlock,
 }: {
   row: BlackenRowWire;
   onOpenSend: (row: BlackenRowWire) => void;
   onOpenReceive: (row: BlackenRowWire) => void;
+  onBlock: (row: BlackenRowWire) => void;
 }) {
   if (row.processState === "Waiting") {
     return (
@@ -248,25 +246,15 @@ function ProcessStateCell({
           <PackageCheck className="h-3 w-3" />
           Receive
         </Button>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <span>
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-6 text-xs px-2 gap-1 opacity-40 cursor-not-allowed"
-                disabled
-                onClick={(e) => e.stopPropagation()}
-              >
-                <ShieldAlert className="h-3 w-3" />
-                Block
-              </Button>
-            </span>
-          </TooltipTrigger>
-          <TooltipContent side="bottom" className="text-xs">
-            Available in Phase 9
-          </TooltipContent>
-        </Tooltip>
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-6 text-xs px-2 gap-1"
+          onClick={(e) => { e.stopPropagation(); onBlock(row); }}
+        >
+          <ShieldAlert className="h-3 w-3" />
+          Block
+        </Button>
       </div>
     );
   }
@@ -323,6 +311,7 @@ function UpstreamStatus({ purchaseState, receiveState }: { purchaseState: string
 
 function BlackenCard({
   row,
+  onBlock,
   isOpen,
   onRowClick,
   onOpenSend,
@@ -333,6 +322,7 @@ function BlackenCard({
   onRowClick: (row: BlackenRowWire) => void;
   onOpenSend: (row: BlackenRowWire) => void;
   onOpenReceive: (row: BlackenRowWire) => void;
+  onBlock: (row: BlackenRowWire) => void;
 }) {
   const matParts = [row.stockSize, row.materialSpecName].filter(Boolean);
   const matLine1Parts = matParts.length > 0 ? matParts.join(" ") : null;
@@ -399,7 +389,7 @@ function BlackenCard({
         style={{ width: 200 }}
         onClick={(e) => e.stopPropagation()}
       >
-        <ProcessStateCell row={row} onOpenSend={onOpenSend} onOpenReceive={onOpenReceive} />
+        <ProcessStateCell row={row} onOpenSend={onOpenSend} onOpenReceive={onOpenReceive} onBlock={onBlock} />
       </div>
 
       {/* Indicators */}
@@ -426,6 +416,7 @@ export default function BlackenPage() {
   const [openRowId, setOpenRowId] = useState<string | null>(null);
   const [sendTarget, setSendTarget] = useState<BlackenRowWire | null>(null);
   const [receiveTarget, setReceiveTarget] = useState<BlackenRowWire | null>(null);
+  const [blockTarget, setBlockTarget] = useState<BlackenRowWire | null>(null);
   const [visibleCols, setVisibleCols] = useState<Set<string>>(DEFAULT_VISIBLE);
   const [columnOrder, setColumnOrder] = useState<string[]>(() => BLK_COLUMNS.map((c) => c.id));
   const [includeWaiting, setIncludeWaiting] = useState(true);
@@ -568,6 +559,7 @@ export default function BlackenPage() {
             row={row}
             onOpenSend={() => setSendTarget(row)}
             onOpenReceive={() => setReceiveTarget(row)}
+            onBlock={() => setBlockTarget(row)}
           />
         );
       case "indicators":
@@ -659,6 +651,7 @@ export default function BlackenPage() {
                   onRowClick={handleRowClick}
                   onOpenSend={(r) => setSendTarget(r)}
                   onOpenReceive={(r) => setReceiveTarget(r)}
+                  onBlock={(r) => setBlockTarget(r)}
                 />
               )}
             />
@@ -705,6 +698,14 @@ export default function BlackenPage() {
           open={true}
           onClose={() => setReceiveTarget(null)}
           onSubmit={(receivedQty) => handleReceive(receiveTarget, receivedQty)}
+        />
+      )}
+      {blockTarget && (
+        <BlockDialog
+          open={!!blockTarget}
+          onOpenChange={(v) => { if (!v) setBlockTarget(null); }}
+          workOrderId={blockTarget.workOrderIds[0]!}
+          onSuccess={() => setBlockTarget(null)}
         />
       )}
     </div>

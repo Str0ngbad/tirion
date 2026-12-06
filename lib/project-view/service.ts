@@ -185,8 +185,8 @@ type Lookups = {
   bomOrderMap: Map<number, { bomOrderKey: string; bomDepth: number; topLevelRef: string }>;
   blockedWoIds: Set<number>;
   hasBlockedDescendantSet: Set<number>;
-  blockerByWoId: Map<number, { blockerId: number; pendingAt: Date | null; processType: { processCode: string; processName: string } }>;
-  blockerByBatchId: Map<number, { blockerId: number; pendingAt: Date | null; processType: { processCode: string; processName: string } }>;
+  blockerByWoId: Map<number, { blockerId: number; pendingAt: Date | null; note: string; processType: { processCode: string; processName: string } }>;
+  blockerByBatchId: Map<number, { blockerId: number; pendingAt: Date | null; note: string; processType: { processCode: string; processName: string } }>;
   dcfWoIds: Set<number>;
   dcfBatchIds: Set<number>;
   lastActivityByWo: Map<number, Date>;
@@ -230,6 +230,7 @@ function buildRow(wo: ManagementWORow, lookups: Lookups): ProjectViewRow {
     ? {
         blockerId: rawBlocker.blockerId,
         status: rawBlocker.pendingAt != null ? "PendingResolution" : "Open",
+        note: rawBlocker.note,
         processCode: rawBlocker.processType.processCode,
         processName: rawBlocker.processType.processName,
       }

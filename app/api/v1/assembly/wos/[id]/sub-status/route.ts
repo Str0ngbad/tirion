@@ -3,6 +3,7 @@ import { z } from "zod";
 import { updateAssemblySubStatus } from "@/lib/assembly/service";
 import { requireUser } from "@/lib/api/auth";
 import { handleApiError } from "@/lib/api/errors";
+import { validationError } from "@/lib/api/validation-error";
 
 type RouteParams = { params: Promise<{ id: string }> };
 
@@ -26,7 +27,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const body = BodySchema.safeParse(await request.json());
     if (!body.success) {
       return NextResponse.json(
-        { error: { code: "VALIDATION_ERROR", message: "Invalid request body", details: body.error.flatten() } },
+        validationError(body.error),
         { status: 400 }
       );
     }

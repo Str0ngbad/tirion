@@ -25,7 +25,6 @@ import { prisma } from "@/lib/db/client";
 import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
 import {
   distribute,
-  blockDistribution,
 } from "@/lib/distribution/service";
 import {
   WONotDistributionCandidateError,
@@ -368,28 +367,6 @@ describe("distribute — confirmedProducedQty override", () => {
     await expect(
       distribute(1, 42, { confirmedProducedQty: 12, adjustmentNote: "extra unit recovered" })
     ).resolves.toBeUndefined();
-  });
-});
-
-// ─── blockDistribution (501 seam) ────────────────────────────────────────────
-
-describe("blockDistribution", () => {
-  it("throws DistributionBlockerCreationNotAvailableError when step is Ready", async () => {
-    const wo = makeWO({ distStepState: "Ready" });
-    mockPrisma.workOrder.findUnique.mockResolvedValue(wo);
-
-    await expect(
-      blockDistribution(1, "quality hold", "Local", 42)
-    ).rejects.toThrow(DistributionBlockerCreationNotAvailableError);
-  });
-
-  it("throws DistributionStepNotInStateError when step is not Ready", async () => {
-    const wo = makeWO({ distStepState: "Complete" });
-    mockPrisma.workOrder.findUnique.mockResolvedValue(wo);
-
-    await expect(
-      blockDistribution(1, "note", "Local", 42)
-    ).rejects.toThrow(DistributionStepNotInStateError);
   });
 });
 

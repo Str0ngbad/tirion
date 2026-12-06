@@ -14,11 +14,37 @@
 require("dotenv").config({ path: ".env" });
 require("dotenv").config({ path: ".env.test", override: true });
 
-const dbUrl = process.env.DATABASE_URL;
-if (!dbUrl) {
+// Guard: refuse to run unless TIRION_TEST_DB=1 and DATABASE_URL hostname matches TEST_DB_HOST.
+// Reuses the same fail-closed contract as tests/integration/_harness/guard.ts.
+const tirionTestDb = process.env.TIRION_TEST_DB;
+const dbUrlRaw = process.env.DATABASE_URL;
+const testDbHost = process.env.TEST_DB_HOST;
+
+if (tirionTestDb !== "1") {
+  console.error("TIRION_TEST_DB is not set to '1' — refusing to run against an unverified DB");
+  process.exit(1);
+}
+if (!testDbHost) {
+  console.error("TEST_DB_HOST is not set — set it in .env.test to the test branch hostname");
+  process.exit(1);
+}
+if (!dbUrlRaw) {
   console.error("DATABASE_URL not set");
   process.exit(1);
 }
+let parsedGuardUrl;
+try {
+  parsedGuardUrl = new URL(dbUrlRaw);
+} catch {
+  console.error("DATABASE_URL is not a valid URL");
+  process.exit(1);
+}
+if (parsedGuardUrl.hostname !== testDbHost) {
+  console.error(`DATABASE_URL host "${parsedGuardUrl.hostname}" does not match TEST_DB_HOST "${testDbHost}"`);
+  process.exit(1);
+}
+
+const dbUrl = dbUrlRaw;
 
 let directUrl;
 try {

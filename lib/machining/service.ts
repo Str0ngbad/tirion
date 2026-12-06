@@ -20,14 +20,14 @@ const RECEIVE_CODE = "RECEIVE";
 
 const TERMINAL_STEP_STATES = new Set(["Complete", "Skipped"]);
 // Pipeline step states shown in the Machining Lens grid (Waiting = planning row)
-const PIPELINE_STEP_STATES: StepState[] = ["Waiting", "Ready", "Started"];
+const PIPELINE_STEP_STATES: StepState[] = ["Waiting", "Ready", "Started", "Blocked"];
 // States where a Start/Complete action is valid (Waiting is read-only planning)
 const ACTIVE_STEP_STATES = new Set<StepState>(["Ready", "Started"]);
 
 // ─── getMachiningViewData ─────────────────────────────────────────────────────
 
 export async function getMachiningViewData(): Promise<MachiningRow[]> {
-  // Pipeline candidacy: Waiting (planning), Ready, or Started. Blocked excluded until Phase 9.
+  // Pipeline candidacy: Waiting (planning), Ready, Started, or Blocked.
   const wos = await prisma.workOrder.findMany({
     where: {
       status: "Open",
@@ -625,39 +625,6 @@ export async function setOperatorAssignment(
         },
       });
     }
-  });
-}
-
-// ─── blockMachining ───────────────────────────────────────────────────────────
-
-// Operator-initiated block: Started → Blocked.
-// Routes to the Phase 9 blocker seam. See BLOCKER_SEAMS.md.
-export async function blockMachining(
-  workOrderId: number,
-  _note: string,
-  _category: "Local" | "Escalated",
-  _actingUserId: number
-): Promise<void> {
-  const wo = await prisma.workOrder.findUnique({
-    where: { workOrderId },
-    include: {
-      steps: {
-        include: { processType: { select: { processCode: true } } },
-      },
-    },
-  });
-
-  if (!wo) throw new WONotMachiningCandidateError(workOrderId, "work order not found");
-
-  const machineStep = wo.steps.find((s) => s.processType.processCode === MACHINE_CODE);
-  if (!machineStep) throw new MachineStepNotFoundError(workOrderId);
-  if (machineStep.state !== "Started") {
-    throw new MachineStepNotInStateError(workOrderId, machineStep.state, "Started");
-  }
-
-  requireMachiningBlocker({
-    kind: "operator-initiated",
-    ...(wo.batchId !== null ? { batchId: wo.batchId } : { workOrderId }),
   });
 }
 

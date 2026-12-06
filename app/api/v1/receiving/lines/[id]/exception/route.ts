@@ -4,6 +4,7 @@ import { setLineException, clearLineException } from "@/lib/receiving/service";
 import { SupplyOrderLineNotFoundError } from "@/lib/errors/receiving-errors";
 import { requireUser } from "@/lib/api/auth";
 import { handleApiError } from "@/lib/api/errors";
+import { validationError } from "@/lib/api/validation-error";
 
 type RouteParams = { params: Promise<{ id: string }> };
 
@@ -27,7 +28,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     const body = ExceptionSchema.safeParse(await request.json());
     if (!body.success) {
       return NextResponse.json(
-        { error: { code: "VALIDATION_ERROR", message: "Invalid request body", details: body.error.flatten() } },
+        validationError(body.error),
         { status: 400 }
       );
     }

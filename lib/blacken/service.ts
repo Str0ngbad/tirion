@@ -18,7 +18,7 @@ const RECEIVE_CODE = "RECEIVE";
 
 const TERMINAL_STEP_STATES = new Set(["Complete", "Skipped"]);
 // Pipeline step states shown in the Blacken Lens (Waiting = planning row)
-const PIPELINE_STEP_STATES: StepState[] = ["Waiting", "Ready", "Started"];
+const PIPELINE_STEP_STATES: StepState[] = ["Waiting", "Ready", "Started", "Blocked"];
 
 // ─── getBlackenViewData ───────────────────────────────────────────────────────
 
@@ -410,34 +410,4 @@ export async function receiveFromBlackener(
   }, { timeout: 30_000 });
 }
 
-// ─── blockBlacken ─────────────────────────────────────────────────────────────
 
-// Operator-initiated block: routes to Phase 9 seam. See BLOCKER_SEAMS.md.
-export async function blockBlacken(
-  workOrderId: number,
-  _note: string,
-  _category: "Local" | "Escalated",
-  _actingUserId: number
-): Promise<void> {
-  const wo = await prisma.workOrder.findUnique({
-    where: { workOrderId },
-    include: {
-      steps: {
-        include: { processType: { select: { processCode: true } } },
-      },
-    },
-  });
-
-  if (!wo) throw new WONotBlackenCandidateError(workOrderId, "work order not found");
-
-  const blackenStep = wo.steps.find((s) => s.processType.processCode === BLACKEN_CODE);
-  if (!blackenStep) throw new BlackenStepNotFoundError(workOrderId);
-  if (blackenStep.state !== "Started") {
-    throw new BlackenStepNotInStateError(workOrderId, blackenStep.state, "Started");
-  }
-
-  requireBlackenBlocker({
-    kind: "operator-initiated",
-    ...(wo.batchId !== null ? { batchId: wo.batchId } : { workOrderId }),
-  });
-}

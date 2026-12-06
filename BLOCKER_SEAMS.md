@@ -6,13 +6,11 @@ Phase 9 wires a checklist rather than re-deriving each lens cold.
 
 ---
 
-## Machining (Phase 8)
+## Machining (Phase 8 → Phase 9 ✅)
 
-- **blockMachining, operator-initiated** (tool failure / material defect / missing
-  drawing / design issue / mid-run stop — note + Local/Escalated; preBlockerState=Started):
-  must transition Started → Blocked and create a standard blocker record.
-  Currently throws the guarded seam error.
-  Seam: `lib/machining/service.ts`, `requireMachiningBlocker` via `blockMachining`.
+- **blockMachining, operator-initiated** ✅ WIRED (WS3 Prompt 3a): Block button in Machining
+  lens calls shared `BlockDialog` → `POST /api/v1/blockers`. `blockMachining` function and
+  per-lens `/block` route deleted; `requireMachiningBlocker` seam retained for shortfall.
 - **completeMachining, standalone WO under-demand** (goodQty < demand → complete-with-
   shortfall + under-production blocker): must write a partial completion and create the
   standard under-production blocker. Currently throws the guarded seam error without writing any state.
@@ -21,53 +19,37 @@ Phase 9 wires a checklist rather than re-deriving each lens cold.
   blocks as a unit; member-satisfaction allocation and shortfall handling DEFERRED ENTIRELY
   to Phase 9 — resolution needs WO Split + Batch Adjustment.
   Seam: `lib/machining/service.ts`, `requireMachiningBlocker` via `completeMachining` (batch) under-demand branch.
-- **UI (Cycle 2):** Block action and under-demand completion surface the seam.
-- **Phase 9 wiring:** Also add `Blocked` to `getMachiningViewData` candidacy filter
-  (`state: { in: ["Ready", "Started", "Blocked"] }`) once the blocker subsystem lands,
-  so blocked machine steps appear in the grid.
-- **Trigger:** Phase 9 blocker subsystem lands. Replace `requireMachiningBlocker` body
-  with real blocker creation; remove the `BlockerCreationNotAvailableError` throw.
+- **candidacy filter** ✅ WIRED (WS3 Prompt 3a): `Blocked` added to `PIPELINE_STEP_STATES`.
 
 ---
 
-## Blacken (Phase 8)
+## Blacken (Phase 8 → Phase 9 ✅)
 
-- **blockBlacken, operator-initiated** (damage / contamination / rework needed — note +
-  Local/Escalated; preBlockerState=Started): must transition Started → Blocked and create
-  a standard blocker record.
-  Currently throws the guarded seam error.
-  Seam: `lib/blacken/service.ts`, `requireBlackenBlocker` via `blockBlacken`.
+- **blockBlacken, operator-initiated** ✅ WIRED (WS3 Prompt 3a): Block button in Blacken
+  lens calls shared `BlockDialog` → `POST /api/v1/blockers`. `blockBlacken` and per-lens
+  `/block` route deleted; `requireBlackenBlocker` retained for abnormal-loss path.
 - **receiveFromBlackener, abnormal-loss** (receivedQty < sentQty — chemical process loss
   beyond tolerance): must write a partial completion and create an abnormal-loss blocker.
   Currently throws the guarded seam error without writing any state.
   Seam: `lib/blacken/service.ts`, `requireBlackenBlocker` via `receiveFromBlackener` under-demand branch.
-- **UI:** Block action and under-demand receive surface the seam.
-- **Phase 9 wiring:** Also add `Blocked` to `getBlackenViewData` candidacy filter
-  (`state: { in: ["Ready", "Started", "Blocked"] }`) once the blocker subsystem lands.
-- **Trigger:** Phase 9 blocker subsystem lands. Replace `requireBlackenBlocker` body
-  with real blocker creation; remove the `BlackenBlockerCreationNotAvailableError` throw.
+- **candidacy filter** ✅ WIRED (WS3 Prompt 3a): `Blocked` added to `PIPELINE_STEP_STATES`.
 
 ---
 
-## Paint (Phase 8)
+## Paint (Phase 8 → Phase 9 ✅)
 
-- **blockPaint, operator-initiated** (quality issue / surface defect / rework needed — note +
-  Local/Escalated; preBlockerState=Ready): must transition Ready → Blocked and create a standard
-  blocker record. Currently throws the guarded seam error.
-  Seam: `lib/paint/service.ts`, `requirePaintBlocker` via `blockPaint`.
-- **Phase 9 wiring:** Also add `Blocked` to `getPaintViewData` candidacy filter
-  (`state: { in: ["Waiting", "Ready", "Blocked"] }`) once the blocker subsystem lands.
-- **Trigger:** Phase 9 blocker subsystem lands. Replace `requirePaintBlocker` body
-  with real blocker creation; remove the `PaintBlockerCreationNotAvailableError` throw.
+- **blockPaint, operator-initiated** ✅ WIRED (WS3 Prompt 3a): Block button added to Paint
+  lens in Ready state (paint has no Start step); calls shared `BlockDialog` → `POST /api/v1/blockers`.
+  `blockPaint` and per-lens `/block` route deleted; `requirePaintBlocker` retained for future shortfall.
+- **candidacy filter** ✅ WIRED (WS3 Prompt 3a): `Blocked` added to `PIPELINE_STEP_STATES`.
 
 ---
 
-## 3D Print (Phase 8)
+## 3D Print (Phase 8 → Phase 9 ✅)
 
-- **blockPrint3D, operator-initiated** (print failure / filament jam / dimensional error /
-  mid-run stop — note + Local/Escalated; preBlockerState=Started): must transition Started →
-  Blocked and create a standard blocker record. Currently throws the guarded seam error.
-  Seam: `lib/print-3d/service.ts`, `requirePrint3DBlocker` via `blockPrint3D`.
+- **blockPrint3D, operator-initiated** ✅ WIRED (WS3 Prompt 3a): Block button in 3D Print
+  lens calls shared `BlockDialog` → `POST /api/v1/blockers`. `blockPrint3D` and per-lens
+  `/block` route deleted; `requirePrint3DBlocker` retained for shortfall paths.
 - **completePrint3D, standalone WO under-demand** (goodQty < demand → complete-with-shortfall
   + under-production blocker): must write a partial completion and create the standard
   under-production blocker. Currently throws the guarded seam error without writing any state.
@@ -75,29 +57,21 @@ Phase 9 wires a checklist rather than re-deriving each lens cold.
 - **completePrint3D, batch under-satisfaction** (batch total good < total demand): batch blocks
   as a unit; member-satisfaction allocation and shortfall handling DEFERRED ENTIRELY to Phase 9.
   Seam: `lib/print-3d/service.ts`, `requirePrint3DBlocker` via `completePrint3D` (batch) under-demand branch.
-- **UI:** Block button (Phase 9 tooltip) and under-demand completion surface the seam.
-- **Phase 9 wiring:** Also add `Blocked` to `getPrint3DViewData` candidacy filter
-  (`state: { in: ["Ready", "Started", "Blocked"] }`) once the blocker subsystem lands,
-  so blocked print steps appear in the grid.
-- **Trigger:** Phase 9 blocker subsystem lands. Replace `requirePrint3DBlocker` body
-  with real blocker creation; remove the `Print3DBlockerCreationNotAvailableError` throw.
+- **candidacy filter** ✅ WIRED (WS3 Prompt 3a): `Blocked` added to `PIPELINE_STEP_STATES`.
 
 ---
 
-## Distribution (Phase 8)
+## Distribution (Phase 8 → Phase 9 ✅)
 
-- **blockDistribution, operator-initiated** (quality issue / shortfall / rework needed — note +
-  Local/Escalated; preBlockerState=Ready): must transition Ready → Blocked and create a standard
-  blocker record. Currently throws the guarded seam error.
-  Seam: `lib/distribution/service.ts`, `requireDistributionBlocker` via `blockDistribution`.
+- **blockDistribution, operator-initiated** (shortfall seam — not an operator-initiated block):
+  Distribution Block button remains disabled (tooltip: "Shortfall — blocker creation available
+  in Phase 9"). The distribution Block is triggered by the shortfall path in `distribute()`,
+  not by an operator button. `requireDistributionBlocker` retained as seam.
 - **distribute(), shortfall** (totalProduced < totalDemand): must write a partial completion and
   create an under-production blocker. Currently throws the guarded seam error without writing any state.
   Seam: `lib/distribution/service.ts`, `requireDistributionBlocker` via `distribute` shortfall branch.
-- **Phase 9 wiring:** Also add `Blocked` to `getDistributionViewData` candidacy filter
-  (`state: { in: ["Ready", "Blocked"] }`) once the blocker subsystem lands,
-  so blocked distribution steps appear in the grid.
-- **Trigger:** Phase 9 blocker subsystem lands. Replace `requireDistributionBlocker` body
-  with real blocker creation; remove the `DistributionBlockerCreationNotAvailableError` throw.
+- **candidacy filter** ✅ WIRED (WS3 Prompt 3a): `Blocked` added to candidacy filter
+  (`state: { in: ["Ready", "Blocked"] }`).
 
 ---
 
@@ -116,21 +90,16 @@ Phase 9 wires a checklist rather than re-deriving each lens cold.
 
 ---
 
-## Weld (Phase 8)
+## Weld (Phase 8 → Phase 9 ✅)
 
-- **blockWeld, operator-initiated** (assembly defect / weld failure / mid-run stop — note +
-  Local/Escalated; preBlockerState=Started): must transition Started → Blocked and create a
-  standard blocker record. Currently throws the guarded seam error.
-  Seam: `lib/weld/service.ts`, `WeldBlockerCreationNotAvailableError` via `blockWeld`.
+- **blockWeld, operator-initiated** ✅ WIRED (WS3 Prompt 3a): Block button in Weld lens
+  calls shared `BlockDialog` → `POST /api/v1/blockers`. `blockWeld` and per-lens `/block`
+  route deleted; `WeldBlockerCreationNotAvailableError` throw in `completeWeld` retained for shortfall.
 - **completeWeld, standalone WO under-demand** (goodQty < demand → complete-with-shortfall +
   under-production blocker): must write a partial completion and create the standard
   under-production blocker. Currently throws the guarded seam error without writing any state.
   Seam: `lib/weld/service.ts`, `WeldBlockerCreationNotAvailableError` via `completeWeld` under-demand branch.
-- **Phase 9 wiring:** `Blocked` state is already included in `getWeldViewData` candidacy
-  filter (`state: { in: ["Waiting", "Ready", "Started", "Blocked"] }`), so blocked weld steps
-  will appear in the grid once the blocker subsystem lands. (Same pattern as Assembly.)
-- **Trigger:** Phase 9 blocker subsystem lands. Replace `blockWeld` body and
-  `WeldBlockerCreationNotAvailableError` throw in `completeWeld` with real blocker creation.
+- **candidacy filter**: `Blocked` was already included in `getWeldViewData` from Phase 8.
 
 ---
 
@@ -142,28 +111,22 @@ The Project View `isBlocked` and `blockerSummary` fields are derived from the
 will show `isBlocked: false`. No seam guard is needed here because the query
 pattern is already correct — there simply won't be any rows.
 
-**Phase 9 patch-back checklist for Project View:**
-- Verify `blockerByWoId` and `blockerByBatchId` lookups produce correct
-  `isBlocked` / `blockerSummary` values when real blockers exist.
-- Add `blockerSummary.note` once `Blocker.note` lands (see Schema gaps below).
+**Phase 9 patch-back checklist for Project View:** ✅ COMPLETE (WS3 Prompt 3a)
+- `blockerByWoId` / `blockerByBatchId` produce correct `isBlocked` / `blockerSummary` (covered by integration tests).
+- `blockerSummary.note` wired from `Blocker.note` in `loadManagementWoRows` select and all callers.
 
 ---
 
-## Assembly (Phase 8)
+## Assembly (Phase 8 → Phase 9 ✅)
 
-- **blockAssembly, operator-initiated** (assembly defect / missing component / rework — note +
-  Local/Escalated; preBlockerState=Started): must transition Started → Blocked and create a standard
-  blocker record. Currently throws the guarded seam error.
-  Seam: `lib/assembly/service.ts`, `blockAssembly`.
+- **blockAssembly, operator-initiated** ✅ WIRED (WS3 Prompt 3a): Block button in Assembly
+  lens calls shared `BlockDialog` → `POST /api/v1/blockers`. `blockAssembly` and per-lens
+  `/block` route deleted; `AssemblyBlockerCreationNotAvailableError` throw in `completeAssembly` retained for shortfall.
 - **completeAssembly, under-demand** (completedQty < demand → complete-with-shortfall + under-
   production blocker): must write a partial completion and create the standard under-production
   blocker. Currently throws the guarded seam error without writing any state.
   Seam: `lib/assembly/service.ts`, `completeAssembly` under-demand branch.
-- **Phase 9 wiring:** `Blocked` state is already included in `getAssemblyViewData` candidacy
-  filter (`state: { in: ["Waiting","Ready","Started","Blocked"] }`), so blocked assembly steps
-  will appear in the grid once the blocker subsystem lands.
-- **Trigger:** Phase 9 blocker subsystem lands. Replace `blockAssembly` and
-  `AssemblyBlockerCreationNotAvailableError` throw in `completeAssembly` with real blocker creation.
+- **candidacy filter**: `Blocked` was already included in `getAssemblyViewData` from Phase 8.
 
 ---
 
