@@ -783,23 +783,48 @@ npm run test:coverage
 ### Integration tests (real DB)
 
 Integration tests live in `tests/integration/` and require a live Neon test branch.
-They are skipped automatically when `TIRION_TEST_DB` is not set, so `npm test` is safe
-in all environments.
+`npm test` is safe in all environments — the safety guard throws if `TIRION_TEST_DB`
+is not set, so `describe.skipIf(!process.env.TIRION_TEST_DB)` skips the suite before
+any DB call is made.
+
+**Safety guard (fail-closed):** `tests/integration/_harness/guard.ts` THROWS unless BOTH:
+1. `TIRION_TEST_DB === "1"` — explicit opt-in required
+2. `DATABASE_URL` hostname === `TEST_DB_HOST` — prevents running against dev or prod
+
+The guard never returns early on a missing flag; `describe.skipIf` handles runtime
+skipping independently.
+
+**Before running integration tests for the first time (or after any migration):**
+
+```bash
+npm run test:db:prepare   # migrate deploy + db seed against .env.test
+```
+
+Run `test:db:prepare` after every migration that lands on dev, and when setting up
+a fresh test branch. The `--test-db-migrated` flag in `merge-branch.sh prep` is
+confirmation that this has been done for the current branch.
 
 **To run integration tests:**
 
 ```bash
-# Ensure .env.test has TIRION_TEST_DB=1 and TEST_DB_HOST set (already done)
-# Ensure test branch migrations are current (see "Keeping the test Neon branch current")
-TIRION_TEST_DB=1 npm test
+npm test   # .env.test loads automatically; TIRION_TEST_DB=1 is in .env.test
 ```
+
+**Fixture builders (`tests/integration/_harness/fixtures.ts`):**
+- `createRoutingTemplate(processCodes[])` — template + steps
+- `createPart({ partType, processCodes? })` — creates template if processCodes given
+- `createProject(adminUserId)` — Active project
+- `createWorkOrder({ part, project, quantity, status, parentWoId?, batchId?, stepStates? })` — WO + steps; first step Ready by default when status=Open
+- `createAssemblyWithChildren({ adminUserId, project, childCount, childStatus? })` — Assembly WO + children
+- `createBatch(members[])` — creates ProductionBatch and links members
+
+All builders use a per-call counter for unique names, so multiple calls per test never collide.
 
 **When to write integration vs mock tests:**
 - **Integration (real DB):** state-machine correctness that depends on FK semantics, ordering
   guarantees, or multi-table cascade behavior (e.g., `confirmDraft` batchId-before-Open ordering,
-  `startWeld` batch fan-out). Use `tests/integration/_harness` — import `resetDb` and `prisma`
-  from `./_harness`, call `resetDb()` in `beforeEach`, wrap suites with
-  `describe.skipIf(!process.env.TIRION_TEST_DB)`.
+  `startWeld` batch fan-out). Import `resetDb`, `prisma` from `./_harness`; call `resetDb()` in
+  `beforeEach`; wrap suites with `describe.skipIf(!process.env.TIRION_TEST_DB)`.
 - **Unit / mock:** pure functions, schema validation, state-machine logic that does not require
   actual FK resolution.
 

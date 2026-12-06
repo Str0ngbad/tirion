@@ -11,21 +11,18 @@
 
 import { describe, test, beforeAll, beforeEach, expect } from "vitest";
 import { resetDb, prisma } from "./_harness";
+import { createPart, createProject, createWorkOrder, createBatch } from "./_harness/fixtures";
 import { startWeld } from "@/lib/weld/service";
 
 describe.skipIf(!process.env.TIRION_TEST_DB)(
   "startWeld: batch fan-out and audit scoping (real DB)",
   () => {
     let adminUserId: number;
-    let weldProcessTypeId: number;
 
     beforeAll(async () => {
       adminUserId = (
         await prisma.user.findUniqueOrThrow({ where: { userName: "admin" } })
       ).userId;
-      weldProcessTypeId = (
-        await prisma.processType.findUniqueOrThrow({ where: { processCode: "WELD" } })
-      ).processTypeId;
     });
 
     beforeEach(async () => {
@@ -36,78 +33,13 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
       "fans out to all batch members and writes exactly one ProductionBatch-scoped audit entry",
       async () => {
         // — Fixture ——————————————————————————————————————————————————————————
-        const template = await prisma.routingTemplateDefinition.create({
-          data: { templateName: "Test-Weld-Template", isActive: true },
-        });
-        await prisma.routingTemplateStep.create({
-          data: {
-            routingTemplateDefinitionId: template.routingTemplateDefinitionId,
-            processTypeId: weldProcessTypeId,
-            stepIndex: 1,
-          },
-        });
+        const project = await createProject(adminUserId);
+        const part = await createPart({ partType: "Part", processCodes: ["WELD"] });
 
-        const part = await prisma.part.create({
-          data: { partNumber: "WELD-001", partName: "Weld Part", partType: "Part", isActive: true },
-        });
-
-        const project = await prisma.project.create({
-          data: {
-            projectNumber: "TEST-002",
-            projectName: "Weld Test Project",
-            status: "Active",
-            creatorUserId: adminUserId,
-            lastEditedUserId: adminUserId,
-          },
-        });
-
-        const batch = await prisma.productionBatch.create({
-          data: {
-            partId: part.partId,
-            totalQuantity: 4,
-            status: "Planned",
-          },
-        });
-
-        const woA = await prisma.workOrder.create({
-          data: {
-            projectId: project.projectId,
-            partId: part.partId,
-            routingTemplateDefinitionId: template.routingTemplateDefinitionId,
-            quantity: 2,
-            status: "Open",
-            batchId: batch.batchId,
-            bomPath: [],
-          },
-        });
-        await prisma.workOrderStep.create({
-          data: {
-            workOrderId: woA.workOrderId,
-            processTypeId: weldProcessTypeId,
-            stepIndex: 1,
-            state: "Ready",
-          },
-        });
-
-        const woB = await prisma.workOrder.create({
-          data: {
-            projectId: project.projectId,
-            partId: part.partId,
-            routingTemplateDefinitionId: template.routingTemplateDefinitionId,
-            quantity: 2,
-            status: "Open",
-            batchId: batch.batchId,
-            bomPath: [],
-          },
-        });
-        await prisma.workOrderStep.create({
-          data: {
-            workOrderId: woB.workOrderId,
-            processTypeId: weldProcessTypeId,
-            stepIndex: 1,
-            state: "Ready",
-          },
-        });
+        // Both WOs Open; first (WELD) step Ready by default from createWorkOrder
+        const woA = await createWorkOrder({ part, project, quantity: 2 });
+        const woB = await createWorkOrder({ part, project, quantity: 2 });
+        const batch = await createBatch([woA, woB]);
 
         // — Act ———————————————————————————————————————————————————————————————
         // Call with WO A's id — the service must find and start WO B as well.

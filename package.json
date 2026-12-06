@@ -9,6 +9,7 @@
     "lint": "eslint",
     "test": "dotenv -e .env.test -- vitest run",
     "test:watch": "dotenv -e .env.test -- vitest",
+    "test:db:prepare": "dotenv -e .env.test -- npx prisma migrate deploy && dotenv -e .env.test -- npx prisma db seed",
     "postinstall": "prisma generate",
     "prepare": "husky"
   },

@@ -13,142 +13,56 @@
 
 import { describe, test, beforeAll, beforeEach, expect } from "vitest";
 import { resetDb, prisma } from "./_harness";
+import { createPart, createProject, createWorkOrder } from "./_harness/fixtures";
 import { confirmDraft } from "@/lib/batching/service";
 
 describe.skipIf(!process.env.TIRION_TEST_DB)(
   "confirmDraft: Assembly batch batchId-before-Open ordering (real DB)",
   () => {
     let adminUserId: number;
-    let assembleProcessTypeId: number;
-    let assemblyPartId: number;
-    let childPartId: number;
-    let projectId: number;
-    let assemblyTemplateId: number;
-    let childTemplateId: number;
 
     beforeAll(async () => {
       adminUserId = (
         await prisma.user.findUniqueOrThrow({ where: { userName: "admin" } })
       ).userId;
-      assembleProcessTypeId = (
-        await prisma.processType.findUniqueOrThrow({ where: { processCode: "ASSEMBLE" } })
-      ).processTypeId;
     });
 
     beforeEach(async () => {
       await resetDb();
-
-      const assemblyTemplate = await prisma.routingTemplateDefinition.create({
-        data: { templateName: "Test-Assemble-Template", isActive: true },
-      });
-      assemblyTemplateId = assemblyTemplate.routingTemplateDefinitionId;
-      await prisma.routingTemplateStep.create({
-        data: {
-          routingTemplateDefinitionId: assemblyTemplateId,
-          processTypeId: assembleProcessTypeId,
-          stepIndex: 1,
-        },
-      });
-
-      const childTemplate = await prisma.routingTemplateDefinition.create({
-        data: { templateName: "Test-Child-Template", isActive: true },
-      });
-      childTemplateId = childTemplate.routingTemplateDefinitionId;
-
-      childPartId = (
-        await prisma.part.create({
-          data: { partNumber: "CHILD-001", partName: "Child Part", partType: "Part", isActive: true },
-        })
-      ).partId;
-
-      assemblyPartId = (
-        await prisma.part.create({
-          data: {
-            partNumber: "ASSY-001",
-            partName: "Assembly Part",
-            partType: "Assembly",
-            isActive: true,
-            routingTemplateDefinitionId: assemblyTemplateId,
-          },
-        })
-      ).partId;
-
-      projectId = (
-        await prisma.project.create({
-          data: {
-            projectNumber: "TEST-001",
-            projectName: "Test Project",
-            status: "Active",
-            creatorUserId: adminUserId,
-            lastEditedUserId: adminUserId,
-          },
-        })
-      ).projectId;
     });
 
     async function setupAssemblyWOs(opts: { childBComplete: boolean }) {
-      const woA = await prisma.workOrder.create({
-        data: {
-          projectId,
-          partId: assemblyPartId,
-          routingTemplateDefinitionId: assemblyTemplateId,
-          quantity: 1,
-          status: "Unreleased",
-          stockFulfillmentReviewedAt: new Date(),
-          bomPath: [],
-        },
+      const project = await createProject(adminUserId);
+      // Assembly part with ASSEMBLE routing; child part with no routing (no steps)
+      const assemblyPart = await createPart({ partType: "Assembly", processCodes: ["ASSEMBLE"] });
+      const childPart = await createPart({ partType: "Part" });
+
+      const woA = await createWorkOrder({
+        part: assemblyPart,
+        project,
+        status: "Unreleased",
+        stepStates: { ASSEMBLE: { state: "Waiting" } },
       });
-      await prisma.workOrderStep.create({
-        data: {
-          workOrderId: woA.workOrderId,
-          processTypeId: assembleProcessTypeId,
-          stepIndex: 1,
-          state: "Waiting",
-        },
-      });
-      // Child of WO A — always Complete for both cases
-      await prisma.workOrder.create({
-        data: {
-          projectId,
-          partId: childPartId,
-          routingTemplateDefinitionId: childTemplateId,
-          quantity: 1,
-          status: "Complete",
-          parentWoId: woA.workOrderId,
-          bomPath: [],
-        },
+      // Child of WO A — always Complete
+      await createWorkOrder({
+        part: childPart,
+        project,
+        status: "Complete",
+        parentWoId: woA.workOrderId,
       });
 
-      const woB = await prisma.workOrder.create({
-        data: {
-          projectId,
-          partId: assemblyPartId,
-          routingTemplateDefinitionId: assemblyTemplateId,
-          quantity: 1,
-          status: "Unreleased",
-          stockFulfillmentReviewedAt: new Date(),
-          bomPath: [],
-        },
+      const woB = await createWorkOrder({
+        part: assemblyPart,
+        project,
+        status: "Unreleased",
+        stepStates: { ASSEMBLE: { state: "Waiting" } },
       });
-      await prisma.workOrderStep.create({
-        data: {
-          workOrderId: woB.workOrderId,
-          processTypeId: assembleProcessTypeId,
-          stepIndex: 1,
-          state: "Waiting",
-        },
-      });
-      // Child of WO B — Complete or incomplete depending on test case
-      await prisma.workOrder.create({
-        data: {
-          projectId,
-          partId: childPartId,
-          routingTemplateDefinitionId: childTemplateId,
-          quantity: 1,
-          status: opts.childBComplete ? "Complete" : "Unreleased",
-          parentWoId: woB.workOrderId,
-          bomPath: [],
-        },
+      // Child of WO B — Complete or Unreleased depending on test case
+      await createWorkOrder({
+        part: childPart,
+        project,
+        status: opts.childBComplete ? "Complete" : "Unreleased",
+        parentWoId: woB.workOrderId,
       });
 
       return { woA, woB };
