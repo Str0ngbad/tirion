@@ -286,6 +286,9 @@ export async function markReceived(
         orderBy: { stepIndex: "asc" },
       },
       supplyOrderAllocations: {
+        // releasedAt: null — after a Purchase rollback + reorder a WO may have both
+        // a released and a new active allocation; receipt must land on the active one.
+        where: { releasedAt: null },
         include: { supplyOrderLine: { select: { supplyOrderLineId: true, supplyOrderId: true, orderedQty: true, receivedQty: true } } },
       },
     },

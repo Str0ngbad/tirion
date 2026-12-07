@@ -315,6 +315,7 @@ export async function buildIndicators(
     const exception = await prisma.supplyOrderLineAllocation.findFirst({
       where: {
         workOrderId: { in: woIds },
+        releasedAt: null,
         supplyOrderLine: { hasException: true },
       },
     });

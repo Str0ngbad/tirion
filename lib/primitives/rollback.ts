@@ -195,19 +195,6 @@ export async function rollbackToStep(input: RollbackInput): Promise<RollbackResu
       : Promise.resolve(null),
   ]);
 
-  // ─── SO status derivation helper ─────────────────────────────────────────────
-  // Mirrors the logic Receiving uses to derive SupplyOrder.status from its lines.
-  function deriveSoStatus(
-    lines: { receivedQty: Prisma.Decimal; orderedQty: Prisma.Decimal }[]
-  ): "Ordered" | "PartialReceived" | "Closed" {
-    if (lines.length === 0) return "Ordered";
-    const totalOrdered = lines.reduce((s, l) => s.add(l.orderedQty), new Prisma.Decimal(0));
-    const totalReceived = lines.reduce((s, l) => s.add(l.receivedQty), new Prisma.Decimal(0));
-    if (totalReceived.gte(totalOrdered)) return "Closed";
-    if (totalReceived.gt(0)) return "PartialReceived";
-    return "Ordered";
-  }
-
   // 9. Execute in a transaction.
   const result = await prisma.$transaction(async (tx) => {
     let allocationsReleased = 0;
@@ -346,7 +333,8 @@ export async function rollbackToStep(input: RollbackInput): Promise<RollbackResu
         }
       }
 
-      // Write: reduce receivedQty, recompute SO status.
+      // Write: reduce receivedQty. SupplyOrder.status is not persisted by the
+      // receive path (Entry 25 / DECISION_LOG); it stays derived-on-read.
       for (const alloc of woAllocations) {
         const receiptQty = receiveCompletedQtyByWo.get(alloc.workOrderId) ?? null;
         if (receiptQty === null) continue;
@@ -357,22 +345,6 @@ export async function rollbackToStep(input: RollbackInput): Promise<RollbackResu
         await tx.supplyOrderLine.update({
           where: { supplyOrderLineId: line.supplyOrderLineId },
           data: { receivedQty: newReceivedQty },
-        });
-
-        // Recompute SO status from updated receivedQty vs orderedQty.
-        const allLines = await tx.supplyOrderLine.findMany({
-          where: { supplyOrderId: line.supplyOrderId },
-          select: { supplyOrderLineId: true, orderedQty: true, receivedQty: true },
-        });
-        const updatedLines = allLines.map((l) =>
-          l.supplyOrderLineId === line.supplyOrderLineId
-            ? { ...l, receivedQty: newReceivedQty }
-            : l
-        );
-        const newSoStatus = deriveSoStatus(updatedLines);
-        await tx.supplyOrder.update({
-          where: { supplyOrderId: line.supplyOrderId },
-          data: { status: newSoStatus },
         });
 
         lineAdjustments.push({

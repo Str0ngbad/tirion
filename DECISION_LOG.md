@@ -393,7 +393,7 @@ via archive (not a time window) is simpler and matches the existing project life
 - The WO detail panel shows released allocations under a "Released allocation history" section.
 - The SO panel marks a line's allocation as released when `releasedAt` is set.
 
-When a Rollback re-opens the Receive step (but not Purchase — target is between Purchase Complete and Receive Complete), the allocation is **kept** (the material was ordered and may arrive). Instead: the SO line's `receivedQty` is reduced by the WO's receipt quantity, and the SO/line receiving status is recomputed with the same function used by the Receiving Lens. This is audited. Rollbacks that re-open only later steps (steps after Receive) leave SO records untouched.
+When a Rollback re-opens the Receive step (but not Purchase — target is between Purchase Complete and Receive Complete), the allocation is **kept** (the material was ordered and may arrive). Instead: the SO line's `receivedQty` is reduced by the WO's receipt quantity. `SupplyOrder.status` is **not written** — it is derived-on-read by the Receiving Lens (`deriveLineStatus`) and not persisted. `ReceiptReversalInconsistentError` (409) is thrown pre-write if `line.receivedQty < receiptQty`. The adjustment is recorded in the rollback audit entry's `newValue.lineAdjustments`. Rollbacks that re-open only later steps (steps after Receive) leave SO records untouched.
 
 **Reasoning:** Soft-releasing on a Purchase re-open distances active WIP from a purchase order that is no longer being fulfilled by this WO, without destroying the historical link. The order happened; it's just no longer attributed to this WO's active work. Schema: `SupplyOrderLineAllocation.releasedAt DateTime? / releasedByUserId Int? / releaseNote String?`. New AuditAction: `AllocationReleased` (category `SupplyOrder`). `RoutingRollback` added to audit actions (category `WO`).
 
@@ -404,6 +404,15 @@ When a Rollback re-opens the Receive step (but not Purchase — target is betwee
 - `prisma/seed.ts` — `RoutingRollback` and `AllocationReleased` AuditActions
 - `lib/primitives/rollback.ts` — Purchase and Receive rollback paths
 - All allocation read sites — `releasedAt: null` filter added
+
+---
+
+## Entry 26 — Loss always at WO's current step; Complete-WO blocking deferred to Phase 9 (2026-12-07)
+
+**Decision (owner):** A shortfall created by Loss is always held at the WO's **current step** (the earliest non-Complete, non-Cancelled step), never the step the Loss is recorded on. Owner rationale: a part that has moved on wouldn't be visible in the earlier process's lens to block. Loss on Complete WOs (a problem discovered after all steps are done) is **deferred within Phase 9** — an edge case requiring a new code path. The edge case is designed with Complete-WO blocking in Prompt 7 (WS-9); `BUILD_ALIGNMENT` owed item states both.
+
+**Receipt:**
+- DECISION_LOG.md — this entry
 
 ---
 

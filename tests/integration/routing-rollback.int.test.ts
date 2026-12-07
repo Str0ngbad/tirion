@@ -388,12 +388,11 @@ describe.skipIf(SKIP)("routing rollback — integration", () => {
     const updatedLine = await prisma.supplyOrderLine.findUniqueOrThrow({ where: { supplyOrderLineId: lineId } });
     // RECEIVE step completedQty was 8; receivedQty reduces: 8 - 8 = 0
     expect(Number(updatedLine.receivedQty)).toBe(0);
-    // SO status should revert to Ordered (receivedQty now 0)
-    const updatedSo = await prisma.supplyOrder.findUniqueOrThrow({ where: { supplyOrderId: so.supplyOrderId } });
-    expect(updatedSo.status).toBe("Ordered");
+    // SupplyOrder.status is not maintained by the receive path (derived-on-read);
+    // rollback does not write it either. The line's receivedQty is the truth.
   });
 
-  test("Closed SO line reverts to PartialReceived status after receive-only rollback", async () => {
+  test("full receipt rollback: line receivedQty returns to 0", async () => {
     const project = await createProject(adminUserId);
     const part = await createPart({ processCodes: ["PURCHASE", "RECEIVE", "MACHINE"] });
     const wo = await createWorkOrder({
@@ -402,15 +401,12 @@ describe.skipIf(SKIP)("routing rollback — integration", () => {
       status: "Open",
       stepStates: {
         PURCHASE: { state: "Complete", completedQty: 10 },
-        // Full receipt: completedQty matches orderedQty
         RECEIVE: { state: "Complete", completedQty: 10 },
         MACHINE: { state: "Ready" },
       },
     });
 
-    // SO is Closed: receivedQty == orderedQty
     const so = await createSupplyOrder({ vendorId, lines: [{ orderedQty: 10, receivedQty: 10 }] });
-    await prisma.supplyOrder.update({ where: { supplyOrderId: so.supplyOrderId }, data: { status: "Closed" } });
     const lineId = so.lines[0]!.supplyOrderLineId;
     await allocate(wo.workOrderId, lineId, 10);
 
@@ -424,10 +420,8 @@ describe.skipIf(SKIP)("routing rollback — integration", () => {
     });
 
     const updatedLine = await prisma.supplyOrderLine.findUniqueOrThrow({ where: { supplyOrderLineId: lineId } });
-    // 10 - 10 = 0; SO status should be Ordered
+    // RECEIVE step completedQty was 10; receivedQty reduces: 10 - 10 = 0
     expect(Number(updatedLine.receivedQty)).toBe(0);
-    const updatedSo = await prisma.supplyOrder.findUniqueOrThrow({ where: { supplyOrderId: so.supplyOrderId } });
-    expect(updatedSo.status).toBe("Ordered");
   });
 
   test("audit entry contains lineAdjustments for receive-only rollback", async () => {
@@ -612,6 +606,64 @@ describe.skipIf(SKIP)("routing rollback — integration", () => {
       where: { auditActionId: rollbackAction.auditActionId, entityId: wo.workOrderId },
     });
     expect(auditEntries).toHaveLength(1);
+  });
+
+  // ─── markReceived allocation filter (released alloc must be ignored) ────────
+
+  test("markReceived after Purchase rollback + reorder applies receipt to new allocation, not old", async () => {
+    // After a Purchase rollback, the original allocation is soft-released.
+    // A new SO + allocation is created for the re-order. markReceived must
+    // apply to the NEW (active) allocation, not the released one.
+    const project = await createProject(adminUserId);
+    const part = await createPart({ processCodes: ["PURCHASE", "RECEIVE"] });
+    const wo = await createWorkOrder({
+      part,
+      project,
+      status: "Open",
+      stepStates: {
+        PURCHASE: { state: "Complete", completedQty: 5 },
+        RECEIVE: { state: "Ready" },
+      },
+    });
+
+    // Original SO + allocation (will be released by Purchase rollback).
+    const oldSo = await createSupplyOrder({ vendorId, lines: [{ orderedQty: 5, receivedQty: 0 }] });
+    const oldLineId = oldSo.lines[0]!.supplyOrderLineId;
+    await allocate(wo.workOrderId, oldLineId, 5);
+
+    // Rollback to Purchase step — releases the original allocation.
+    const purchaseStepId = await getStepId(wo.workOrderId, "PURCHASE");
+    await rollbackToStep({ workOrderId: wo.workOrderId, targetStepId: purchaseStepId, note: "reorder", userId: adminUserId });
+
+    // Verify old allocation is released.
+    const oldAlloc = await prisma.supplyOrderLineAllocation.findFirstOrThrow({
+      where: { workOrderId: wo.workOrderId, supplyOrderLineId: oldLineId },
+    });
+    expect(oldAlloc.releasedAt).not.toBeNull();
+
+    // Advance to PURCHASE Complete again, create a new SO + active allocation.
+    await prisma.workOrderStep.updateMany({
+      where: { workOrderId: wo.workOrderId, processType: { processCode: "PURCHASE" } },
+      data: { state: "Complete", completedQty: 5 },
+    });
+    const newSo = await createSupplyOrder({ vendorId, lines: [{ orderedQty: 5, receivedQty: 0 }] });
+    const newLineId = newSo.lines[0]!.supplyOrderLineId;
+    await allocate(wo.workOrderId, newLineId, 5);
+
+    // Mark RECEIVE step Ready so markReceived accepts it.
+    await prisma.workOrderStep.updateMany({
+      where: { workOrderId: wo.workOrderId, processType: { processCode: "RECEIVE" } },
+      data: { state: "Ready" },
+    });
+
+    const { markReceived } = await import("@/lib/receiving/service");
+    await markReceived(wo.workOrderId, new Prisma.Decimal(5), null, adminUserId);
+
+    // New line received; old line untouched.
+    const newLine = await prisma.supplyOrderLine.findUniqueOrThrow({ where: { supplyOrderLineId: newLineId } });
+    expect(Number(newLine.receivedQty)).toBe(5);
+    const oldLine = await prisma.supplyOrderLine.findUniqueOrThrow({ where: { supplyOrderLineId: oldLineId } });
+    expect(Number(oldLine.receivedQty)).toBe(0);
   });
 
   // ─── Receiving Short owed path (from TESTS_BACKLOG.md) ───────────────────────
