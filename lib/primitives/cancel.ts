@@ -220,11 +220,11 @@ async function _cancelOne(
       });
       batchDissolved = true;
 
-      // Audit: BatchDissolved (Batch-scoped, UR6)
+      // Audit: BatchDissolved (ProductionBatch-scoped, UR6)
       await tx.auditLog.create({
         data: {
           auditActionId: batchDissolvAction.auditActionId,
-          entityType: "Batch",
+          entityType: "ProductionBatch",
           entityId: batchId,
           changedByUserId: userId,
           note,
