@@ -140,9 +140,10 @@ async function seedAuditActions() {
     { actionName: "BlockerPending", category: "Blocker", description: "Legacy alias — superseded by BlockerMarkedPending; kept for seed idempotency" },
     { actionName: "BlockerResolved", category: "Blocker", description: "Blocker resolved with type (Cleared, BatchAdjustment, RoutingRollback, WOSplit)" },
 
-    // Primitives (2)
+    // Primitives (3)
     { actionName: "RoutingRollback", category: "WO", description: "WO (or batch) rolled back to a prior step; downstream steps set Waiting and quantities cleared" },
     { actionName: "AllocationReleased", category: "SupplyOrder", description: "SupplyOrderLineAllocation soft-released when a Purchase-reopening rollback occurs; SO itself is untouched" },
+    { actionName: "StepLoss", category: "WO", description: "Loss recorded on a completed step — completedQty reduced, scrapQty increased; shortfall may trigger a blocker at the current step" },
 
     // Project (10)
     { actionName: "ProjectCreated", category: "Project", description: "Draft Project created" },
@@ -281,7 +282,7 @@ async function seedAuditActions() {
     });
   }
 
-  console.log(`  AuditActions: ${auditActions.length} records`); // expected 110
+  console.log(`  AuditActions: ${auditActions.length} records`); // expected 111
 }
 
 // ─── Views ────────────────────────────────────────────────────────────────────
@@ -410,7 +411,7 @@ async function verify() {
   console.log("\nVerification:");
   console.log(`  ProcessTypes:           ${processTypeCount} (expected = 9)`);
   console.log(`  ProcessTypeSubStatuses: ${subStatusCount} (expected = 16)`);
-  console.log(`  AuditActions:           ${auditActionCount} (expected = 110)`);
+  console.log(`  AuditActions:           ${auditActionCount} (expected = 111)`);
   console.log(`  ProcurementCategories:  ${procurementCategoryCount} (expected = 4)`);
   console.log(`  Views:                  ${viewCount} (expected = 5)`);
   console.log(`  Admin user present:     ${userCount === 1 ? "yes" : "NO — check seed"}`);
