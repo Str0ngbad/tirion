@@ -63,9 +63,11 @@ describe.skipIf(SKIP)("routing rollback — integration", () => {
 
   beforeEach(async () => {
     await resetDb();
-    // Vendor is not in the seed; create one fresh after each resetDb.
-    const vendor = await prisma.vendor.create({
-      data: { vendorName: "Test Vendor", isActive: true },
+    // Vendor table is not cleared by resetDb; upsert to avoid duplicate on re-runs.
+    const vendor = await prisma.vendor.upsert({
+      where: { vendorName: "Test Vendor" },
+      create: { vendorName: "Test Vendor", isActive: true },
+      update: {},
     });
     vendorId = vendor.vendorId;
   });
@@ -97,7 +99,7 @@ describe.skipIf(SKIP)("routing rollback — integration", () => {
       userId: adminUserId,
     });
 
-    expect(result.stepsCleared).toBe(3); // PURCHASE + RECEIVE + MACHINE
+    expect(result.stepsCleared).toBe(2); // RECEIVE + MACHINE (target step is set Ready, not counted as cleared)
 
     const pStep = await prisma.workOrderStep.findUniqueOrThrow({ where: { workOrderStepId: purchaseStepId } });
     const rStep = await prisma.workOrderStep.findUniqueOrThrow({ where: { workOrderStepId: receiveStepId } });
@@ -185,7 +187,8 @@ describe.skipIf(SKIP)("routing rollback — integration", () => {
       userId: adminUserId,
     });
 
-    expect(result.stepsCleared).toBeGreaterThan(0);
+    // Single-step WO: target becomes Ready, no later steps to clear.
+    expect(result.stepsCleared).toBe(0);
     const step = await prisma.workOrderStep.findUniqueOrThrow({ where: { workOrderStepId: machineStepId } });
     expect(step.state).toBe("Ready");
   });
@@ -226,7 +229,7 @@ describe.skipIf(SKIP)("routing rollback — integration", () => {
       userId: adminUserId,
     });
 
-    expect(result.stepsCleared).toBe(4); // 2 steps × 2 members
+    expect(result.stepsCleared).toBe(2); // 1 later step (PAINT) × 2 members (target step not counted)
 
     const steps = await prisma.workOrderStep.findMany({
       where: { workOrderId: { in: [wo1.workOrderId, wo2.workOrderId] } },
@@ -335,17 +338,9 @@ describe.skipIf(SKIP)("routing rollback — integration", () => {
 
     const so = await createSupplyOrder({ vendorId, lines: [{ orderedQty: 5, receivedQty: 3 }] });
     const lineId = so.lines[0]!.supplyOrderLineId;
-    // Create a pre-released allocation (Purchase was done in prior step)
-    await prisma.supplyOrderLineAllocation.create({
-      data: {
-        workOrderId: wo.workOrderId,
-        supplyOrderLineId: lineId,
-        allocatedQty: 1,
-        releasedAt: new Date(),
-        releasedByUserId: adminUserId,
-        releaseNote: "prior rollback",
-      },
-    });
+    // Active allocation (not released) — PURCHASE was completed, RECEIVE was completed.
+    // Rolling back RECEIVE should reduce receivedQty by allocatedQty.
+    await allocate(wo.workOrderId, lineId, 1);
 
     const receiveStepId = await getStepId(wo.workOrderId, "RECEIVE");
 
@@ -411,10 +406,11 @@ describe.skipIf(SKIP)("routing rollback — integration", () => {
       status: "Open",
       stepStates: {
         MACHINE: { state: "Complete", completedQty: 1 },
-        PAINT: { state: "Blocked" },
+        PAINT: { state: "Ready" },
       },
     });
 
+    // Create a blocker on the Ready PAINT step (this transitions it to Blocked).
     const blocker = await createBlocker({
       workOrderId: wo.workOrderId,
       note: "paint issue",
@@ -490,8 +486,8 @@ describe.skipIf(SKIP)("routing rollback — integration", () => {
 
     const { markReceived } = await import("@/lib/receiving/service");
 
-    // Receive only 7 of 10 — Short path
-    await markReceived(wo.workOrderId, new Prisma.Decimal(7), "Short", adminUserId);
+    // Receive only 7 of 10 — Short path (note required by Short intent)
+    await markReceived(wo.workOrderId, new Prisma.Decimal(7), "Short", adminUserId, undefined, "partial shipment");
 
     const allSteps = await prisma.workOrderStep.findMany({
       where: { workOrderId: wo.workOrderId },
