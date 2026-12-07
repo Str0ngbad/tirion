@@ -9,6 +9,19 @@ Entries are ordered most recent first.
 
 ---
 
+## Direct WO-to-WO Quantity Transfer (incl. in-flight parts)
+
+**Held for:** Rev 2
+**Owner decision:** 2026-12-07
+
+Considered and deferred for Rev 1. Stock is the intermediary pool: Return to
+Stock (whole demand in) + Fulfill from Stock / Skip-and-Fulfill (draw as needed)
+cover the common cases. Direct transfer requires many-to-many quantity matching
+and, for in-flight parts, state reconciliation across WOs. Revisit if the stock
+round-trip proves too indirect in use.
+
+---
+
 ## Project View — "View in Project View" Shortcut from WO Detail Panel
 
 **Held for:** Rev 1.5+

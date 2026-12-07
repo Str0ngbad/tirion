@@ -696,8 +696,11 @@ in Project View via the Skip-and-Fulfill action.
    - All not-yet-Complete steps transition to Skipped
    - WOStatus transitions to Complete
    - Stock decrements by WO Demand
-   - For Assemblies: descendant cascade applies (descendants un-Skip and
-     return to Open + Purchase Waiting per Path D from Stock Fulfillment)
+   - For Assemblies: descendant cascade applies (non-Complete descendants
+     cascade-skip forward — all steps → Skipped, WO → Complete; stock
+     untouched for descendants). NOTE: "un-Skip … Open" in earlier drafts
+     was a copy error; the correct direction is cascade-SKIP forward, same
+     as the Stock Fulfillment cascade. DECISION_LOG Entry 32.
 
 ### Eligibility
 
