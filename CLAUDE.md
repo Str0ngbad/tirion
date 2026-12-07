@@ -376,6 +376,10 @@ a direct commit to main.** The gate (`gate_main_commit`) enforces this: direct
 commits on `main` are blocked; only the squash form from `merge-branch.sh prep`
 is allowed. Override: `MAIN_COMMIT_OK=1`.
 
+**`MAIN_COMMIT_OK` is owner-only, for genuine emergencies (e.g. a hotfix when no
+branch exists and the ship is on fire).** Never request it as a workaround for
+routine fixups — use a feature branch instead.
+
 ### README.md
 
 The repo's `README.md` should contain:
