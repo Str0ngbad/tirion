@@ -31,11 +31,11 @@ export async function resetDb(): Promise<void> {
     // Notes
     await tx.workOrderStepNote.deleteMany();
     await tx.workOrderNote.deleteMany();
-    // Audit
-    await tx.auditLog.deleteMany();
-    // Flags
+    // Flags (before Audit: DefinitionChangeFlag has FK to AuditLog)
     await tx.definitionChangeFlag.deleteMany();
     await tx.assemblerReviewFlag.deleteMany();
+    // Audit
+    await tx.auditLog.deleteMany();
     // Supply chain (FK order: allocations → lines → orders)
     await tx.supplyOrderLineAllocation.deleteMany();
     await tx.supplyOrderLine.deleteMany();

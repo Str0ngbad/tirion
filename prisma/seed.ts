@@ -133,12 +133,13 @@ async function seedAuditActions() {
     { actionName: "WOAddedToOpenBatch", category: "Batch", description: "Unreleased candidate WO confirmed into an existing Open batch (distinct from BatchCreated which covers new batch creation)" },
     { actionName: "SingletonConfirmed", category: "Batch", description: "Singleton WO confirmed standalone — no batch created, WOStatus transitions Unreleased → Open" },
 
-    // Blocker (5)
+    // Blocker (6)
     { actionName: "BlockerCreated", category: "Blocker", description: "Blocker created on a WO or Batch" },
     { actionName: "BlockerMarkedPending", category: "Blocker", description: "Blocker transitioned to Pending Resolution" },
     { actionName: "BlockerPendingReverted", category: "Blocker", description: "Blocker Pending Resolution status reverted to Open" },
     { actionName: "BlockerPending", category: "Blocker", description: "Legacy alias — superseded by BlockerMarkedPending; kept for seed idempotency" },
     { actionName: "BlockerResolved", category: "Blocker", description: "Blocker resolved with type (Cleared, BatchAdjustment, RoutingRollback, WOSplit)" },
+    { actionName: "BlockerRescoped", category: "Blocker", description: "Open Batch blocker re-scoped to surviving WO after batch dissolution (DECISION_LOG Entry 29)" },
 
     // Primitives (3)
     { actionName: "RoutingRollback", category: "WO", description: "WO (or batch) rolled back to a prior step; downstream steps set Waiting and quantities cleared" },
@@ -282,7 +283,7 @@ async function seedAuditActions() {
     });
   }
 
-  console.log(`  AuditActions: ${auditActions.length} records`); // expected 111
+  console.log(`  AuditActions: ${auditActions.length} records`); // expected 112
 }
 
 // ─── Views ────────────────────────────────────────────────────────────────────
@@ -411,7 +412,7 @@ async function verify() {
   console.log("\nVerification:");
   console.log(`  ProcessTypes:           ${processTypeCount} (expected = 9)`);
   console.log(`  ProcessTypeSubStatuses: ${subStatusCount} (expected = 16)`);
-  console.log(`  AuditActions:           ${auditActionCount} (expected = 111)`);
+  console.log(`  AuditActions:           ${auditActionCount} (expected = 112)`);
   console.log(`  ProcurementCategories:  ${procurementCategoryCount} (expected = 4)`);
   console.log(`  Views:                  ${viewCount} (expected = 5)`);
   console.log(`  Admin user present:     ${userCount === 1 ? "yes" : "NO — check seed"}`);

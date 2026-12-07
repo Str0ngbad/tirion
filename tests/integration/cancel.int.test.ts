@@ -1,17 +1,18 @@
 /**
  * Integration tests: Cancel primitive.
  *
- * Covers (9 tests):
+ * Covers (11 tests):
  *   1. Leaf Open WO → Cancelled; hidden from Project View default / Operations / lenses
  *   2. Descendants active → 409 HAS_ACTIVE_DESCENDANTS with ids listed
  *   3. Unreleased WO cancels
  *   4. Complete WO cancels
  *   5. Open blocker auto-resolved on cancel
- *   6. Batched member removed; batch quantity recomputed
+ *   6. Batched member removed; batch survives; deriveBatchDemand reflects cancellation
  *   7. Batch of 2 → dissolves, open Batch blocker re-scoped to survivor
  *   8. Active allocation released on cancel
  *   9. Parent Assembly becomes Ready when cancelled child was last incomplete one
  *  10. cancelSubtreeBottomUp cancels a 3-level tree leaf-first
+ *  11. Open Definition Change Flags auto-dismissed on cancel
  *
  * See: lib/primitives/cancel.ts, state_model.md Cancellation Rules
  */
@@ -28,6 +29,7 @@ import {
   createAssemblyWithChildren,
 } from "./_harness/fixtures";
 import { cancelWorkOrder, cancelSubtreeBottomUp } from "@/lib/primitives/cancel";
+import { deriveBatchDemand } from "@/lib/work-orders/priority";
 import {
   CancelWorkOrderNotFoundError,
   CancelIneligibleStatusError,
@@ -162,14 +164,14 @@ describe.skipIf(SKIP)("cancelWorkOrder (real DB)", () => {
     expect(dbBlocker.resolutionNote).toBe("Auto-resolved: WO Cancelled.");
   });
 
-  // ─── 6. Batched member removed; batch survives ───────────────────────────────
+  // ─── 6. Batched member removed; batch survives; demand derived correctly ──────
 
-  test("batched member removed from 3-member batch; batch survives with 2 remaining", async () => {
+  test("batched member removed from 3-member batch; batch survives; deriveBatchDemand reflects cancellation", async () => {
     const project = await createProject(adminUserId);
     const part = await createPart({ partType: "Part", processCodes: ["MACHINE"] });
-    const wo1 = await createWorkOrder({ part, project, status: "Open" });
-    const wo2 = await createWorkOrder({ part, project, status: "Open" });
-    const wo3 = await createWorkOrder({ part, project, status: "Open" });
+    const wo1 = await createWorkOrder({ part, project, status: "Open", quantity: 5 });
+    const wo2 = await createWorkOrder({ part, project, status: "Open", quantity: 5 });
+    const wo3 = await createWorkOrder({ part, project, status: "Open", quantity: 5 });
     const batch = await createBatch([wo1, wo2, wo3]);
 
     const result = await cancelWorkOrder(undefined, {
@@ -187,6 +189,14 @@ describe.skipIf(SKIP)("cancelWorkOrder (real DB)", () => {
     // Batch still exists
     const dbBatch = await prisma.productionBatch.findUnique({ where: { batchId: batch.batchId } });
     expect(dbBatch).not.toBeNull();
+
+    // deriveBatchDemand: only 2 non-Cancelled members remain (wo2 + wo3), each qty 5 → demand = 10
+    const remaining = await prisma.workOrder.findMany({
+      where: { batchId: batch.batchId },
+      select: { quantity: true, status: true },
+    });
+    const demand = deriveBatchDemand(remaining);
+    expect(demand.toNumber()).toBe(10);
   });
 
   // ─── 7. Batch of 2 dissolves; open Batch blocker re-scoped ──────────────────
@@ -294,6 +304,75 @@ describe.skipIf(SKIP)("cancelWorkOrder (real DB)", () => {
       where: { workOrderId: assemblyWo.workOrderId },
     });
     expect(assembleStepAfter.state).toBe("Ready");
+  });
+
+  // ─── 11. Definition Change Flags auto-dismissed on cancel ────────────────────
+
+  test("open Definition Change Flags on cancelled WO are auto-dismissed", async () => {
+    const project = await createProject(adminUserId);
+    const part = await createPart({ partType: "Part", processCodes: ["MACHINE"] });
+    const wo = await createWorkOrder({ part, project, status: "Open" });
+
+    // Seed a minimal AuditLog entry to satisfy the FK on DefinitionChangeFlag.
+    const anyAction = await prisma.auditAction.findFirstOrThrow();
+    const seedAudit = await prisma.auditLog.create({
+      data: {
+        auditActionId: anyAction.auditActionId,
+        entityType: "WorkOrder",
+        entityId: wo.workOrderId,
+        changedByUserId: adminUserId,
+        note: "seed for flag FK",
+      },
+    });
+
+    // Create two open flags on this WO.
+    const flag1 = await prisma.definitionChangeFlag.create({
+      data: {
+        changeType: "PartFieldChanged",
+        changedEntityType: "Part",
+        changedEntityId: part.partId,
+        affectedEntityType: "WorkOrder",
+        affectedEntityId: wo.workOrderId,
+        changeDescription: "Default vendor changed",
+        changeAuditLogId: seedAudit.auditLogId,
+        createdByUserId: adminUserId,
+      },
+    });
+    const flag2 = await prisma.definitionChangeFlag.create({
+      data: {
+        changeType: "PartFieldChanged",
+        changedEntityType: "Part",
+        changedEntityId: part.partId,
+        affectedEntityType: "WorkOrder",
+        affectedEntityId: wo.workOrderId,
+        changeDescription: "Lead time changed",
+        changeAuditLogId: seedAudit.auditLogId,
+        createdByUserId: adminUserId,
+      },
+    });
+
+    const result = await cancelWorkOrder(undefined, {
+      workOrderId: wo.workOrderId,
+      note: "cancel dismisses flags",
+      userId: adminUserId,
+    });
+
+    expect(result.flagsDismissed).toBe(2);
+
+    for (const flagId of [flag1.flagId, flag2.flagId]) {
+      const dbFlag = await prisma.definitionChangeFlag.findUniqueOrThrow({ where: { flagId } });
+      expect(dbFlag.resolvedAt).not.toBeNull();
+      expect(dbFlag.resolutionAction).toBe("Dismiss");
+      expect(dbFlag.resolutionNote).toBe("Auto-dismissed: WO cancelled");
+      expect(dbFlag.resolvedByUserId).toBe(adminUserId);
+    }
+
+    // DefinitionChangeFlagResolved audit written
+    const flagResolvedAction = await prisma.auditAction.findUniqueOrThrow({ where: { actionName: "DefinitionChangeFlagResolved" } });
+    const flagAudit = await prisma.auditLog.findFirst({
+      where: { entityType: "WorkOrder", entityId: wo.workOrderId, auditActionId: flagResolvedAction.auditActionId },
+    });
+    expect(flagAudit).not.toBeNull();
   });
 
   // ─── 10. cancelSubtreeBottomUp: 3-level tree ─────────────────────────────────

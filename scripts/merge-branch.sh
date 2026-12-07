@@ -64,6 +64,17 @@ cmd_start() {
   require_clean_tracked
   run git switch main
   run git pull --ff-only origin main
+  # FINDINGS_LOG: ws3-cancel branched before 5ad35a8 reached origin because
+  # 5ad35a8 had not yet been pushed when start ran. pull --ff-only silently
+  # no-ops when local is already ahead, so the branch forked from stale main.
+  # Guard: refuse if local main has unpushed commits after the pull.
+  local local_main_guard
+  local origin_main_guard
+  local_main_guard=$(git rev-parse main)
+  origin_main_guard=$(git rev-parse origin/main)
+  if [[ "$local_main_guard" != "$origin_main_guard" ]]; then
+    stop "local main ($local_main_guard) is ahead of origin/main ($origin_main_guard) — push or discard local commits before starting a branch"
+  fi
   local seed_diff_start
   seed_diff_start=$(git diff --name-only HEAD "origin/main" -- prisma/seed.ts 2>/dev/null || true)
   if [[ -n "$seed_diff_start" ]]; then
@@ -274,8 +285,10 @@ Then re-run: bash scripts/merge-branch.sh finish $branch"
   origin_main_sha=$(git ls-remote origin refs/heads/main | awk '{print $1}')
   local local_main_sha
   local_main_sha=$(git rev-parse main)
+  # FINDINGS_LOG: guard verifies push actually landed — git push can silently
+  # succeed locally while the remote rejects the ref update (e.g. protected branch).
   if [[ "$origin_main_sha" != "$local_main_sha" ]]; then
-    stop "origin/main ($origin_main_sha) != local main ($local_main_sha) after push"
+    stop "origin/main ($origin_main_sha) != local main ($local_main_sha) after push — push did not land"
   fi
   echo "origin/main verified: $origin_main_sha"
 

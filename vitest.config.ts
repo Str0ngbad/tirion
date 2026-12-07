@@ -5,6 +5,11 @@ export default defineConfig({
   test: {
     include: ["tests/**/*.test.ts"],
 
+    // Runs once in the main vitest process before any workers start.
+    // Acquires a PostgreSQL advisory lock so concurrent test runs fail fast
+    // instead of racing on the shared Neon test branch (FINDINGS_LOG: flaky FK).
+    globalSetup: ["tests/integration/_harness/global-setup.ts"],
+
     // Loads dotenv + runs the DB guard before any test-file modules are imported.
     // Solves the ESM hoisting problem: static imports in test files are hoisted
     // before the test body, so dotenv must load before module resolution begins.

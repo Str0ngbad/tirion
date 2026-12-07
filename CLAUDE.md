@@ -823,6 +823,15 @@ confirmation that this has been done for the current branch.
 npm test   # .env.test loads automatically; TIRION_TEST_DB=1 is in .env.test
 ```
 
+**Never run the suite concurrently with prep.** `merge-branch.sh prep` runs
+`npm test` internally. Running a second `npm test` at the same time races on
+the shared Neon test branch: `resetDb()` deletions from one run violate FK
+constraints in the other's setup (FINDINGS_LOG: root cause of the flaky FK
+failures during the ws3-cancel prep run). The globalSetup advisory lock
+(`tests/integration/_harness/global-setup.ts`) makes a concurrent second run
+fail fast with "Test DB in use by another run" instead of silently corrupting
+fixtures.
+
 **Fixture builders (`tests/integration/_harness/fixtures.ts`):**
 - `createRoutingTemplate(processCodes[])` — template + steps
 - `createPart({ partType, processCodes? })` — creates template if processCodes given

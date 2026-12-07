@@ -292,6 +292,7 @@ enum StepState {
 model ProductionBatch {
   batchId           Int           @id @default(autoincrement())
   partId            Int
+  /// UNUSED for demand — derived on read via deriveBatchDemand (sum of non-Cancelled member quantities; Entry 30); column still written by batching service. Drop in Rev 2.
   totalQuantity     Decimal       // sum of member WO quantities
   plannedQuantity   Decimal?      // planner overage target; null = use totalQuantity
   /// UNUSED — derived on read via deriveBatchPriority (most urgent member); drop in Rev 2.
