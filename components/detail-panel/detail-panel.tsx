@@ -15,6 +15,8 @@ import { PanelActiveWOs } from "./sections/panel-active-wos";
 import { PanelParentsChildren } from "./sections/panel-parents-children";
 import { PanelNotes } from "./sections/panel-notes";
 import { PanelAuditLog } from "./sections/panel-audit-log";
+import { PanelPrimitives } from "./sections/panel-primitives";
+import { PanelReleasedAllocations } from "./sections/panel-released-allocations";
 
 export type DetailPanelEntity =
   | { type: "workOrder"; id: number }
@@ -272,6 +274,7 @@ function WOPanel({
               workOrderId={wo.workOrderId}
               batchId={wo.batchId ?? undefined}
               isBatchedMember={false}
+              routingSteps={wo.routingSteps}
               activeStepState={
                 wo.routingSteps.find(
                   (s) => s.state === "Ready" || s.state === "Started"
@@ -281,12 +284,26 @@ function WOPanel({
           </>
         )}
 
+        {/* Primitives — management surface only; destructive operations gate */}
+        {layers.wo && isManagement && (
+          <PanelPrimitives
+            workOrderId={wo.workOrderId}
+            batchId={wo.batchId}
+            routingSteps={wo.routingSteps}
+          />
+        )}
+
         {/* Section 12: Notes — WO-layer, above Part Context tier */}
         {layers.wo && (
           <PanelNotes
             workOrderId={wo.workOrderId}
             notes={wo.woNotes}
           />
+        )}
+
+        {/* Released allocations — history of soft-released purchase allocations */}
+        {layers.wo && wo.releasedAllocations.length > 0 && (
+          <PanelReleasedAllocations allocations={wo.releasedAllocations} />
         )}
 
         {/* Part Context tier: read-only cross-cutting part reference */}
@@ -416,6 +433,7 @@ function BatchPanel({
           blocker={batch.blocker}
           workOrderId={representativeWOId}
           batchId={batch.batchId}
+          routingSteps={batch.routingSteps}
           activeStepState={
             batch.routingSteps.find(
               (s) => s.state === "Ready" || s.state === "Started"

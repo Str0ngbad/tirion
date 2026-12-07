@@ -286,7 +286,19 @@ export type WOLayerData = {
   // notes field removed (replaced by woNotes); kept as null compat for Step 3 component migration
   notes: string | null;
   woNotes: WONoteEntry[];
+  releasedAllocations: ReleasedAllocationEntry[];
   indicators: Array<{ type: "red" | "yellow" | "white"; label: string }>;
+};
+
+export type ReleasedAllocationEntry = {
+  supplyOrderLineAllocationId: number;
+  releasedAt: Date;
+  releasedByDisplayName: string;
+  releaseNote: string | null;
+  supplyOrderId: number;
+  vendorName: string | null;
+  allocatedQty: Decimal;
+  processName: string | null;
 };
 
 export type BatchWOLayerData = {
