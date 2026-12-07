@@ -59,11 +59,15 @@ describe.skipIf(SKIP)("routing rollback — integration", () => {
     adminUserId = (
       await prisma.user.findFirstOrThrow({ where: { role: "Admin" } })
     ).userId;
-    vendorId = (await prisma.vendor.findFirstOrThrow()).vendorId;
   });
 
   beforeEach(async () => {
     await resetDb();
+    // Vendor is not in the seed; create one fresh after each resetDb.
+    const vendor = await prisma.vendor.create({
+      data: { vendorName: "Test Vendor", isActive: true },
+    });
+    vendorId = vendor.vendorId;
   });
 
   // ─── Basic rollback ──────────────────────────────────────────────────────────
