@@ -213,8 +213,62 @@ function ReasonPicker({
   );
 }
 
+function ShortNotePicker({
+  onSubmit,
+  onCancel,
+  onBack,
+}: {
+  onSubmit: (note: string) => void;
+  onCancel: () => void;
+  onBack: () => void;
+}) {
+  const [note, setNote] = useState("");
+  const noteLen = note.length;
+  const canSubmit = note.trim().length > 0;
+
+  return (
+    <>
+      <p className="text-xs font-medium mb-1">Short receipt — nothing further coming</p>
+      <p className="text-[11px] text-muted-foreground mb-2 leading-snug">
+        This step will be held as a shortfall blocker. Provide a reason.
+      </p>
+      <div className="mb-2">
+        <textarea
+          value={note}
+          onChange={(e) => setNote(e.target.value.slice(0, 200))}
+          onClick={(e) => e.stopPropagation()}
+          placeholder="Shortfall reason (required)"
+          rows={3}
+          className="w-full text-xs rounded border border-input bg-background px-2 py-1.5 resize-none focus:outline-none focus:ring-1 focus:ring-ring"
+          autoFocus
+        />
+        <p className={`text-[10px] text-right leading-none ${noteLen > 180 ? "text-amber-600" : "text-muted-foreground/50"}`}>
+          {noteLen}/200
+        </p>
+      </div>
+      <div className="flex gap-1.5 justify-between">
+        <Button variant="ghost" size="sm" className="h-6 text-xs px-2"
+          onClick={(e) => { e.stopPropagation(); onBack(); }}>
+          ← Back
+        </Button>
+        <div className="flex gap-1.5">
+          <Button variant="ghost" size="sm" className="h-6 text-xs px-2"
+            onClick={(e) => { e.stopPropagation(); onCancel(); }}>
+            Cancel
+          </Button>
+          <Button size="sm" className="h-6 text-xs px-2"
+            disabled={!canSubmit}
+            onClick={(e) => { e.stopPropagation(); if (canSubmit) onSubmit(note.trim()); }}>
+            Short Receive
+          </Button>
+        </div>
+      </div>
+    </>
+  );
+}
+
 // ─── Cumulative receive popover ───────────────────────────────────────────────
-// Three-phase: entry → choice → reason (Partial captures a required reason + optional note).
+// Four-phase: entry → choice → reason (Partial) or short (Short).
 // Short is NOT wired (Phase 9 seam) — presented disabled with explanatory note.
 
 function ReceivePopover({ row, onSubmit }: {
@@ -222,7 +276,7 @@ function ReceivePopover({ row, onSubmit }: {
   onSubmit: (qty: string, intent: "Partial" | "Short" | null, reason?: ReceiveReason | null, note?: string | null) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [phase, setPhase] = useState<"entry" | "choice" | "reason">("entry");
+  const [phase, setPhase] = useState<"entry" | "choice" | "reason" | "short">("entry");
   const [qty, setQty] = useState("");
   const [pendingQty, setPendingQty] = useState("");
 
@@ -304,14 +358,10 @@ function ReceivePopover({ row, onSubmit }: {
                 Partial — more coming
               </Button>
               <Button size="sm" variant="outline"
-                className="h-7 text-xs justify-start opacity-50 cursor-not-allowed"
-                disabled
-                onClick={(e) => e.stopPropagation()}>
+                className="h-7 text-xs justify-start"
+                onClick={(e) => { e.stopPropagation(); setPhase("short"); }}>
                 Short — nothing further coming
               </Button>
-              <p className="text-[10px] text-muted-foreground/60 mt-0.5">
-                Short receipt available in a later phase.
-              </p>
             </div>
             <div className="flex justify-start mt-2">
               <Button variant="ghost" size="sm" className="h-6 text-xs px-2"
@@ -330,6 +380,16 @@ function ReceivePopover({ row, onSubmit }: {
             onCancel={() => handleOpen(false)}
             onBack={() => setPhase("choice")}
             submitLabel="Partial Receive"
+          />
+        )}
+        {phase === "short" && (
+          <ShortNotePicker
+            onSubmit={(note) => {
+              onSubmit(pendingQty, "Short", null, note);
+              handleOpen(false);
+            }}
+            onCancel={() => handleOpen(false)}
+            onBack={() => setPhase("choice")}
           />
         )}
       </PopoverContent>
@@ -964,15 +1024,7 @@ export default function ReceivingPage() {
       {
         onSuccess: () => toast.success(`Received: ${row.partNumber}`),
         onError: (err) => {
-          // Short seam returns 501 (code: NOT_IMPLEMENTED) until Phase 9
-          const isNotImplemented =
-            (err as { code?: string }).code === "NOT_IMPLEMENTED" ||
-            err.message.includes("NOT_IMPLEMENTED");
-          if (isNotImplemented) {
-            toast.info("Short receipt is not yet available. Use Partial for now.");
-          } else {
-            toast.error(`Failed: ${err.message}`);
-          }
+          toast.error(`Failed: ${err.message}`);
         },
       }
     );

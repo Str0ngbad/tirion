@@ -45,6 +45,8 @@ function makeCurrentStep(id: number, state: CurrentStepInfo["state"] = "Ready", 
     subStatusId: null,
     subStatusName: null,
     subStatusNote: null,
+    completedQty: null,
+    scrapQty: null,
   };
 }
 
@@ -88,6 +90,8 @@ function makeRow(
     vendorId: null,
     vendorName: null,
     sentQty: null,
+    stepCompletedQty: null,
+    stepScrapQty: null,
     memberDetails: [{ workOrderId: id, priority: null, projectNumber: "P-001", projectColor: null }],
     lastActivityAt: null,
     isBlocked: false,

@@ -49,6 +49,9 @@ export type OperationsRow = {
   vendorName: string | null;
   /** sentQty from the representative member's BLACKEN step; non-null only when currentStep is BLACKEN + Started */
   sentQty: number | null;
+  /** completedQty already recorded on the current step; non-null when a partial shortfall was held */
+  stepCompletedQty: number | null;
+  stepScrapQty: number | null;
   /** Per-member priority data for batch rows; single entry for standalone WO rows */
   memberDetails: Array<{ workOrderId: number; priority: number | null; projectNumber: string; projectColor: string | null }>;
 

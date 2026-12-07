@@ -109,15 +109,3 @@ export class InvalidReceivingIntentError extends DomainError {
     this.details = { constraint: "RV-5" };
   }
 }
-
-// Phase 9: wire HR7 under-demand blocker — see BLOCKER_SEAMS.md
-export class BlockerCreationNotAvailableError extends DomainError {
-  readonly statusCode = 501;
-  readonly errorCode = "NOT_IMPLEMENTED";
-  readonly details: Record<string, unknown>;
-
-  constructor(workOrderId: number) {
-    super(`Blocker creation not yet available (Phase 9) for work order ${workOrderId}`);
-    this.details = { workOrderId, seam: "BLOCKER_SEAMS.md" };
-  }
-}

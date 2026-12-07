@@ -1,11 +1,16 @@
 /**
- * Integration tests: holdStepWithShortfall primitive.
+ * Integration tests: holdStepWithShortfall primitive and shortfall paths.
  *
  * Covers:
  *   - Standalone WO shortfall: step → Blocked, partial completedQty/scrapQty, WO-scoped audit
  *   - Batch shortfall: batch-level blocker, quantities on lead member only, one Batch audit
  *   - ShortfallNoteRequiredError: thrown when completedQty < demand and no note given
  *   - BlockerAlreadyOpenError: second shortfall on already-blocked entity rejected
+ *   - Full lifecycle: hold → markPending → resolveCleared → complete fully
+ *   - No double-count: completing after partial records total, not total+partial
+ *   - Receiving Short: RECEIVE step held Blocked
+ *   - Blacken receive below sent: step held Blocked
+ *   - Distribution shortfall: DISTRIBUTION step held Blocked
  *
  * See: lib/blockers/service.ts (holdStepWithShortfall), spec/blocker_spec.md, DECISION_LOG Entry 23
  */
@@ -14,11 +19,14 @@ import { describe, test, beforeAll, beforeEach, expect } from "vitest";
 import { resetDb, prisma } from "./_harness";
 import { createPart, createProject, createWorkOrder, createBatch } from "./_harness/fixtures";
 import { completeMachining } from "@/lib/machining/service";
-import { holdStepWithShortfall } from "@/lib/blockers/service";
+import { holdStepWithShortfall, markPending, resolveCleared } from "@/lib/blockers/service";
 import {
   BlockerAlreadyOpenError,
   ShortfallNoteRequiredError,
 } from "@/lib/errors/blocker-errors";
+import { markReceived } from "@/lib/receiving/service";
+import { receiveFromBlackener } from "@/lib/blacken/service";
+import { distribute } from "@/lib/distribution/service";
 import { Prisma } from "@prisma/client";
 
 describe.skipIf(!process.env.TIRION_TEST_DB)(
@@ -311,6 +319,277 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
         where: { entityType: "WorkOrder", entityId: wo.workOrderId },
       });
       expect(blocker).not.toBeNull();
+    });
+
+    // ——— 3a: full lifecycle — shortfall hold → pending → resolved → complete ——
+
+    test("3a full lifecycle: hold partial 8 → markPending → resolveCleared(Started) → completeMachining 10 → step Complete, next Ready, audit shows partial→total", async () => {
+      const project = await createProject(adminUserId);
+      // Two-step routing: MACHINE then DISTRIBUTION, so we can verify next step becomes Ready
+      const part = await createPart({ partType: "Part", processCodes: ["MACHINE", "DISTRIBUTION"] });
+      const wo = await createWorkOrder({
+        part,
+        project,
+        quantity: 10,
+        status: "Open",
+        stepStates: { MACHINE: { state: "Started" } },
+      });
+
+      // Step 1: hold with partial 8 — step becomes Blocked
+      await completeMachining(
+        wo.workOrderId,
+        new Prisma.Decimal(8),
+        new Prisma.Decimal(0),
+        adminUserId,
+        { shortfallNote: "material ran short", shortfallCategory: "Local" },
+      );
+
+      const machStep = await prisma.workOrderStep.findFirstOrThrow({
+        where: { workOrderId: wo.workOrderId },
+        include: { processType: true },
+        orderBy: { stepIndex: "asc" },
+      });
+      expect(machStep.state).toBe("Blocked");
+      expect(machStep.completedQty?.toString()).toBe("8");
+
+      const blocker = await prisma.blocker.findFirstOrThrow({
+        where: { entityType: "WorkOrder", entityId: wo.workOrderId },
+      });
+
+      // Step 2: markPending with a note
+      await markPending(blocker.blockerId, { note: "More material ordered", userId: adminUserId });
+
+      const blockerPending = await prisma.blocker.findUniqueOrThrow({ where: { blockerId: blocker.blockerId } });
+      expect(blockerPending.pendingAt).not.toBeNull();
+
+      // Step 3: resolveCleared with outcomeState Started — step returns to Started
+      await resolveCleared(blocker.blockerId, {
+        resolutionType: "Cleared",
+        outcomeState: "Started",
+        note: "Remaining 2 units arrived",
+        userId: adminUserId,
+      });
+
+      const machStepResumed = await prisma.workOrderStep.findFirstOrThrow({
+        where: { workOrderId: wo.workOrderId },
+        orderBy: { stepIndex: "asc" },
+      });
+      expect(machStepResumed.state).toBe("Started");
+
+      // Step 4: completeMachining total 10 → step Complete, next (DISTRIBUTION) Ready
+      await completeMachining(
+        wo.workOrderId,
+        new Prisma.Decimal(10),
+        new Prisma.Decimal(0),
+        adminUserId,
+      );
+
+      const steps = await prisma.workOrderStep.findMany({
+        where: { workOrderId: wo.workOrderId },
+        orderBy: { stepIndex: "asc" },
+      });
+      expect(steps[0]!.state).toBe("Complete");
+      expect(steps[0]!.completedQty?.toString()).toBe("10");
+      expect(steps[1]!.state).toBe("Ready");
+
+      // Audit: at minimum 2 WorkOrder-scoped entries (hold + complete)
+      const audits = await prisma.auditLog.findMany({
+        where: { entityType: "WorkOrder", entityId: wo.workOrderId },
+        orderBy: { timestamp: "asc" },
+      });
+      expect(audits.length).toBeGreaterThanOrEqual(2);
+    });
+
+    // ——— 3b: no double-count — completing after partial records total, not sum ——
+
+    test("3b no double-count: after partial 8, completing with total 10 yields completedQty 10", async () => {
+      const project = await createProject(adminUserId);
+      const part = await createPart({ partType: "Part", processCodes: ["MACHINE", "DISTRIBUTION"] });
+      const wo = await createWorkOrder({
+        part,
+        project,
+        quantity: 10,
+        status: "Open",
+        stepStates: { MACHINE: { state: "Started" } },
+      });
+
+      // Hold with partial 8
+      await completeMachining(
+        wo.workOrderId,
+        new Prisma.Decimal(8),
+        new Prisma.Decimal(0),
+        adminUserId,
+        { shortfallNote: "partial — awaiting restock" },
+      );
+
+      const blocker = await prisma.blocker.findFirstOrThrow({
+        where: { entityType: "WorkOrder", entityId: wo.workOrderId },
+      });
+
+      await markPending(blocker.blockerId, { note: "restock en route", userId: adminUserId });
+      await resolveCleared(blocker.blockerId, {
+        resolutionType: "Cleared",
+        outcomeState: "Started",
+        note: "restock arrived",
+        userId: adminUserId,
+      });
+
+      // Complete with total 10 — completedQty must be 10, not 8+10=18
+      await completeMachining(
+        wo.workOrderId,
+        new Prisma.Decimal(10),
+        new Prisma.Decimal(0),
+        adminUserId,
+      );
+
+      const machStep = await prisma.workOrderStep.findFirstOrThrow({
+        where: { workOrderId: wo.workOrderId },
+        orderBy: { stepIndex: "asc" },
+      });
+      expect(machStep.state).toBe("Complete");
+      expect(machStep.completedQty?.toString()).toBe("10");
+    });
+
+    // ——— 3c: Receiving Short → RECEIVE step held Blocked ————————————————————
+    // Note: markReceived Short path requires a supply order allocation which
+    // requires the full purchase → SO → allocation fixture chain. This test
+    // calls holdStepWithShortfall directly on the RECEIVE step, verifying that
+    // the shortfall primitive works for that process type.
+
+    test("3c Receiving Short: holdStepWithShortfall on RECEIVE step → Blocked, blocker created", async () => {
+      const project = await createProject(adminUserId);
+      const part = await createPart({ partType: "Part", processCodes: ["PURCHASE", "RECEIVE"] });
+      const wo = await createWorkOrder({
+        part,
+        project,
+        quantity: 10,
+        status: "Open",
+        stepStates: { RECEIVE: { state: "Started" } },
+      });
+
+      const receiveStep = await prisma.workOrderStep.findFirstOrThrow({
+        where: {
+          workOrderId: wo.workOrderId,
+          processType: { is: { processCode: "RECEIVE" } },
+        },
+        include: { processType: true },
+      });
+
+      await prisma.$transaction(async (tx) => {
+        await holdStepWithShortfall(tx, {
+          entityType: "WorkOrder",
+          entityId: wo.workOrderId,
+          processTypeId: receiveStep.processTypeId,
+          preBlockerState: "Started",
+          leadStepId: receiveStep.workOrderStepId,
+          allStepIds: [receiveStep.workOrderStepId],
+          goodQty: new Prisma.Decimal(6),
+          scrapQty: null,
+          note: "Only 6 of 10 shipped — supplier confirmed no more",
+          userId: adminUserId,
+        });
+      });
+
+      const updatedStep = await prisma.workOrderStep.findUniqueOrThrow({
+        where: { workOrderStepId: receiveStep.workOrderStepId },
+      });
+      expect(updatedStep.state).toBe("Blocked");
+      expect(updatedStep.completedQty?.toString()).toBe("6");
+
+      const blocker = await prisma.blocker.findFirst({
+        where: { entityType: "WorkOrder", entityId: wo.workOrderId },
+      });
+      expect(blocker).not.toBeNull();
+      expect(blocker!.note).toContain("6 of 10");
+    });
+
+    // ——— 3d: Blacken receive below sent → step held Blocked ——————————————————
+
+    test("3d Blacken receive below sent: BLACKEN step held Blocked", async () => {
+      const project = await createProject(adminUserId);
+      const part = await createPart({ partType: "Part", processCodes: ["BLACKEN"] });
+      const wo = await createWorkOrder({
+        part,
+        project,
+        quantity: 10,
+        status: "Open",
+        stepStates: { BLACKEN: { state: "Started" } },
+      });
+
+      // Set sentQty on the BLACKEN step (simulate send already done)
+      const blackenStep = await prisma.workOrderStep.findFirstOrThrow({
+        where: { workOrderId: wo.workOrderId },
+      });
+      await prisma.workOrderStep.update({
+        where: { workOrderStepId: blackenStep.workOrderStepId },
+        data: { sentQty: new Prisma.Decimal(10) },
+      });
+
+      // Receive only 7 of 10 → shortfall
+      await receiveFromBlackener(
+        wo.workOrderId,
+        new Prisma.Decimal(7),
+        adminUserId,
+        { shortfallNote: "blackener returned only 7 — 3 units rejected in process" },
+      );
+
+      const updatedStep = await prisma.workOrderStep.findUniqueOrThrow({
+        where: { workOrderStepId: blackenStep.workOrderStepId },
+      });
+      expect(updatedStep.state).toBe("Blocked");
+      expect(updatedStep.completedQty?.toString()).toBe("7");
+
+      const blocker = await prisma.blocker.findFirst({
+        where: { entityType: "WorkOrder", entityId: wo.workOrderId },
+      });
+      expect(blocker).not.toBeNull();
+    });
+
+    // ——— 3e: Distribution shortfall → DISTRIBUTION step held Blocked —————————
+
+    test("3e Distribution shortfall: distribute() below demand holds step Blocked", async () => {
+      const project = await createProject(adminUserId);
+      const part = await createPart({ partType: "Part", processCodes: ["MACHINE", "DISTRIBUTION"] });
+      const wo = await createWorkOrder({
+        part,
+        project,
+        quantity: 10,
+        status: "Open",
+        stepStates: { MACHINE: { state: "Complete" }, DISTRIBUTION: { state: "Ready" } },
+      });
+
+      // Set completedQty=7 on MACHINE step — distribute() derives produced from
+      // the last Complete step before DISTRIBUTION. 7 < demand 10 → shortfall.
+      const machineStep = await prisma.workOrderStep.findFirstOrThrow({
+        where: { workOrderId: wo.workOrderId, processType: { is: { processCode: "MACHINE" } } },
+        include: { processType: true },
+      });
+      await prisma.workOrderStep.update({
+        where: { workOrderStepId: machineStep.workOrderStepId },
+        data: { completedQty: new Prisma.Decimal(7) },
+      });
+
+      await distribute(
+        wo.workOrderId,
+        adminUserId,
+        {
+          shortfallNote: "3 units failed final QC — cannot distribute",
+          shortfallCategory: "Escalated",
+        },
+      );
+
+      const distStep = await prisma.workOrderStep.findFirstOrThrow({
+        where: { workOrderId: wo.workOrderId, processType: { is: { processCode: "DISTRIBUTION" } } },
+        include: { processType: true },
+      });
+      expect(distStep.state).toBe("Blocked");
+      expect(distStep.completedQty?.toString()).toBe("7");
+
+      const blocker = await prisma.blocker.findFirst({
+        where: { entityType: "WorkOrder", entityId: wo.workOrderId },
+      });
+      expect(blocker).not.toBeNull();
+      expect(blocker!.note).toContain("QC");
     });
   }
 );

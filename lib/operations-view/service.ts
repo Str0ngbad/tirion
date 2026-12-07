@@ -259,6 +259,8 @@ export function buildOperationsRows(
       vendorId,
       vendorName,
       sentQty: deriveBlackenSentQty(rep.steps),
+      stepCompletedQty: currentStep?.completedQty ?? null,
+      stepScrapQty: currentStep?.scrapQty ?? null,
       memberDetails: members.map((m) => ({
         workOrderId: m.workOrderId,
         priority: m.priority !== null ? Number(m.priority) : null,
@@ -348,6 +350,8 @@ export function buildOperationsRows(
       vendorId,
       vendorName,
       sentQty: deriveBlackenSentQty(wo.steps),
+      stepCompletedQty: currentStep?.completedQty ?? null,
+      stepScrapQty: currentStep?.scrapQty ?? null,
       memberDetails: [{
         workOrderId: wo.workOrderId,
         priority: wo.priority !== null ? Number(wo.priority) : null,
@@ -381,7 +385,8 @@ type StepLike = {
   workOrderStepId: number;
   stepIndex: number;
   state: StepState;
-  completedQty: unknown;
+  completedQty: { toNumber(): number } | null;
+  scrapQty: { toNumber(): number } | null;
   sentQty: { toNumber(): number } | null;
   subStatusNote: string | null;
   processType: { processTypeId: number; processCode: string; processName: string };

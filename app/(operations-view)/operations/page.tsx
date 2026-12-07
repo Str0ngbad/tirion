@@ -312,20 +312,23 @@ function CurrentStepActionCell({ row, onOpenAtBlocker }: ProcessActionProps) {
 
   const { processCode, processName, state } = cs;
 
-  function handleConfirm(values: Record<string, number>) {
+  function handleConfirm(
+    values: Record<string, number>,
+    shortfall?: { note: string; category: "Local" | "Escalated" | null },
+  ) {
     setDialogOpen(false);
     switch (processCode) {
       case "MACH":
-        completeMachining.mutate({ workOrderId: woId, completedQty: values.goodQty!, scrapQty: values.scrapQty! });
+        completeMachining.mutate({ workOrderId: woId, completedQty: values.goodQty!, scrapQty: values.scrapQty!, shortfallNote: shortfall?.note, shortfallCategory: shortfall?.category ?? undefined });
         break;
       case "WELD":
-        completeWeld.mutate({ workOrderId: woId, completedQty: values.goodQty!, scrapQty: values.scrapQty! });
+        completeWeld.mutate({ workOrderId: woId, completedQty: values.goodQty!, scrapQty: values.scrapQty!, shortfallNote: shortfall?.note, shortfallCategory: shortfall?.category ?? undefined });
         break;
       case "ASSEMBLE":
-        completeAssembly.mutate({ workOrderId: woId, completedQty: values.goodQty!, scrapQty: values.scrapQty! });
+        completeAssembly.mutate({ workOrderId: woId, completedQty: values.goodQty!, scrapQty: values.scrapQty!, shortfallNote: shortfall?.note, shortfallCategory: shortfall?.category ?? undefined });
         break;
       case "3DPRINT":
-        completePrint3D.mutate({ workOrderId: woId, completedQty: values.goodQty!, scrapQty: values.scrapQty! });
+        completePrint3D.mutate({ workOrderId: woId, completedQty: values.goodQty!, scrapQty: values.scrapQty!, shortfallNote: shortfall?.note, shortfallCategory: shortfall?.category ?? undefined });
         break;
       case "BLACKEN":
         if (dialogVariant === "send") {
@@ -480,6 +483,8 @@ function CurrentStepActionCell({ row, onOpenAtBlocker }: ProcessActionProps) {
           variant="complete"
           processName={processName}
           demand={demand}
+          stepCompletedQty={row.stepCompletedQty}
+          stepScrapQty={row.stepScrapQty}
           onConfirm={handleConfirm}
           isPending={isPending}
         />

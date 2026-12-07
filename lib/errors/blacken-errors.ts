@@ -32,15 +32,3 @@ export class BlackenStepNotInStateError extends DomainError {
     this.details = { workOrderId, state, expected };
   }
 }
-
-// Phase 9: wire blocker creation — see BLOCKER_SEAMS.md
-export class BlackenBlockerCreationNotAvailableError extends DomainError {
-  readonly statusCode = 501;
-  readonly errorCode = "NOT_IMPLEMENTED";
-  readonly details: Record<string, unknown>;
-
-  constructor(kind: "abnormal-loss" | "operator-initiated", workOrderId?: number, batchId?: number) {
-    super(`Blocker creation not yet available (Phase 9): ${kind}`);
-    this.details = { kind, ...(workOrderId !== undefined ? { workOrderId } : {}), ...(batchId !== undefined ? { batchId } : {}), seam: "BLOCKER_SEAMS.md" };
-  }
-}

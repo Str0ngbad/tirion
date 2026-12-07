@@ -63,6 +63,7 @@ export const WO_MANAGEMENT_SELECT = {
       stepIndex: true,
       state: true,
       completedQty: true,
+      scrapQty: true,
       sentQty: true,
       subStatusNote: true,
       processType: {
