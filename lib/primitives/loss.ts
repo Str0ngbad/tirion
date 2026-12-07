@@ -5,9 +5,9 @@
  * If post-loss completedQty < demand, holds the WO at its CURRENT step
  * (earliest non-Complete, non-Skipped) per DECISION_LOG Entry 26.
  *
- * For batched WOs, the stepId must belong to the LEAD member (lowest workOrderId
- * among non-cancelled members) per DECISION_LOG Entry 21 (scrap-on-lead).
- * Demand is taken from ProductionBatch.totalQuantity.
+ * For batched WOs, stepId may belong to ANY non-cancelled member; it is resolved
+ * to the LEAD member's (lowest workOrderId) step at the same stepIndex per
+ * DECISION_LOG Entry 21 (scrap-on-lead). Demand from ProductionBatch.totalQuantity.
  *
  * Audit: ONE StepLoss entry scoped to the entity per UR6.
  * Shortfall blocker: system note references the StepLoss audit entry id.
@@ -15,7 +15,7 @@
 
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
-import { BatchMembersDivergedError } from "@/lib/errors/blocker-errors";
+import { createBlockerInTx } from "@/lib/blockers/service";
 import {
   LossWorkOrderNotFoundError,
   LossStepNotFoundError,
@@ -66,12 +66,54 @@ export async function recordLoss(input: RecordLossInput): Promise<RecordLossResu
 
   if (wo.status === "Complete") throw new LossOnCompleteWOError(workOrderId);
 
-  // ─── 3. Find the target step ─────────────────────────────────────────────────
+  // ─── 3. Determine entity scope (batch or WO) ────────────────────────────────
 
-  const targetStep = wo.steps.find((s) => s.workOrderStepId === stepId);
-  if (!targetStep) throw new LossStepNotFoundError(stepId);
+  const isBatch = wo.batchId !== null;
+  const entityType = isBatch ? ("Batch" as const) : ("WorkOrder" as const);
+  const entityId = isBatch ? wo.batchId! : workOrderId;
 
-  // ─── 4. Validate completedQty ────────────────────────────────────────────────
+  // ─── 4. Find the target step (batch: resolve any member's stepId to lead) ────
+
+  // For a batch WO, stepId may belong to any non-cancelled member (Entry 21).
+  // We search all members' steps, then resolve to the LEAD member's step at the
+  // same stepIndex so the qty write lands on the lead.
+  let targetStep: (typeof wo.steps)[number];
+  let allCurrentStepIds: number[] = [];
+
+  if (isBatch) {
+    const members = await prisma.workOrder.findMany({
+      where: { batchId: wo.batchId!, status: { not: "Cancelled" } },
+      include: {
+        steps: {
+          orderBy: { stepIndex: "asc" },
+          include: { processType: { select: { processCode: true, processName: true } } },
+        },
+      },
+      orderBy: { workOrderId: "asc" },
+    });
+
+    // Find stepId across any member's steps
+    const foundStep = members.flatMap((m) => m.steps).find((s) => s.workOrderStepId === stepId);
+    if (!foundStep) throw new LossStepNotFoundError(stepId);
+
+    // Resolve to lead member's step at the same stepIndex (Entry 21)
+    const lead = members[0]!;
+    const leadStep = lead.steps.find((s) => s.stepIndex === foundStep.stepIndex);
+    if (!leadStep) throw new LossStepNotFoundError(stepId);
+    targetStep = leadStep;
+
+    // Collect current step IDs for all members (for shortfall blocker fan-out)
+    for (const m of members) {
+      const cur = m.steps.find((s) => s.state !== "Complete" && s.state !== "Skipped");
+      if (cur) allCurrentStepIds.push(cur.workOrderStepId);
+    }
+  } else {
+    const found = wo.steps.find((s) => s.workOrderStepId === stepId);
+    if (!found) throw new LossStepNotFoundError(stepId);
+    targetStep = found;
+  }
+
+  // ─── 5. Validate completedQty ────────────────────────────────────────────────
 
   if (targetStep.completedQty === null || targetStep.completedQty.isZero()) {
     throw new LossStepNoCompletedQtyError(stepId);
@@ -84,64 +126,20 @@ export async function recordLoss(input: RecordLossInput): Promise<RecordLossResu
     );
   }
 
-  // ─── 5. Determine entity scope (batch or WO) ─────────────────────────────────
-
-  const isBatch = wo.batchId !== null;
-  const entityType = isBatch ? ("Batch" as const) : ("WorkOrder" as const);
-  const entityId = isBatch ? wo.batchId! : workOrderId;
-
-  // ─── 6. Batch: load members, assert OD-9 uniformity ──────────────────────────
-
-  let batchMemberWoIds: number[] = [];
-  if (isBatch) {
-    const members = await prisma.workOrder.findMany({
-      where: { batchId: wo.batchId!, status: { not: "Cancelled" } },
-      include: { steps: { orderBy: { stepIndex: "asc" } } },
-      orderBy: { workOrderId: "asc" },
-    });
-    batchMemberWoIds = members.map((m) => m.workOrderId);
-
-    // Per Entry 21: stepId must belong to the lead member (lowest workOrderId)
-    const leadMemberId = batchMemberWoIds[0];
-    if (leadMemberId !== workOrderId) {
-      throw new LossStepNotFoundError(stepId); // step belongs to a non-lead member
-    }
-
-    // OD-9: for shortfall decisions, all members must be at the same current step
-    const currentStepPerMember = members.map((m) =>
-      m.steps.find((s) => s.state !== "Complete" && s.state !== "Skipped"),
-    );
-    const refStep = currentStepPerMember[0];
-    const diverged = members.flatMap((m, i) => {
-      const ms = currentStepPerMember[i];
-      if (!refStep && !ms) return [];
-      if (
-        !ms ||
-        !refStep ||
-        ms.stepIndex !== refStep.stepIndex ||
-        ms.state !== refStep.state
-      ) {
-        return [{ workOrderId: m.workOrderId, stepIndex: ms?.stepIndex ?? -1, state: ms?.state ?? "none" }];
-      }
-      return [];
-    });
-    if (diverged.length > 0) throw new BatchMembersDivergedError(wo.batchId!, diverged);
-  }
-
-  // ─── 7. Post-loss quantities ──────────────────────────────────────────────────
+  // ─── 6. Post-loss quantities ──────────────────────────────────────────────────
 
   const newCompletedQty = targetStep.completedQty.sub(lossQty);
   const prevScrapQty = targetStep.scrapQty ?? new Prisma.Decimal(0);
   const newScrapQty = prevScrapQty.add(lossQty);
 
-  // ─── 8. Demand and shortfall ──────────────────────────────────────────────────
+  // ─── 7. Demand and shortfall ──────────────────────────────────────────────────
 
   const demand = isBatch ? wo.batch!.totalQuantity : wo.quantity;
   const shortfall = newCompletedQty.lt(demand);
 
-  // ─── 9. Current step (for shortfall blocker) ─────────────────────────────────
+  // ─── 8. Current step (for shortfall blocker) ─────────────────────────────────
 
-  // "Current" step = earliest non-Complete, non-Skipped step on the WO.
+  // For standalone WO, current step is on wo.steps. For batch, it's the lead's step.
   const currentStep = wo.steps.find(
     (s) => s.state !== "Complete" && s.state !== "Skipped",
   );
@@ -152,25 +150,23 @@ export async function recordLoss(input: RecordLossInput): Promise<RecordLossResu
     }
   }
 
-  // ─── 10. Transaction ─────────────────────────────────────────────────────────
+  // For standalone WO the current step ID is on the wo itself.
+  if (!isBatch && currentStep) {
+    allCurrentStepIds = [currentStep.workOrderStepId];
+  }
+
+  // ─── 9. Transaction ──────────────────────────────────────────────────────────
 
   const result = await prisma.$transaction(async (tx) => {
-    // a. Update target step
+    // a. Update target step (always the lead's step for a batch, per Entry 21)
     await tx.workOrderStep.update({
-      where: { workOrderStepId: stepId },
+      where: { workOrderStepId: targetStep.workOrderStepId },
       data: { completedQty: newCompletedQty, scrapQty: newScrapQty },
     });
 
-    // b. Seed StepLoss audit action if absent
-    const auditAction = await tx.auditAction.upsert({
+    // b. StepLoss audit action — guaranteed to exist in seed; findUniqueOrThrow
+    const auditAction = await tx.auditAction.findUniqueOrThrow({
       where: { actionName: "StepLoss" },
-      update: {},
-      create: {
-        actionName: "StepLoss",
-        category: "WO",
-        description: "Loss recorded on a completed step — completedQty reduced, scrapQty increased; shortfall may trigger a blocker at the current step",
-        isActive: true,
-      },
     });
 
     // c. Write StepLoss audit entry (ONE entry scoped to the entity per UR6)
@@ -182,7 +178,7 @@ export async function recordLoss(input: RecordLossInput): Promise<RecordLossResu
         changedByUserId: userId,
         note,
         newValue: JSON.stringify({
-          stepId,
+          stepId: targetStep.workOrderStepId,
           processCode: targetStep.processType.processCode,
           processName: targetStep.processType.processName,
           lossQty: lossQty.toString(),
@@ -209,65 +205,24 @@ export async function recordLoss(input: RecordLossInput): Promise<RecordLossResu
           },
         });
       } else {
-        // e. Current is Ready or Started — create a Blocker
-
-        // Seed BlockerCreated audit action (guaranteed to exist, but guard)
-        const blockerAuditAction = await tx.auditAction.findUniqueOrThrow({
-          where: { actionName: "BlockerCreated" },
+        // e. Current is Ready or Started — delegate to createBlockerInTx
+        await createBlockerInTx(tx, {
+          entityType,
+          entityId,
+          processTypeId: currentStep.processTypeId,
+          stepsToBlock: allCurrentStepIds,
+          preBlockerState: currentStep.state,
+          note: systemNote,
+          category: "Local",
+          userId,
         });
-
-        // All step IDs to set Blocked (all members for a batch, just the WO step otherwise)
-        let allCurrentStepIds: number[];
-        if (isBatch) {
-          const memberSteps = await tx.workOrderStep.findMany({
-            where: {
-              workOrderId: { in: batchMemberWoIds },
-              stepIndex: currentStep.stepIndex,
-            },
-            select: { workOrderStepId: true },
-          });
-          allCurrentStepIds = memberSteps.map((s) => s.workOrderStepId);
-        } else {
-          allCurrentStepIds = [currentStep.workOrderStepId];
-        }
-
-        // Set all current steps to Blocked
-        await tx.workOrderStep.updateMany({
-          where: { workOrderStepId: { in: allCurrentStepIds } },
-          data: { state: "Blocked" },
-        });
-
-        // Create Blocker record
-        await tx.blocker.create({
-          data: {
-            entityType,
-            entityId,
-            processTypeId: currentStep.processTypeId,
-            category: "Local",
-            preBlockerState: currentStep.state,
-            note: systemNote,
-            createdByUserId: userId,
-          },
-        });
-
-        // ONE BlockerCreated audit entry scoped to the entity (UR6)
-        await tx.auditLog.create({
-          data: {
-            auditActionId: blockerAuditAction.auditActionId,
-            entityType,
-            entityId,
-            changedByUserId: userId,
-            note: systemNote,
-          },
-        });
-
         blockerCreated = true;
       }
     }
 
     return {
       workOrderId,
-      stepId,
+      stepId: targetStep.workOrderStepId,
       lossQty: lossQty.toString(),
       newCompletedQty: newCompletedQty.toString(),
       newScrapQty: newScrapQty.toString(),
