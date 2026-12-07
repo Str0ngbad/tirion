@@ -229,7 +229,29 @@ describe.skipIf(SKIP)("returnToStock (real DB)", () => {
     expect(blocker).not.toBeNull();
   });
 
-  // ─── 7. Batched Complete WO → removed from batch, batch dissolves ──────────
+  // ─── 7. Concurrent returns: both succeed, stock reflects both ───────────────
+
+  test("two concurrent returnToStocks → both succeed, stock is initial + 2 × demand", async () => {
+    const project = await createProject(adminUserId);
+    const part = await createPart({ partType: "Part", processCodes: ["MACHINE"] });
+    await prisma.part.update({ where: { partId: part.partId }, data: { stockCount: 10 } });
+    const wo1 = await createWorkOrder({ part, project, quantity: 3, status: "Complete", stepStates: { MACHINE: { state: "Complete", completedQty: 3 } } });
+    const wo2 = await createWorkOrder({ part, project, quantity: 4, status: "Complete", stepStates: { MACHINE: { state: "Complete", completedQty: 4 } } });
+
+    const results = await Promise.allSettled([
+      returnToStock({ workOrderId: wo1.workOrderId, note: "concurrent ret 1", cancelAfter: false, userId: adminUserId }),
+      returnToStock({ workOrderId: wo2.workOrderId, note: "concurrent ret 2", cancelAfter: false, userId: adminUserId }),
+    ]);
+
+    for (const r of results) {
+      expect(r.status).toBe("fulfilled");
+    }
+
+    const dbPart = await prisma.part.findUniqueOrThrow({ where: { partId: part.partId } });
+    expect(dbPart.stockCount?.toString()).toBe("17"); // 10 + 3 + 4
+  });
+
+  // ─── 8. Batched Complete WO → removed from batch, batch dissolves ──────────
 
   test("batched Complete WO removed from batch; batch dissolves when 1 member remains", async () => {
     const project = await createProject(adminUserId);

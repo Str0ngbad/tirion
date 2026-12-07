@@ -459,13 +459,14 @@ export async function confirmDraft(
               partId: true,
               totalQuantity: true,
               plannedQuantity: true,
+              memberWOs: { select: { quantity: true, status: true } },
             },
           });
           if (!batch) throw new BatchNotFoundError(targetBatchId);
           if (batch.partId !== partId)
             throw new BatchWOPartMismatchError(workOrderIds[0]!, partId, batch.partId);
 
-          const headroom = computeHeadroom(batch.plannedQuantity, batch.totalQuantity);
+          const headroom = computeHeadroom(batch.plannedQuantity, deriveBatchDemand(batch.memberWOs));
           if (headroom.lt(totalDemand)) {
             throw new OpenRowHeadroomError(
               targetBatchId,

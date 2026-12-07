@@ -23,6 +23,7 @@ import {
 } from "@/lib/errors/skip-and-fulfill-errors";
 import { InsufficientStockError } from "@/lib/errors/stock-fulfillment-errors";
 import { recomputeAssemblyFirstStepReadiness } from "@/lib/work-orders/step-completion";
+import { getDescendantIds } from "@/lib/work-orders/hierarchy";
 
 export type SkipAndFulfillInput = {
   workOrderId: number;
@@ -43,23 +44,6 @@ export type SkipAndFulfillResult = {
   auditLogId: number;
 };
 
-type WoHierarchyRow = { workOrderId: number; parentWoId: number | null; status: string };
-
-function getDescendantIds(wos: WoHierarchyRow[], rootId: number): number[] {
-  const result: number[] = [];
-  const queue = [rootId];
-  while (queue.length > 0) {
-    const id = queue.shift()!;
-    for (const w of wos) {
-      if (w.parentWoId === id) {
-        result.push(w.workOrderId);
-        queue.push(w.workOrderId);
-      }
-    }
-  }
-  return result;
-}
-
 export async function skipAndFulfill(input: SkipAndFulfillInput): Promise<SkipAndFulfillResult> {
   const { workOrderId, note, userId } = input;
 
@@ -79,12 +63,12 @@ export async function skipAndFulfill(input: SkipAndFulfillInput): Promise<SkipAn
   });
   if (!wo) throw new SkipAndFulfillWONotFoundError(workOrderId);
 
-  // 2. Eligibility: must be Open
+  // 2. Eligibility: must be Open (re-checked inside tx for concurrency)
   if (wo.status !== "Open") {
     throw new SkipAndFulfillIneligibleStatusError(workOrderId, wo.status);
   }
 
-  // 3. Stock check: Part.stockCount >= WO.quantity
+  // 3. Stock fast-fail: Part.stockCount >= WO.quantity (re-checked atomically inside tx)
   const woStockCount = wo.part.stockCount ?? new Prisma.Decimal(0);
   if (woStockCount.lt(wo.quantity)) {
     throw new InsufficientStockError(
@@ -94,7 +78,7 @@ export async function skipAndFulfill(input: SkipAndFulfillInput): Promise<SkipAn
     );
   }
 
-  // 4. Assembly: no Complete descendants
+  // 4. Assembly: no Complete descendants (re-checked inside tx)
   if (wo.part.partType === "Assembly") {
     const projectWOs = await prisma.workOrder.findMany({
       where: { projectId: wo.projectId },
@@ -126,10 +110,6 @@ export async function skipAndFulfill(input: SkipAndFulfillInput): Promise<SkipAn
     prisma.auditAction.findUniqueOrThrow({ where: { actionName: "AllocationReleased" } }),
   ]);
 
-  // stockCount is Decimal? — null only on newly-created parts before any stock event; guard handles it
-  const stockBefore = wo.part.stockCount ?? new Prisma.Decimal(0);
-  const stockAfter = stockBefore.sub(wo.quantity);
-
   return prisma.$transaction(async (tx) => {
     const now = new Date();
     let batchRemoved = false;
@@ -139,10 +119,50 @@ export async function skipAndFulfill(input: SkipAndFulfillInput): Promise<SkipAn
     let allocationsReleased = 0;
     let stepsSkipped = 0;
 
-    // a. Decrement Part.stockCount
-    await tx.part.update({ where: { partId: wo.partId }, data: { stockCount: stockAfter } });
+    // a. In-tx eligibility re-check (correctness under concurrency)
+    const woTx = await tx.workOrder.findUnique({
+      where: { workOrderId },
+      select: { status: true },
+    });
+    if (!woTx || woTx.status !== "Open") {
+      throw new SkipAndFulfillIneligibleStatusError(workOrderId, woTx?.status ?? "unknown");
+    }
 
-    // b. Skip all not-yet-Complete steps on root WO
+    // In-tx Complete-descendants re-check
+    if (wo.part.partType === "Assembly") {
+      const projectWOs = await tx.workOrder.findMany({
+        where: { projectId: wo.projectId },
+        select: { workOrderId: true, parentWoId: true, status: true },
+      });
+      const descendantIds = getDescendantIds(projectWOs, workOrderId);
+      const completeDescendants = descendantIds.filter(
+        (id) => projectWOs.find((w) => w.workOrderId === id)?.status === "Complete"
+      );
+      if (completeDescendants.length > 0) {
+        throw new CompleteDescendantsBlockSkipError(workOrderId, completeDescendants);
+      }
+    }
+
+    // b. Atomic conditional decrement — no TOCTOU; concurrent SAF fails here if stock was consumed
+    const updated = await tx.part.updateMany({
+      where: { partId: wo.partId, stockCount: { gte: wo.quantity } },
+      data: { stockCount: { decrement: wo.quantity } },
+    });
+    if (updated.count === 0) {
+      const partRow = await tx.part.findUniqueOrThrow({ where: { partId: wo.partId }, select: { stockCount: true } });
+      throw new InsufficientStockError(
+        wo.partId,
+        (partRow.stockCount ?? new Prisma.Decimal(0)).toString(),
+        wo.quantity.toString()
+      );
+    }
+
+    // Read part inside tx for accurate audit values
+    const partRow = await tx.part.findUniqueOrThrow({ where: { partId: wo.partId }, select: { stockCount: true } });
+    const stockAfter = partRow.stockCount ?? new Prisma.Decimal(0);
+    const stockBefore = stockAfter.plus(wo.quantity);
+
+    // c. Skip all not-yet-Complete steps on root WO
     const rootSteps = await tx.workOrderStep.findMany({
       where: { workOrderId, state: { not: "Complete" } },
       select: { workOrderStepId: true },
@@ -155,13 +175,13 @@ export async function skipAndFulfill(input: SkipAndFulfillInput): Promise<SkipAn
       stepsSkipped += rootSteps.length;
     }
 
-    // c. Set WO → Complete
+    // d. Set WO → Complete
     await tx.workOrder.update({
       where: { workOrderId },
       data: { status: "Complete", stockFulfillmentReviewedAt: now },
     });
 
-    // d. Assembly cascade: non-Complete descendants → all steps Skipped, WO Complete
+    // e. Assembly cascade: non-Complete descendants → all steps Skipped, WO Complete
     if (wo.part.partType === "Assembly") {
       const projectWOs = await tx.workOrder.findMany({
         where: { projectId: wo.projectId },
@@ -202,7 +222,7 @@ export async function skipAndFulfill(input: SkipAndFulfillInput): Promise<SkipAn
       }
     }
 
-    // e. Auto-resolve open WO-entity blocker
+    // f. Auto-resolve open WO-entity blocker
     const openBlocker = await tx.blocker.findFirst({
       where: { entityType: "WorkOrder", entityId: workOrderId, resolvedAt: null },
     });
@@ -212,10 +232,7 @@ export async function skipAndFulfill(input: SkipAndFulfillInput): Promise<SkipAn
         where: { blockerId: openBlocker.blockerId },
         data: { resolvedAt: now, resolvedByUserId: userId, resolutionNote: resolveNote },
       });
-      await tx.workOrderStep.updateMany({
-        where: { workOrderId, state: "Blocked" },
-        data: { state: "Skipped" },
-      });
+      // No need to skip Blocked steps here — step c already skipped all non-Complete steps
       await tx.auditLog.create({
         data: {
           auditActionId: blockerResolvedAction.auditActionId,
@@ -229,7 +246,7 @@ export async function skipAndFulfill(input: SkipAndFulfillInput): Promise<SkipAn
       blockerResolved = true;
     }
 
-    // f. Batch removal + dissolution (Entry 29)
+    // g. Batch removal + dissolution (Entry 29)
     if (wo.batchId !== null) {
       await tx.workOrder.update({ where: { workOrderId }, data: { batchId: null } });
       batchRemoved = true;
@@ -288,7 +305,7 @@ export async function skipAndFulfill(input: SkipAndFulfillInput): Promise<SkipAn
       }
     }
 
-    // g. Soft-release active allocations on root WO
+    // h. Soft-release active allocations on root WO
     const allocations = await tx.supplyOrderLineAllocation.findMany({
       where: { workOrderId, releasedAt: null },
       include: { supplyOrderLine: { select: { supplyOrderId: true } } },
@@ -315,12 +332,12 @@ export async function skipAndFulfill(input: SkipAndFulfillInput): Promise<SkipAn
       allocationsReleased++;
     }
 
-    // h. Parent readiness recompute
+    // i. Parent readiness recompute
     if (wo.parentWoId !== null) {
       await recomputeAssemblyFirstStepReadiness(tx, wo.parentWoId);
     }
 
-    // i. ONE ManagerSkipAndFulfill audit entry (WO-scoped, UR6)
+    // j. ONE ManagerSkipAndFulfill audit entry (WO-scoped, UR6)
     const auditEntry = await tx.auditLog.create({
       data: {
         auditActionId: skipAndFulfillAction.auditActionId,

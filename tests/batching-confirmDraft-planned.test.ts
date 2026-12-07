@@ -215,6 +215,7 @@ describe("confirmDraft — batchId set before transitionWorkOrdersToOpen", () =>
       partId: 1,
       totalQuantity: new Decimal("10"),
       plannedQuantity: new Decimal("100"),
+      memberWOs: [{ quantity: new Decimal("10"), status: "Open" }],
     });
     m.productionBatch.update.mockResolvedValue({});
 

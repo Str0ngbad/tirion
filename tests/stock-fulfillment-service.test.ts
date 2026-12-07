@@ -452,9 +452,15 @@ describe("fulfillFromStock", () => {
     let capturedDescendantIds: number[] = [];
     mockPrisma.$transaction.mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => {
       const tx = {
-        part: { update: vi.fn().mockResolvedValue({}) },
+        part: {
+          update: vi.fn().mockResolvedValue({}),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          findUniqueOrThrow: vi.fn().mockResolvedValue({ stockCount: new Decimal(4) }),
+        },
         workOrderStep: { updateMany: vi.fn().mockResolvedValue({}) },
         workOrder: {
+          findUnique: vi.fn().mockResolvedValue({ status: "Unreleased", stockFulfillmentReviewedAt: null }),
+          findFirst: vi.fn().mockResolvedValue(null),
           update: vi.fn().mockResolvedValue({}),
           updateMany: vi.fn().mockImplementation(({ where }: { where: { workOrderId?: { in?: number[] } } }) => {
             if (where?.workOrderId?.in) {
@@ -494,9 +500,15 @@ describe("fulfillFromStock", () => {
     let capturedAutoPassIds: number[] = [];
     mockPrisma.$transaction.mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => {
       const tx = {
-        part: { update: vi.fn().mockResolvedValue({}) },
+        part: {
+          update: vi.fn().mockResolvedValue({}),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          findUniqueOrThrow: vi.fn().mockResolvedValue({ stockCount: new Decimal(1) }),
+        },
         workOrderStep: { updateMany: vi.fn().mockResolvedValue({}) },
         workOrder: {
+          findUnique: vi.fn().mockResolvedValue({ status: "Unreleased", stockFulfillmentReviewedAt: null }),
+          findFirst: vi.fn().mockResolvedValue(null),
           update: vi.fn().mockResolvedValue({}),
           updateMany: vi.fn().mockImplementation(({ where }: { where: { workOrderId?: { in?: number[] } } }) => {
             if (where?.workOrderId?.in) {
