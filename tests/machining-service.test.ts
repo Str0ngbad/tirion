@@ -376,7 +376,8 @@ describe("getMachiningViewData — effectivePlanned quantity", () => {
   });
 
   it("batch WO with batch.plannedQuantity shows batch planned", async () => {
-    const batch = { batchId: 7, plannedQuantity: new Prisma.Decimal(12), totalQuantity: new Prisma.Decimal(10) };
+    const memberWOs = [{ quantity: new Prisma.Decimal(5), status: "Open" }, { quantity: new Prisma.Decimal(5), status: "Open" }];
+    const batch = { batchId: 7, plannedQuantity: new Prisma.Decimal(12), memberWOs };
     const m1 = { ...makeWO({ workOrderId: 1, batchId: 7, quantity: new Prisma.Decimal(5) }), batch };
     const m2 = { ...makeWO({ workOrderId: 2, batchId: 7, quantity: new Prisma.Decimal(5) }), batch };
     mockPrisma.workOrder.findMany.mockResolvedValue([m1, m2]);
@@ -385,8 +386,9 @@ describe("getMachiningViewData — effectivePlanned quantity", () => {
     expect(rows[0]!.quantity.toString()).toBe("12");
   });
 
-  it("batch WO without plannedQuantity falls back to batch.totalQuantity", async () => {
-    const batch = { batchId: 7, plannedQuantity: null, totalQuantity: new Prisma.Decimal(10) };
+  it("batch WO without plannedQuantity falls back to deriveBatchDemand (active member sum)", async () => {
+    const memberWOs = [{ quantity: new Prisma.Decimal(5), status: "Open" }, { quantity: new Prisma.Decimal(5), status: "Open" }];
+    const batch = { batchId: 7, plannedQuantity: null, memberWOs };
     const m1 = { ...makeWO({ workOrderId: 1, batchId: 7, quantity: new Prisma.Decimal(5) }), batch };
     const m2 = { ...makeWO({ workOrderId: 2, batchId: 7, quantity: new Prisma.Decimal(5) }), batch };
     mockPrisma.workOrder.findMany.mockResolvedValue([m1, m2]);

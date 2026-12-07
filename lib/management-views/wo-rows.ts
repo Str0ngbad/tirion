@@ -54,7 +54,7 @@ export const WO_MANAGEMENT_SELECT = {
     select: {
       batchId: true,
       plannedQuantity: true,
-      totalQuantity: true,
+      memberWOs: { select: { quantity: true, status: true } },
     },
   },
   steps: {

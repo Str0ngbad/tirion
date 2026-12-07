@@ -62,7 +62,7 @@ export async function getReceivingViewData(): Promise<ReceivingViewData> {
     include: {
       part: { select: { partId: true, partNumber: true, partName: true, stockSize: true, vendorPartNumber: true } },
       project: { select: { projectNumber: true, projectId: true, color: true } },
-      batch: { select: { batchId: true, plannedQuantity: true, totalQuantity: true, priority: true, dueDate: true } },
+      batch: { select: { batchId: true, plannedQuantity: true, memberWOs: { select: { quantity: true, status: true } }, priority: true, dueDate: true } },
       steps: {
         include: {
           processType: { select: { processCode: true, processName: true } },
