@@ -18,6 +18,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
 import type { Blocker, StepState } from "@prisma/client";
+import { rollbackToStep, type RollbackResult } from "@/lib/primitives/rollback";
 import {
   BlockerWorkOrderNotFoundError,
   NoBlockableStepError,
@@ -509,4 +510,41 @@ export async function resolveCleared(blockerId: number, input: ResolveInput): Pr
 
     return updated;
   });
+}
+
+// ─── resolveWithRollback ──────────────────────────────────────────────────────
+
+type ResolveWithRollbackInput = {
+  targetStepId: number;
+  note: string;
+  userId: number;
+};
+
+/**
+ * Loads the blocker, derives the workOrderId (batch → first non-cancelled member),
+ * then delegates to rollbackToStep. Route handler stays thin.
+ */
+export async function resolveWithRollback(
+  blockerId: number,
+  input: ResolveWithRollbackInput,
+): Promise<RollbackResult> {
+  const { targetStepId, note, userId } = input;
+
+  const blockerRecord = await prisma.blocker.findUnique({ where: { blockerId } });
+  if (!blockerRecord) throw new BlockerNotFoundError(blockerId);
+
+  let workOrderId: number;
+  if (blockerRecord.entityType === "WorkOrder") {
+    workOrderId = blockerRecord.entityId;
+  } else {
+    const member = await prisma.workOrder.findFirst({
+      where: { batchId: blockerRecord.entityId, status: { not: "Cancelled" } },
+      select: { workOrderId: true },
+      orderBy: { workOrderId: "asc" },
+    });
+    if (!member) throw new BlockerWorkOrderNotFoundError(blockerRecord.entityId);
+    workOrderId = member.workOrderId;
+  }
+
+  return rollbackToStep({ workOrderId, targetStepId, note, userId, blockerId });
 }

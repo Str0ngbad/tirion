@@ -52,6 +52,21 @@ export class ParentAssemblyCompleteError extends DomainError {
   }
 }
 
+/** Receive-only rollback: receivedQty would go negative — records are inconsistent. */
+export class ReceiptReversalInconsistentError extends DomainError {
+  readonly statusCode = 409;
+  readonly errorCode = "RECEIPT_REVERSAL_INCONSISTENT";
+  readonly details: Record<string, unknown>;
+
+  constructor(supplyOrderLineId: number, workOrderId: number, receivedQty: string, receiptQty: string) {
+    super(
+      `Cannot reverse receipt for SO line ${supplyOrderLineId}: ` +
+        `line.receivedQty (${receivedQty}) < this WO's receipt (${receiptQty}). Records are inconsistent.`,
+    );
+    this.details = { supplyOrderLineId, workOrderId, receivedQty, receiptQty };
+  }
+}
+
 /** OD-9: batch fan-out blocked because members are at different routing positions. */
 export class RollbackBatchMembersDivergedError extends DomainError {
   readonly statusCode = 409;

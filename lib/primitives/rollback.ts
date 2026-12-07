@@ -28,6 +28,7 @@ import {
   StepNotRollbackTargetError,
   ParentAssemblyCompleteError,
   RollbackBatchMembersDivergedError,
+  ReceiptReversalInconsistentError,
 } from "@/lib/errors/rollback-errors";
 import {
   BlockerNotFoundError,
@@ -149,8 +150,6 @@ export async function rollbackToStep(input: RollbackInput): Promise<RollbackResu
     // OD-9: all non-cancelled members must be at the same routing position as the
     // triggering WO's target step index.
     const diverged = members.flatMap((m) => {
-      const memberTarget = m.steps.find((s) => s.workOrderStepId === targetStepId);
-      // For batch rollback, we need each member to have a step at the same index.
       const correspondingStep = m.steps.find((s) => s.stepIndex === targetStep.stepIndex);
       if (!correspondingStep || correspondingStep.state !== targetStep.state) {
         return [{
@@ -168,11 +167,6 @@ export async function rollbackToStep(input: RollbackInput): Promise<RollbackResu
 
   // 6. Determine which process codes are "being reopened" (for SO handling).
   //    Purchase code = "PURCHASE"; Receive code = "RECEIVE".
-  const targetAndLaterProcessCodes = new Set(
-    stepsToReset.map((s) => s.processTypeId.toString())
-  );
-
-  // We need process codes — load step details with process type for SO logic.
   const stepDetails = await prisma.workOrderStep.findMany({
     where: { workOrderId, workOrderStepId: { in: stepsToReset.map((s) => s.workOrderStepId) } },
     include: { processType: { select: { processCode: true } } },
@@ -201,30 +195,56 @@ export async function rollbackToStep(input: RollbackInput): Promise<RollbackResu
       : Promise.resolve(null),
   ]);
 
+  // ─── SO status derivation helper ─────────────────────────────────────────────
+  // Mirrors the logic Receiving uses to derive SupplyOrder.status from its lines.
+  function deriveSoStatus(
+    lines: { receivedQty: Prisma.Decimal; orderedQty: Prisma.Decimal }[]
+  ): "Ordered" | "PartialReceived" | "Closed" {
+    if (lines.length === 0) return "Ordered";
+    const totalOrdered = lines.reduce((s, l) => s.add(l.orderedQty), new Prisma.Decimal(0));
+    const totalReceived = lines.reduce((s, l) => s.add(l.receivedQty), new Prisma.Decimal(0));
+    if (totalReceived.gte(totalOrdered)) return "Closed";
+    if (totalReceived.gt(0)) return "PartialReceived";
+    return "Ordered";
+  }
+
   // 9. Execute in a transaction.
   const result = await prisma.$transaction(async (tx) => {
     let allocationsReleased = 0;
     let stepsCleared = 0;
     let woReopened = false;
     let parentWoNoteId: number | undefined;
+    const lineAdjustments: {
+      supplyOrderLineId: number;
+      supplyOrderId: number;
+      prevReceivedQty: string;
+      newReceivedQty: string;
+      receiptQtyReversed: string;
+    }[] = [];
 
-    // Helper: reset steps on a single WO.
-    async function resetStepsForWo(memberWoId: number) {
-      // Load this member's steps at the target index and later.
+    // Helper: reset steps on a single WO. Returns the RECEIVE step's completedQty
+    // before clearing (needed for receive-only rollback receipt reversal).
+    async function resetStepsForWo(memberWoId: number): Promise<{ receiveCompletedQty: Prisma.Decimal | null }> {
       const memberSteps = await tx.workOrderStep.findMany({
         where: { workOrderId: memberWoId, stepIndex: { gte: targetStep.stepIndex } },
+        include: { processType: { select: { processCode: true } } },
         orderBy: { stepIndex: "asc" },
       });
 
+      let receiveCompletedQty: Prisma.Decimal | null = null;
+
       for (const step of memberSteps) {
+        // Capture RECEIVE completedQty before clearing (receive-only rollback needs it).
+        if (step.processType.processCode === "RECEIVE") {
+          receiveCompletedQty = step.completedQty;
+        }
+
         if (step.stepIndex === targetStep.stepIndex) {
-          // Target step → Ready + clear fields.
           await tx.workOrderStep.update({
             where: { workOrderStepId: step.workOrderStepId },
             data: { state: "Ready", ...STEP_CLEAR_DATA },
           });
         } else {
-          // Later steps → Waiting + clear fields.
           await tx.workOrderStep.update({
             where: { workOrderStepId: step.workOrderStepId },
             data: { state: "Waiting", ...STEP_CLEAR_DATA },
@@ -245,12 +265,17 @@ export async function rollbackToStep(input: RollbackInput): Promise<RollbackResu
         });
         if (memberWoId === workOrderId) woReopened = true;
       }
+
+      return { receiveCompletedQty };
     }
 
     // Apply step resets to all members (or just the standalone WO).
     const woIds = isBatched ? batchMemberWoIds : [workOrderId];
+    // receiveCompletedQtyByWo: captured before clearing; used in receive-only block below.
+    const receiveCompletedQtyByWo = new Map<number, Prisma.Decimal | null>();
     for (const id of woIds) {
-      await resetStepsForWo(id);
+      const { receiveCompletedQty } = await resetStepsForWo(id);
+      receiveCompletedQtyByWo.set(id, receiveCompletedQty);
     }
 
     // Supply-order handling.
@@ -288,13 +313,10 @@ export async function rollbackToStep(input: RollbackInput): Promise<RollbackResu
         });
       }
     } else if (reopensReceiveOnly) {
-      // Receive-only rollback: reduce SO line receivedQty by this WO's receipt,
-      // then recompute SO/line receiving status.
-      // The WO's receipt is recorded as the RECEIVE step's completedQty before we cleared it.
-      // We need the value BEFORE clearing — load it here (we cleared it above already, so
-      // load from the allocation's side-channel or just recalculate).
-      // Actually, we cleared completedQty in resetStepsForWo. Load receivedQty from the
-      // allocations on the WO (the allocation itself is not released).
+      // Receive-only rollback: subtract each WO's actual receipt (RECEIVE step
+      // completedQty, captured before clearing) from the SO line receivedQty,
+      // recompute SO status, and record the adjustment in lineAdjustments for audit.
+      // Per Entry 25: inconsistent records (would go negative) → 409, no writes.
       const woAllocations = await tx.supplyOrderLineAllocation.findMany({
         where: { workOrderId: { in: woIds }, releasedAt: null },
         include: {
@@ -309,17 +331,56 @@ export async function rollbackToStep(input: RollbackInput): Promise<RollbackResu
         },
       });
 
+      // Pre-validate: check all lines before writing anything.
       for (const alloc of woAllocations) {
-        // The receipt qty to subtract = alloc.allocatedQty (what was attributed to this WO).
-        // This mirrors what markReceived would have added.
+        const receiptQty = receiveCompletedQtyByWo.get(alloc.workOrderId) ?? null;
+        if (receiptQty === null) continue; // RECEIVE step wasn't cleared (not in reset range)
         const line = alloc.supplyOrderLine;
-        const newReceivedQty = Prisma.Decimal.max(
-          new Prisma.Decimal(0),
-          line.receivedQty.sub(alloc.allocatedQty),
-        );
+        if (line.receivedQty.lt(receiptQty)) {
+          throw new ReceiptReversalInconsistentError(
+            line.supplyOrderLineId,
+            alloc.workOrderId,
+            line.receivedQty.toString(),
+            receiptQty.toString(),
+          );
+        }
+      }
+
+      // Write: reduce receivedQty, recompute SO status.
+      for (const alloc of woAllocations) {
+        const receiptQty = receiveCompletedQtyByWo.get(alloc.workOrderId) ?? null;
+        if (receiptQty === null) continue;
+        const line = alloc.supplyOrderLine;
+        const prevReceivedQty = line.receivedQty;
+        const newReceivedQty = line.receivedQty.sub(receiptQty);
+
         await tx.supplyOrderLine.update({
           where: { supplyOrderLineId: line.supplyOrderLineId },
           data: { receivedQty: newReceivedQty },
+        });
+
+        // Recompute SO status from updated receivedQty vs orderedQty.
+        const allLines = await tx.supplyOrderLine.findMany({
+          where: { supplyOrderId: line.supplyOrderId },
+          select: { supplyOrderLineId: true, orderedQty: true, receivedQty: true },
+        });
+        const updatedLines = allLines.map((l) =>
+          l.supplyOrderLineId === line.supplyOrderLineId
+            ? { ...l, receivedQty: newReceivedQty }
+            : l
+        );
+        const newSoStatus = deriveSoStatus(updatedLines);
+        await tx.supplyOrder.update({
+          where: { supplyOrderId: line.supplyOrderId },
+          data: { status: newSoStatus },
+        });
+
+        lineAdjustments.push({
+          supplyOrderLineId: line.supplyOrderLineId,
+          supplyOrderId: line.supplyOrderId,
+          prevReceivedQty: prevReceivedQty.toString(),
+          newReceivedQty: newReceivedQty.toString(),
+          receiptQtyReversed: receiptQty.toString(),
         });
       }
     }
@@ -356,6 +417,7 @@ export async function rollbackToStep(input: RollbackInput): Promise<RollbackResu
           targetStepId,
           targetStepIndex: targetStep.stepIndex,
           reopenedWO: woReopened,
+          ...(lineAdjustments.length > 0 ? { lineAdjustments } : {}),
         },
       },
     });

@@ -199,7 +199,6 @@ export async function getWorkOrderDetail(
     supplyOrderId: a.supplyOrderLine.supplyOrder.supplyOrderId,
     vendorName: a.supplyOrderLine.supplyOrder.vendor?.vendorName ?? null,
     allocatedQty: a.allocatedQty,
-    processName: null,
   }));
 
   const lastActivityAt = entityAuditLog[0]?.timestamp ?? null;
