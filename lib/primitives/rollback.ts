@@ -34,7 +34,7 @@ import {
   BlockerNotFoundError,
   BlockerResolvedError,
 } from "@/lib/errors/blocker-errors";
-import { createBlockerInTx } from "@/lib/blockers/service";
+import { createBlockerInTx } from "@/lib/blockers/create-blocker";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 

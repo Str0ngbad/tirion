@@ -290,6 +290,11 @@ function WOPanel({
             workOrderId={wo.workOrderId}
             batchId={wo.batchId}
             routingSteps={wo.routingSteps}
+            woStatus={wo.status}
+            activeDescendants={wo.dependency.children
+              .filter((c) => c.status !== "Cancelled")
+              .map((c) => ({ workOrderId: c.workOrderId, partNumber: c.partNumber }))}
+            hasParentWO={wo.dependency.parentWO !== null}
           />
         )}
 

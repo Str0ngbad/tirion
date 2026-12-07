@@ -7,7 +7,9 @@
  *
  * For batched WOs, stepId may belong to ANY non-cancelled member; it is resolved
  * to the LEAD member's (lowest workOrderId) step at the same stepIndex per
- * DECISION_LOG Entry 21 (scrap-on-lead). Demand from ProductionBatch.totalQuantity.
+ * DECISION_LOG Entry 27 (refines Entry 21 / scrap-on-lead). Member uniformity
+ * (same stepIndex + state) is asserted at the start, before any validation or write.
+ * Demand from ProductionBatch.totalQuantity.
  *
  * Audit: ONE StepLoss entry scoped to the entity per UR6.
  * Shortfall blocker: system note references the StepLoss audit entry id.
@@ -15,7 +17,8 @@
 
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
-import { createBlockerInTx } from "@/lib/blockers/service";
+import { createBlockerInTx } from "@/lib/blockers/create-blocker";
+import { BatchMembersDivergedError } from "@/lib/errors/blocker-errors";
 import {
   LossWorkOrderNotFoundError,
   LossStepNotFoundError,
@@ -74,9 +77,6 @@ export async function recordLoss(input: RecordLossInput): Promise<RecordLossResu
 
   // ─── 4. Find the target step (batch: resolve any member's stepId to lead) ────
 
-  // For a batch WO, stepId may belong to any non-cancelled member (Entry 21).
-  // We search all members' steps, then resolve to the LEAD member's step at the
-  // same stepIndex so the qty write lands on the lead.
   let targetStep: (typeof wo.steps)[number];
   let allCurrentStepIds: number[] = [];
 
@@ -92,17 +92,38 @@ export async function recordLoss(input: RecordLossInput): Promise<RecordLossResu
       orderBy: { workOrderId: "asc" },
     });
 
-    // Find stepId across any member's steps
+    // OD-9: assert all members are at the same current step (stepIndex + state)
+    // before any validation or write — whether or not a shortfall follows (Entry 22).
+    const currentStepPerMember = members.map((m) =>
+      m.steps.find((s) => s.state !== "Complete" && s.state !== "Skipped"),
+    );
+    const refStep = currentStepPerMember[0];
+    const od9Diverged = members.flatMap((m, i) => {
+      const ms = currentStepPerMember[i];
+      if (!refStep && !ms) return [];
+      if (
+        !ms ||
+        !refStep ||
+        ms.stepIndex !== refStep.stepIndex ||
+        ms.state !== refStep.state
+      ) {
+        return [{ workOrderId: m.workOrderId, stepIndex: ms?.stepIndex ?? -1, state: ms?.state ?? "none" }];
+      }
+      return [];
+    });
+    if (od9Diverged.length > 0) throw new BatchMembersDivergedError(wo.batchId!, od9Diverged);
+
+    // Find stepId across any member's steps (Entry 27).
     const foundStep = members.flatMap((m) => m.steps).find((s) => s.workOrderStepId === stepId);
     if (!foundStep) throw new LossStepNotFoundError(stepId);
 
-    // Resolve to lead member's step at the same stepIndex (Entry 21)
+    // Resolve to lead member's step at the same stepIndex.
     const lead = members[0]!;
     const leadStep = lead.steps.find((s) => s.stepIndex === foundStep.stepIndex);
     if (!leadStep) throw new LossStepNotFoundError(stepId);
     targetStep = leadStep;
 
-    // Collect current step IDs for all members (for shortfall blocker fan-out)
+    // Collect current step IDs for all members (for shortfall blocker fan-out).
     for (const m of members) {
       const cur = m.steps.find((s) => s.state !== "Complete" && s.state !== "Skipped");
       if (cur) allCurrentStepIds.push(cur.workOrderStepId);
@@ -111,6 +132,7 @@ export async function recordLoss(input: RecordLossInput): Promise<RecordLossResu
     const found = wo.steps.find((s) => s.workOrderStepId === stepId);
     if (!found) throw new LossStepNotFoundError(stepId);
     targetStep = found;
+    allCurrentStepIds = [];
   }
 
   // ─── 5. Validate completedQty ────────────────────────────────────────────────
@@ -139,7 +161,6 @@ export async function recordLoss(input: RecordLossInput): Promise<RecordLossResu
 
   // ─── 8. Current step (for shortfall blocker) ─────────────────────────────────
 
-  // For standalone WO, current step is on wo.steps. For batch, it's the lead's step.
   const currentStep = wo.steps.find(
     (s) => s.state !== "Complete" && s.state !== "Skipped",
   );
@@ -150,7 +171,6 @@ export async function recordLoss(input: RecordLossInput): Promise<RecordLossResu
     }
   }
 
-  // For standalone WO the current step ID is on the wo itself.
   if (!isBatch && currentStep) {
     allCurrentStepIds = [currentStep.workOrderStepId];
   }
@@ -158,13 +178,13 @@ export async function recordLoss(input: RecordLossInput): Promise<RecordLossResu
   // ─── 9. Transaction ──────────────────────────────────────────────────────────
 
   const result = await prisma.$transaction(async (tx) => {
-    // a. Update target step (always the lead's step for a batch, per Entry 21)
+    // a. Update target step (always the lead's step for a batch, per Entry 27)
     await tx.workOrderStep.update({
       where: { workOrderStepId: targetStep.workOrderStepId },
       data: { completedQty: newCompletedQty, scrapQty: newScrapQty },
     });
 
-    // b. StepLoss audit action — guaranteed to exist in seed; findUniqueOrThrow
+    // b. StepLoss audit action — guaranteed to exist in seed.
     const auditAction = await tx.auditAction.findUniqueOrThrow({
       where: { actionName: "StepLoss" },
     });

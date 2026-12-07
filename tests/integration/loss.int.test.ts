@@ -299,7 +299,6 @@ describe.skipIf(SKIP)("recordLoss (real DB)", () => {
     const project = await createProject(adminUserId);
     const part = await createPart({ partType: "Part", processCodes: ["MACHINE", "WELD"] });
 
-    // wo1 has the lower workOrderId → it is the lead
     const wo1 = await createWorkOrder({
       part, project, quantity: 5, status: "Open",
       stepStates: {
@@ -335,7 +334,7 @@ describe.skipIf(SKIP)("recordLoss (real DB)", () => {
     expect(result.shortfall).toBe(true);
     expect(result.blockerCreated).toBe(true);
 
-    // Lead (wo1) Machine step was reduced, NOT wo2's
+    // Lead (wo1) Machine step reduced, NOT wo2's
     const leadMachUpdated = await prisma.workOrderStep.findUniqueOrThrow({
       where: { workOrderStepId: machStepWo1.workOrderStepId },
     });
@@ -349,7 +348,7 @@ describe.skipIf(SKIP)("recordLoss (real DB)", () => {
     expect(nonLeadMachUpdated.completedQty?.toString()).toBe("5");
 
     // ONE Batch-scoped StepLoss audit entry
-    const batchId = wo1.batchId ?? (await prisma.workOrder.findUniqueOrThrow({ where: { workOrderId: wo1.workOrderId } })).batchId!;
+    const batchId = (await prisma.workOrder.findUniqueOrThrow({ where: { workOrderId: wo1.workOrderId } })).batchId!;
     const auditEntries = await prisma.auditLog.findMany({
       where: { entityType: "Batch", entityId: batchId },
       include: { action: { select: { actionName: true } } },

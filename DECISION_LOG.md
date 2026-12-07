@@ -425,3 +425,37 @@ These are spec-first gates, not code blockers for Prompts 1–5.
 
 **Invariant #6 owed item (from prior WS3 prompts):** `recomputeAssemblyFirstStepReadiness` wired into rollback paths — **LANDED in Prompt 5a** (`lib/primitives/rollback.ts`).
 
+
+## Entry 27 — Loss accepts any batch member's stepId; resolved to lead (2026-12-07)
+
+**Decision:** `recordLoss` accepts a `stepId` from ANY non-cancelled batch member, not only the lead. The step is resolved to the lead member's (lowest `workOrderId`) step at the same `stepIndex`, and the quantity write lands on the lead per Entry 21 (scrap-on-lead). Prior code rejected non-lead stepIds; the new code resolves them. OD-9 member uniformity (same `stepIndex` + `state`) is asserted at the start of batch processing, before any validation or write, whether or not a shortfall follows — covering the case where a non-shortfall loss was previously allowed to skip the uniformity check.
+
+**Reasoning:** UI shows step IDs from whichever WO the user is looking at; requiring callers to pre-resolve to the lead couples the UI to internal batch representation. Resolution at the service layer is cleaner. The OD-9 assertion at start (not only inside `createBlockerInTx` on shortfall) ensures correctness for all batch losses, not just those that trigger a blocker.
+
+**Receipt:**
+- DECISION_LOG.md — this entry
+- `lib/primitives/loss.ts` — batch stepId resolution + OD-9 at start
+
+---
+
+## Entry 28 — Return to Stock decisions (2026-12-07)
+
+**Decision (owner):** Return to Stock applies only to Complete WOs (stock-fulfilled or produced). Stock increments by DEMAND in both cases (Distribution already routed any overage). Partial WIP is never returned to stock — partway-done work is Cancelled (owner: tracking partial part states not worth it; a deprioritised project can model it if ever needed). WO reopens to Open (first step Ready). Returning an Assembly reopens its descendants: stock-fulfilled → cascade reverse; produced → components physically inside the returned assembly, so descendant stock untouched. Optional "Cancel after returning" cancels the WO/reopened subtree bottom-up in the same transaction. Use cases: cancelled orders/project changes (WO then cancelled/replaced) and reallocation to a more urgent project (original WO stays as real demand).
+
+**Receipt:**
+- DECISION_LOG.md — this entry
+- `spec/return_to_stock_detail_spec.md` (pending, before WS3 Prompt 6b)
+
+---
+
+## Entry 29 — Cancel batch dissolution blocker re-scope (2026-12-07)
+
+**Decision (consultant, owner-vetoable):** When a Cancel drops a batch to one member and the batch dissolves, any open Batch blocker is re-scoped to the remaining WO: `entityType` changes from `Batch` to `WorkOrder`, `entityId` changes to the surviving WO's `workOrderId`. This is audited as a blocker re-scope event in the same transaction as the Cancel.
+
+**Reasoning:** A Batch blocker on a dissolved batch is an orphan — it references a dissolved entity and blocks no production row. Re-scoping to the survivor preserves the operational stop without creating a dangling record.
+
+**Receipt:**
+- DECISION_LOG.md — this entry
+- `lib/primitives/cancel.ts` — batch dissolution + blocker re-scope logic
+
+---

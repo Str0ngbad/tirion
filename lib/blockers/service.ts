@@ -19,6 +19,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
 import type { Blocker, StepState } from "@prisma/client";
 import { rollbackToStep, type RollbackResult } from "@/lib/primitives/rollback";
+import { createBlockerInTx, type CreateBlockerInTxInput } from "@/lib/blockers/create-blocker";
 import {
   BlockerWorkOrderNotFoundError,
   NoBlockableStepError,
@@ -75,91 +76,6 @@ export async function isWorkOrderBlocked(workOrderId: number): Promise<boolean> 
 export async function isBatchBlocked(batchId: number): Promise<boolean> {
   const b = await getOpenBlockerForEntity("Batch", batchId);
   return b !== null;
-}
-
-// — createBlockerInTx ————————————————————————————————————————————————————————
-
-/**
- * Transaction-aware canonical blocker-creation primitive.
- *
- * All blocker-creation paths — createBlocker, holdStepWithShortfall, recordLoss,
- * and rollback's parent auto-blocker — delegate here so the guard, OD-9, fan-out,
- * and UR6 audit entry are enforced exactly once.
- *
- * stepsToBlock: IDs of steps to transition to Blocked.  All must be in
- * preBlockerState (OD-9 assertion); createBlockerInTx rejects if any diverge.
- *
- * ONE open blocker per entity is enforced: throws BlockerAlreadyOpenError if one
- * already exists.  ONE audit entry scoped to the entity per UR6.
- *
- * Must be called inside a caller-owned prisma.$transaction block.
- */
-export type CreateBlockerInTxInput = {
-  entityType: "WorkOrder" | "Batch";
-  entityId: number;
-  processTypeId: number;
-  stepsToBlock: number[];       // All must be in preBlockerState (OD-9 asserted inside)
-  preBlockerState: StepState;
-  note: string;
-  category?: "Local" | "Escalated";
-  userId: number;
-};
-
-export async function createBlockerInTx(
-  tx: Prisma.TransactionClient,
-  input: CreateBlockerInTxInput,
-): Promise<Blocker> {
-  const {
-    entityType, entityId, processTypeId,
-    stepsToBlock, preBlockerState,
-    note, category = "Local", userId,
-  } = input;
-
-  // 1. One open blocker per entity.
-  const existing = await tx.blocker.findFirst({
-    where: { entityType, entityId, resolvedAt: null },
-  });
-  if (existing) throw new BlockerAlreadyOpenError(entityType, entityId, existing.blockerId);
-
-  // 2. OD-9: all stepsToBlock must be in preBlockerState.
-  if (stepsToBlock.length > 0) {
-    const steps = await tx.workOrderStep.findMany({
-      where: { workOrderStepId: { in: stepsToBlock } },
-      select: { workOrderStepId: true, workOrderId: true, stepIndex: true, state: true },
-    });
-    const diverged = steps
-      .filter((s) => s.state !== preBlockerState)
-      .map((s) => ({ workOrderId: s.workOrderId, stepIndex: s.stepIndex, state: s.state }));
-    if (diverged.length > 0) throw new BatchMembersDivergedError(entityId, diverged);
-  }
-
-  // 3. Set all steps to Blocked.
-  if (stepsToBlock.length > 0) {
-    await tx.workOrderStep.updateMany({
-      where: { workOrderStepId: { in: stepsToBlock } },
-      data: { state: "Blocked" },
-    });
-  }
-
-  // 4. Create Blocker record.
-  const created = await tx.blocker.create({
-    data: { entityType, entityId, processTypeId, category, preBlockerState, note, createdByUserId: userId },
-  });
-
-  // 5. ONE audit entry scoped to the entity (UR6).
-  const auditAction = await tx.auditAction.findUniqueOrThrow({
-    where: { actionName: "BlockerCreated" },
-  });
-  await tx.auditLog.create({
-    data: {
-      auditActionId: auditAction.auditActionId,
-      entityType, entityId,
-      changedByUserId: userId,
-      note,
-    },
-  });
-
-  return created;
 }
 
 // — createBlocker ————————————————————————————————————————————————————————————
