@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
 import { transitionWorkOrdersToOpen } from "@/lib/work-orders/step-completion";
+import { deriveBatchDemand } from "@/lib/work-orders/priority";
 import {
   BatchNotFoundError,
   BatchWOPartMismatchError,
@@ -136,6 +137,7 @@ export async function getBatchingViewData(): Promise<BatchingViewData> {
           batchId: true,
           totalQuantity: true,
           plannedQuantity: true,
+          memberWOs: { select: { quantity: true, status: true } },
         },
       },
     },
@@ -198,7 +200,7 @@ export async function getBatchingViewData(): Promise<BatchingViewData> {
 
       const headroom = computeHeadroom(
         wo.batch.plannedQuantity,
-        wo.batch.totalQuantity
+        deriveBatchDemand(wo.batch.memberWOs)
       );
 
       const row: OpenWO = {
@@ -208,7 +210,7 @@ export async function getBatchingViewData(): Promise<BatchingViewData> {
         partId: wo.partId,
         partNumber: wo.part.partNumber,
         partName: wo.part.partName,
-        demand: wo.batch.totalQuantity,
+        demand: deriveBatchDemand(wo.batch.memberWOs),
         plannedQty: wo.batch.plannedQuantity,
         available: headroom,
         productionState,

@@ -97,3 +97,7 @@ scripts/dev/
 
 # Claude Code hook debug log
 .claude/hook-debug.log
+
+# Temporary db-check scripts
+scripts/db-check-*.cjs
+scripts/db-check-*.mjs

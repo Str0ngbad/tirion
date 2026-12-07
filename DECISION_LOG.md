@@ -459,6 +459,27 @@ These are spec-first gates, not code blockers for Prompts 1–5.
 - `lib/primitives/cancel.ts` — batch dissolution + blocker re-scope logic
 
 ---
+## Entry 31 — Return-to-Stock batched WO removes from batch per Entry 29 dissolution rules (2026-12-07)
+
+**Decision (consultant, owner-vetoable):** Returning a batched Complete WO to stock removes it from its batch before reopening or cancelling. Dissolution rules (Entry 29) apply: if the batch drops to exactly one remaining member, the batch dissolves and any open Batch blocker is re-scoped to the surviving WO. The return-to-stock audit entry is WO-scoped (UR6); the BatchDissolved audit entry is ProductionBatch-scoped.
+
+**Receipt:**
+- DECISION_LOG.md — this entry
+- `lib/primitives/return-to-stock.ts` — batch removal + dissolution logic
+
+---
+
+## Entry 32 — Skip-and-Fulfill Assembly cascades forward (not un-Skip) (2026-12-07)
+
+**Decision (consultant, owner-vetoable):** Skip-and-Fulfill on an Assembly cascade-skips non-Complete descendants to Complete (all steps → Skipped, WO → Complete). The spec wording "un-Skip … Open" in `project_view_spec.md` for the Skip-and-Fulfill path is a copy error — the correct behavior is a cascade-SKIP forward (identical to the Stock Fulfillment cascade). Cascade-un-Skip (Skipped → Waiting, WO → Open) is the Return-to-Stock cascade reverse path.
+
+**Receipt:**
+- DECISION_LOG.md — this entry
+- `lib/primitives/skip-and-fulfill.ts` — cascade-skip forward on Assembly
+- `spec/project_view_spec.md` — wording corrected
+
+---
+
 ## Entry 30 — Batch demand derived on read, not from stored totalQuantity (2026-12-07)
 
 **Decision (consultant, consistent with Entry 17 / batch priority pattern):** `ProductionBatch.totalQuantity` is authoritative-stored (batching service writes it on membership changes), but it is NOT used as demand by primitives. Demand is derived on-read via `deriveBatchDemand` (sum of non-Cancelled member quantities), making demand computation immune to stale `totalQuantity` when a member is cancelled without decrementing the stored column.

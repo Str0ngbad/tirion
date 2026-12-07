@@ -17,7 +17,7 @@ import { buildDistributionProcess } from "./process-builders/distribution";
 import { fetchMachineHistory } from "@/lib/queries/machine-history";
 import type { BatchDetail, DetailRoutingStep } from "./types";
 import { Prisma } from "@prisma/client";
-import { deriveBatchPriority, deriveBatchDueDate } from "@/lib/work-orders/priority";
+import { deriveBatchPriority, deriveBatchDueDate, deriveBatchDemand } from "@/lib/work-orders/priority";
 
 const PURCHASE_CODE = "PURCHASE";
 const RECEIVE_CODE = "RECEIVE";
@@ -147,7 +147,7 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
         blankLength: batch.part.blankLength,
         materialCost: batch.part.partCost,
         costUpdatedAt: batch.part.partCostUpdatedAt,
-        demandQty: batch.totalQuantity,
+        demandQty: deriveBatchDemand(batch.memberWOs),
         plannedQty: batch.plannedQuantity ?? totalDemand,
       })
     : undefined;
