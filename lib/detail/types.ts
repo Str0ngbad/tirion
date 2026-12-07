@@ -298,7 +298,6 @@ export type ReleasedAllocationEntry = {
   supplyOrderId: number;
   vendorName: string | null;
   allocatedQty: Decimal;
-  processName: string | null;
 };
 
 export type BatchWOLayerData = {

@@ -34,6 +34,7 @@ import {
   StepNotRollbackTargetError,
   ParentAssemblyCompleteError,
   RollbackBatchMembersDivergedError,
+  ReceiptReversalInconsistentError,
 } from "@/lib/errors/rollback-errors";
 import { Prisma } from "@prisma/client";
 
@@ -338,8 +339,7 @@ describe.skipIf(SKIP)("routing rollback — integration", () => {
 
     const so = await createSupplyOrder({ vendorId, lines: [{ orderedQty: 5, receivedQty: 3 }] });
     const lineId = so.lines[0]!.supplyOrderLineId;
-    // Active allocation (not released) — PURCHASE was completed, RECEIVE was completed.
-    // Rolling back RECEIVE should reduce receivedQty by allocatedQty.
+    // Active allocation — RECEIVE step completedQty=1 is what gets subtracted.
     await allocate(wo.workOrderId, lineId, 1);
 
     const receiveStepId = await getStepId(wo.workOrderId, "RECEIVE");
@@ -352,8 +352,159 @@ describe.skipIf(SKIP)("routing rollback — integration", () => {
     });
 
     const updatedLine = await prisma.supplyOrderLine.findUniqueOrThrow({ where: { supplyOrderLineId: lineId } });
-    // receivedQty should be reduced by allocatedQty (1): 3 - 1 = 2
+    // RECEIVE step completedQty was 1; receivedQty reduces: 3 - 1 = 2
     expect(Number(updatedLine.receivedQty)).toBe(2);
+  });
+
+  test("short receipt of 8 against allocation 10: rollback reduces line receivedQty by 8", async () => {
+    const project = await createProject(adminUserId);
+    const part = await createPart({ processCodes: ["PURCHASE", "RECEIVE", "MACHINE"] });
+    const wo = await createWorkOrder({
+      part,
+      project,
+      status: "Open",
+      stepStates: {
+        PURCHASE: { state: "Complete", completedQty: 10 },
+        // Short receive: completedQty=8 (what was actually received), not 10
+        RECEIVE: { state: "Complete", completedQty: 8 },
+        MACHINE: { state: "Ready" },
+      },
+    });
+
+    // SO line has orderedQty=10, receivedQty=8 (a short receipt was recorded)
+    const so = await createSupplyOrder({ vendorId, lines: [{ orderedQty: 10, receivedQty: 8 }] });
+    const lineId = so.lines[0]!.supplyOrderLineId;
+    await allocate(wo.workOrderId, lineId, 10);
+
+    const receiveStepId = await getStepId(wo.workOrderId, "RECEIVE");
+
+    await rollbackToStep({
+      workOrderId: wo.workOrderId,
+      targetStepId: receiveStepId,
+      note: "rollback short receive",
+      userId: adminUserId,
+    });
+
+    const updatedLine = await prisma.supplyOrderLine.findUniqueOrThrow({ where: { supplyOrderLineId: lineId } });
+    // RECEIVE step completedQty was 8; receivedQty reduces: 8 - 8 = 0
+    expect(Number(updatedLine.receivedQty)).toBe(0);
+    // SO status should revert to Ordered (receivedQty now 0)
+    const updatedSo = await prisma.supplyOrder.findUniqueOrThrow({ where: { supplyOrderId: so.supplyOrderId } });
+    expect(updatedSo.status).toBe("Ordered");
+  });
+
+  test("Closed SO line reverts to PartialReceived status after receive-only rollback", async () => {
+    const project = await createProject(adminUserId);
+    const part = await createPart({ processCodes: ["PURCHASE", "RECEIVE", "MACHINE"] });
+    const wo = await createWorkOrder({
+      part,
+      project,
+      status: "Open",
+      stepStates: {
+        PURCHASE: { state: "Complete", completedQty: 10 },
+        // Full receipt: completedQty matches orderedQty
+        RECEIVE: { state: "Complete", completedQty: 10 },
+        MACHINE: { state: "Ready" },
+      },
+    });
+
+    // SO is Closed: receivedQty == orderedQty
+    const so = await createSupplyOrder({ vendorId, lines: [{ orderedQty: 10, receivedQty: 10 }] });
+    await prisma.supplyOrder.update({ where: { supplyOrderId: so.supplyOrderId }, data: { status: "Closed" } });
+    const lineId = so.lines[0]!.supplyOrderLineId;
+    await allocate(wo.workOrderId, lineId, 10);
+
+    const receiveStepId = await getStepId(wo.workOrderId, "RECEIVE");
+
+    await rollbackToStep({
+      workOrderId: wo.workOrderId,
+      targetStepId: receiveStepId,
+      note: "rollback full receive",
+      userId: adminUserId,
+    });
+
+    const updatedLine = await prisma.supplyOrderLine.findUniqueOrThrow({ where: { supplyOrderLineId: lineId } });
+    // 10 - 10 = 0; SO status should be Ordered
+    expect(Number(updatedLine.receivedQty)).toBe(0);
+    const updatedSo = await prisma.supplyOrder.findUniqueOrThrow({ where: { supplyOrderId: so.supplyOrderId } });
+    expect(updatedSo.status).toBe("Ordered");
+  });
+
+  test("audit entry contains lineAdjustments for receive-only rollback", async () => {
+    const project = await createProject(adminUserId);
+    const part = await createPart({ processCodes: ["PURCHASE", "RECEIVE", "MACHINE"] });
+    const wo = await createWorkOrder({
+      part,
+      project,
+      status: "Open",
+      stepStates: {
+        PURCHASE: { state: "Complete", completedQty: 5 },
+        RECEIVE: { state: "Complete", completedQty: 5 },
+        MACHINE: { state: "Ready" },
+      },
+    });
+
+    const so = await createSupplyOrder({ vendorId, lines: [{ orderedQty: 5, receivedQty: 5 }] });
+    const lineId = so.lines[0]!.supplyOrderLineId;
+    await allocate(wo.workOrderId, lineId, 5);
+
+    const receiveStepId = await getStepId(wo.workOrderId, "RECEIVE");
+
+    await rollbackToStep({
+      workOrderId: wo.workOrderId,
+      targetStepId: receiveStepId,
+      note: "rollback for audit check",
+      userId: adminUserId,
+    });
+
+    const auditAction = await prisma.auditAction.findUniqueOrThrow({ where: { actionName: "RoutingRollback" } });
+    const entry = await prisma.auditLog.findFirstOrThrow({
+      where: { auditActionId: auditAction.auditActionId, entityId: wo.workOrderId },
+      orderBy: { timestamp: "desc" },
+    });
+
+    const newValue = entry.newValue as Record<string, unknown>;
+    expect(newValue.lineAdjustments).toBeDefined();
+    const adjustments = newValue.lineAdjustments as Array<{ supplyOrderLineId: number; receiptQtyReversed: string }>;
+    expect(adjustments).toHaveLength(1);
+    expect(adjustments[0]!.supplyOrderLineId).toBe(lineId);
+    expect(adjustments[0]!.receiptQtyReversed).toBe("5");
+  });
+
+  test("inconsistent records (line.receivedQty < completedQty) → 409 RECEIPT_REVERSAL_INCONSISTENT, no writes", async () => {
+    const project = await createProject(adminUserId);
+    const part = await createPart({ processCodes: ["PURCHASE", "RECEIVE", "MACHINE"] });
+    const wo = await createWorkOrder({
+      part,
+      project,
+      status: "Open",
+      stepStates: {
+        PURCHASE: { state: "Complete", completedQty: 10 },
+        // Step says 10 received, but SO line only has 5 — inconsistent
+        RECEIVE: { state: "Complete", completedQty: 10 },
+        MACHINE: { state: "Ready" },
+      },
+    });
+
+    // SO line receivedQty=5 but step completedQty=10 — inconsistent
+    const so = await createSupplyOrder({ vendorId, lines: [{ orderedQty: 10, receivedQty: 5 }] });
+    const lineId = so.lines[0]!.supplyOrderLineId;
+    await allocate(wo.workOrderId, lineId, 10);
+
+    const receiveStepId = await getStepId(wo.workOrderId, "RECEIVE");
+
+    await expect(
+      rollbackToStep({
+        workOrderId: wo.workOrderId,
+        targetStepId: receiveStepId,
+        note: "should fail",
+        userId: adminUserId,
+      })
+    ).rejects.toThrow(ReceiptReversalInconsistentError);
+
+    // Nothing written: line receivedQty unchanged
+    const line = await prisma.supplyOrderLine.findUniqueOrThrow({ where: { supplyOrderLineId: lineId } });
+    expect(Number(line.receivedQty)).toBe(5);
   });
 
   // ─── Parent Assembly: Complete → 409 ─────────────────────────────────────────
