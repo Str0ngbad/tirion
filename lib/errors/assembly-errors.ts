@@ -77,15 +77,3 @@ export class AssemblerReviewFlagWrongWorkOrderError extends DomainError {
     this.details = { flagId, workOrderId };
   }
 }
-
-// Phase 9: wire blocker creation — see BLOCKER_SEAMS.md
-export class AssemblyBlockerCreationNotAvailableError extends DomainError {
-  readonly statusCode = 501;
-  readonly errorCode = "NOT_IMPLEMENTED";
-  readonly details: Record<string, unknown>;
-
-  constructor(workOrderId: number) {
-    super(`Blocker creation not yet available (Phase 9) for assembly work order ${workOrderId}`);
-    this.details = { workOrderId, seam: "BLOCKER_SEAMS.md" };
-  }
-}

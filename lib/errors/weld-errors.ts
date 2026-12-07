@@ -32,15 +32,3 @@ export class WeldStepNotInStateError extends DomainError {
     this.details = { workOrderId, state, expected };
   }
 }
-
-// Phase 9: wire blocker creation — see BLOCKER_SEAMS.md
-export class WeldBlockerCreationNotAvailableError extends DomainError {
-  readonly statusCode = 501;
-  readonly errorCode = "NOT_IMPLEMENTED";
-  readonly details: Record<string, unknown>;
-
-  constructor(workOrderId: number) {
-    super(`Blocker creation not yet available (Phase 9) for weld work order ${workOrderId}`);
-    this.details = { workOrderId, seam: "BLOCKER_SEAMS.md" };
-  }
-}

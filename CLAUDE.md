@@ -66,6 +66,8 @@ After any build task, the coding agent's report must contain, in order:
 7. **STOP triggers encountered** (if any): schema/services don't support the prompt's intent; intent is ambiguous or self-contradictory; edit would change a locked invariant (e.g., a new StepState); scope would exceed the authorized files; about to create a reusable asset that may already exist; cannot locate source material that should exist. Full escalation model: SOP §7.
 8. **Re-attach for review:** list every repo-relative path this cycle **wrote** (not files merely read for grounding), plus hook-regenerated artifacts in a parenthetical — e.g. `SOP.md, CLAUDE.md (+ project_manifest.md, project_tracker.md)`. This is the consultant's refresh list; the report is incomplete without it.
 
+**Before writing the final report:** re-read the prompt's numbered items and run `git diff main...<branch>` to verify every item either landed as a file change or is explicitly noted as not done. Never reconstruct the diff from memory — read it.
+
 ---
 
 ## Tech Stack

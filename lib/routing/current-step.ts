@@ -21,6 +21,9 @@ export type CurrentStepInfo = {
   subStatusId: number | null;
   subStatusName: string | null;
   subStatusNote: string | null;
+  /** Partial completedQty already recorded on this step; null if none. */
+  completedQty: number | null;
+  scrapQty: number | null;
 };
 
 const TERMINAL_STATES = new Set<StepState>(["Complete", "Skipped"]);
@@ -30,6 +33,8 @@ type StepLike = {
   stepIndex: number;
   state: StepState;
   subStatusNote: string | null;
+  completedQty: { toNumber(): number } | null;
+  scrapQty: { toNumber(): number } | null;
   processType: { processTypeId: number; processCode: string; processName: string };
   subStatus: { processTypeSubStatusId: number; subStatusName: string } | null;
 };
@@ -57,6 +62,8 @@ export function buildCurrentStep(steps: readonly StepLike[]): CurrentStepInfo | 
     subStatusId: step.subStatus?.processTypeSubStatusId ?? null,
     subStatusName: step.subStatus?.subStatusName ?? null,
     subStatusNote: step.subStatusNote,
+    completedQty: step.completedQty != null ? step.completedQty.toNumber() : null,
+    scrapQty: step.scrapQty != null ? step.scrapQty.toNumber() : null,
   };
 }
 
@@ -85,5 +92,7 @@ export function buildActiveStep(steps: readonly StepLike[]): CurrentStepInfo | n
     subStatusId: step.subStatus?.processTypeSubStatusId ?? null,
     subStatusName: step.subStatus?.subStatusName ?? null,
     subStatusNote: step.subStatusNote,
+    completedQty: step.completedQty != null ? step.completedQty.toNumber() : null,
+    scrapQty: step.scrapQty != null ? step.scrapQty.toNumber() : null,
   };
 }

@@ -11,8 +11,17 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 export type StepQuantityVariant = "complete" | "send" | "receive";
+export type ShortfallCategory = "Local" | "Escalated";
 
 type VariantConfig = {
   title: string;
@@ -36,7 +45,7 @@ function getConfig(variant: StepQuantityVariant, processName: string, demand: nu
           label: "Good qty",
           defaultValue: demand,
           min: 0,
-          validate: (v, d) => v < d ? `Good qty must be ≥ demand (${d})` : null,
+          validate: () => null, // shortfall allowed; handled separately
         },
         {
           name: "scrapQty",
@@ -91,7 +100,13 @@ type Props = {
   demand: number;
   /** sentQty for receive variant: defaults to this if set, blocks submission below it */
   sentQty?: number | null;
-  onConfirm: (values: Record<string, number>) => void;
+  /** Previously recorded partial (shortfall hold already in place) */
+  stepCompletedQty?: number | null;
+  stepScrapQty?: number | null;
+  onConfirm: (
+    values: Record<string, number>,
+    shortfall?: { note: string; category: ShortfallCategory | null },
+  ) => void;
   isPending?: boolean;
 };
 
@@ -102,6 +117,8 @@ export function StepQuantityDialog({
   processName,
   demand,
   sentQty,
+  stepCompletedQty,
+  stepScrapQty,
   onConfirm,
   isPending,
 }: Props) {
@@ -110,11 +127,15 @@ export function StepQuantityDialog({
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(config.fields.map((f) => [f.name, String(f.defaultValue)]))
   );
+  const [shortfallNote, setShortfallNote] = useState("");
+  const [shortfallCategory, setShortfallCategory] = useState<ShortfallCategory | null>(null);
 
   // Reset to defaults when dialog opens
   const handleOpenChange = (val: boolean) => {
     if (val) {
       setValues(Object.fromEntries(config.fields.map((f) => [f.name, String(f.defaultValue)])));
+      setShortfallNote("");
+      setShortfallCategory(null);
     }
     onOpenChange(val);
   };
@@ -124,7 +145,14 @@ export function StepQuantityDialog({
     const n = parseFloat(values[f.name] ?? "");
     errors[f.name] = isNaN(n) ? "Must be a number" : f.validate(n, demand);
   }
-  const hasErrors = Object.values(errors).some(Boolean);
+  const hasFieldErrors = Object.values(errors).some(Boolean);
+
+  // Shortfall mode: complete variant with goodQty < demand
+  const goodQty = variant === "complete" ? parseFloat(values["goodQty"] ?? "") : NaN;
+  const isShortfall = variant === "complete" && !isNaN(goodQty) && goodQty < demand;
+  const shortfallNoteError = isShortfall && !shortfallNote.trim() ? "Note is required for a shortfall hold" : null;
+
+  const hasErrors = hasFieldErrors || !!shortfallNoteError;
 
   function handleConfirm() {
     if (hasErrors) return;
@@ -132,12 +160,21 @@ export function StepQuantityDialog({
     for (const f of config.fields) {
       parsed[f.name] = parseFloat(values[f.name] ?? "");
     }
-    onConfirm(parsed);
+    if (isShortfall) {
+      onConfirm(parsed, { note: shortfallNote.trim(), category: shortfallCategory });
+    } else {
+      onConfirm(parsed);
+    }
   }
+
+  const hasPreviousPartial =
+    variant === "complete" &&
+    stepCompletedQty != null &&
+    stepCompletedQty > 0;
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-[320px]">
+      <DialogContent className="sm:max-w-[340px]">
         <DialogHeader>
           <DialogTitle>{config.title}</DialogTitle>
         </DialogHeader>
@@ -159,13 +196,71 @@ export function StepQuantityDialog({
               )}
             </div>
           ))}
+
+          {isShortfall && (
+            <div className="rounded-md border border-amber-400/60 bg-amber-50 dark:bg-amber-950/20 p-3 space-y-3">
+              <p className="text-xs text-amber-700 dark:text-amber-400">
+                Good qty is below demand ({demand}). This step will be held as a shortfall blocker.
+              </p>
+              <div className="space-y-1">
+                <Label htmlFor="shortfall-note" className="text-xs">
+                  Blocker note <span className="text-destructive">*</span>
+                </Label>
+                <Textarea
+                  id="shortfall-note"
+                  className="h-20 text-sm resize-none"
+                  placeholder="Describe the shortfall reason…"
+                  value={shortfallNote}
+                  onChange={(e) => setShortfallNote(e.target.value)}
+                />
+                {shortfallNoteError && (
+                  <p className="text-xs text-destructive">{shortfallNoteError}</p>
+                )}
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="shortfall-category" className="text-xs">Category</Label>
+                <Select
+                  value={shortfallCategory ?? "__none__"}
+                  onValueChange={(v) =>
+                    setShortfallCategory(v === "__none__" ? null : (v as ShortfallCategory))
+                  }
+                >
+                  <SelectTrigger id="shortfall-category" className="h-8 text-sm">
+                    <SelectValue placeholder="Select category…" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">No category</SelectItem>
+                    <SelectItem value="Local">Local</SelectItem>
+                    <SelectItem value="Escalated">Escalated</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          )}
+
+          {hasPreviousPartial && (
+            <div className="rounded-md border border-muted bg-muted/40 px-3 py-2 space-y-1">
+              <p className="text-xs font-medium text-muted-foreground">Previously recorded</p>
+              <div className="flex gap-4 text-xs tabular-nums">
+                <span>Good: <span className="font-medium">{stepCompletedQty}</span></span>
+                {stepScrapQty != null && stepScrapQty > 0 && (
+                  <span>Scrap: <span className="font-medium">{stepScrapQty}</span></span>
+                )}
+              </div>
+            </div>
+          )}
         </div>
         <DialogFooter>
           <Button variant="outline" size="sm" onClick={() => onOpenChange(false)} disabled={isPending}>
             Cancel
           </Button>
-          <Button size="sm" onClick={handleConfirm} disabled={hasErrors || isPending}>
-            {isPending ? "Saving…" : "Confirm"}
+          <Button
+            size="sm"
+            onClick={handleConfirm}
+            disabled={hasErrors || isPending}
+            variant={isShortfall ? "secondary" : "default"}
+          >
+            {isPending ? "Saving…" : isShortfall ? "Hold with shortfall" : "Confirm"}
           </Button>
         </DialogFooter>
       </DialogContent>
