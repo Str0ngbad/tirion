@@ -6,7 +6,7 @@ export default defineConfig({
     include: ["tests/**/*.test.ts"],
 
     // Runs once in the main vitest process before any workers start.
-    // Acquires a PostgreSQL advisory lock so concurrent test runs fail fast
+    // Acquires a file-based PID lock so concurrent test runs fail fast
     // instead of racing on the shared Neon test branch (FINDINGS_LOG: flaky FK).
     globalSetup: ["tests/integration/_harness/global-setup.ts"],
 
