@@ -1,4 +1,5 @@
 export { DomainError } from "@/lib/errors/base";
+export { StateConcurrentlyChangedError } from "@/lib/errors/concurrent-errors";
 export {
   VendorNotFoundError,
   VendorAlreadyActiveError,

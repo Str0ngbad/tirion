@@ -207,7 +207,7 @@ describe("getReceivingViewData", () => {
   });
 
   it("deduplicates SO headers when batch members share the same SO", async () => {
-    const sharedBatch = { batchId: 5, plannedQuantity: null, totalQuantity: new Prisma.Decimal(10), priority: null, dueDate: null };
+    const sharedBatch = { batchId: 5, plannedQuantity: null, memberWOs: [{ quantity: new Prisma.Decimal(5), status: "Open" }, { quantity: new Prisma.Decimal(5), status: "Open" }], priority: null, dueDate: null };
     const batchMember1 = makeViewWO({ workOrderId: 1, batchId: 5, batch: sharedBatch });
     const batchMember2 = { ...makeViewWO({ workOrderId: 2, batchId: 5, batch: sharedBatch }), supplyOrderAllocations: batchMember1.supplyOrderAllocations };
     mockPrisma.workOrder.findMany.mockResolvedValue([batchMember1, batchMember2]);
@@ -238,7 +238,7 @@ describe("getReceivingViewData", () => {
   });
 
   it("uses batch.plannedQuantity as quantity when batch has an overage planned", async () => {
-    const batch = { batchId: 7, plannedQuantity: new Prisma.Decimal(12), totalQuantity: new Prisma.Decimal(10), priority: null, dueDate: null };
+    const batch = { batchId: 7, plannedQuantity: new Prisma.Decimal(12), memberWOs: [{ quantity: new Prisma.Decimal(5), status: "Open" }, { quantity: new Prisma.Decimal(5), status: "Open" }], priority: null, dueDate: null };
     const batchMember1 = makeViewWO({ workOrderId: 1, batchId: 7, batch, quantity: new Prisma.Decimal(5) });
     const batchMember2 = makeViewWO({ workOrderId: 2, batchId: 7, batch, quantity: new Prisma.Decimal(5) });
     mockPrisma.workOrder.findMany.mockResolvedValue([batchMember1, batchMember2]);
@@ -247,8 +247,8 @@ describe("getReceivingViewData", () => {
     expect(result.rows[0]!.quantity.toString()).toBe("12");
   });
 
-  it("falls back to totalQuantity as batch quantity when no batch plannedQuantity", async () => {
-    const batch = { batchId: 7, plannedQuantity: null, totalQuantity: new Prisma.Decimal(10), priority: null, dueDate: null };
+  it("falls back to deriveBatchDemand (active member sum) when no batch plannedQuantity", async () => {
+    const batch = { batchId: 7, plannedQuantity: null, memberWOs: [{ quantity: new Prisma.Decimal(5), status: "Open" }, { quantity: new Prisma.Decimal(5), status: "Open" }], priority: null, dueDate: null };
     const batchMember1 = makeViewWO({ workOrderId: 1, batchId: 7, batch, quantity: new Prisma.Decimal(5) });
     const batchMember2 = makeViewWO({ workOrderId: 2, batchId: 7, batch, quantity: new Prisma.Decimal(5) });
     mockPrisma.workOrder.findMany.mockResolvedValue([batchMember1, batchMember2]);

@@ -317,7 +317,7 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
       partId: batch.partId,
       partNumber: batch.part.partNumber,
       partName: batch.part.partName,
-      totalQuantity: batch.totalQuantity,
+      totalQuantity: deriveBatchDemand(batch.memberWOs),
       plannedQuantity: batch.plannedQuantity,
       // ProductionBatch.priority and .dueDate are stored columns that are never
       // written — batch priority/dueDate are always derived from members (DECISION_LOG Entry 14).

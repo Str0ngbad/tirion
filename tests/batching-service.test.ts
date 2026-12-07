@@ -217,11 +217,11 @@ describe("updatePlannedQty", () => {
     );
   });
 
-  it("throws BatchEligibilityError when plannedQty < totalQuantity (BL-9)", async () => {
+  it("throws BatchEligibilityError when plannedQty < active demand (BL-9)", async () => {
     const { updatePlannedQty } = await import("@/lib/batching/service");
     mockPrisma.productionBatch.findUnique.mockResolvedValueOnce({
       batchId: 1,
-      totalQuantity: new Decimal(20),
+      memberWOs: [{ quantity: new Decimal(10), status: "Open" }, { quantity: new Decimal(10), status: "Open" }],
       plannedQuantity: null,
     });
 

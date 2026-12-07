@@ -61,7 +61,7 @@ export async function recordLoss(input: RecordLossInput): Promise<RecordLossResu
         orderBy: { stepIndex: "asc" },
         include: { processType: { select: { processCode: true, processName: true } } },
       },
-      batch: { select: { batchId: true, totalQuantity: true } },
+      batch: { select: { batchId: true } },
     },
   });
   if (!wo) throw new LossWorkOrderNotFoundError(workOrderId);

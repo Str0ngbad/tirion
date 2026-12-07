@@ -339,7 +339,6 @@ export async function getPurchasingViewData(): Promise<PurchasingRow[]> {
         select: {
           batchId: true,
           plannedQuantity: true,
-          totalQuantity: true,
           priority: true,
           dueDate: true,
         },

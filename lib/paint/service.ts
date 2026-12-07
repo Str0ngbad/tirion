@@ -46,7 +46,7 @@ export async function getPaintViewData(): Promise<PaintRow[]> {
         },
       },
       project: { select: { projectNumber: true, projectId: true, color: true } },
-      batch: { select: { batchId: true, plannedQuantity: true, totalQuantity: true } },
+      batch: { select: { batchId: true, plannedQuantity: true, memberWOs: { select: { quantity: true, status: true } } } },
       steps: {
         include: {
           processType: { select: { processCode: true, processName: true } },

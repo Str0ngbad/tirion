@@ -1,8 +1,11 @@
 import { Prisma } from "@prisma/client";
+import { deriveBatchDemand } from "@/lib/work-orders/priority";
+
+type BatchMemberShape = { quantity: Prisma.Decimal; status: string };
 
 type BatchShape = {
   plannedQuantity: Prisma.Decimal | null;
-  totalQuantity: Prisma.Decimal;
+  memberWOs: BatchMemberShape[];
 };
 
 type WOShape = {
@@ -13,7 +16,7 @@ type WOShape = {
 
 /**
  * Returns the operative "intended run" quantity for a Production Row.
- *   batched   → batch.plannedQuantity ?? batch.totalQuantity
+ *   batched   → batch.plannedQuantity ?? deriveBatchDemand(batch.memberWOs)
  *   standalone → wo.plannedQuantity   ?? wo.quantity
  *
  * Wired into all production lenses (purchasing, receiving, machining, blacken,
@@ -25,7 +28,7 @@ export function effectivePlanned(
   batch: BatchShape | null
 ): Prisma.Decimal {
   if (batch !== null) {
-    return batch.plannedQuantity ?? batch.totalQuantity;
+    return batch.plannedQuantity ?? deriveBatchDemand(batch.memberWOs);
   }
   return wo.plannedQuantity ?? wo.quantity;
 }

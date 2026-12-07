@@ -18,6 +18,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
 import { recomputeAssemblyFirstStepReadiness } from "@/lib/work-orders/step-completion";
+import { StateConcurrentlyChangedError } from "@/lib/errors/concurrent-errors";
 import {
   BlockerAlreadyOpenError,
   BatchMembersDivergedError,
@@ -241,16 +242,17 @@ export async function rollbackToStep(input: RollbackInput): Promise<RollbackResu
         }
       }
 
-      // If the WO was Complete, reopen it.
+      // If the WO was Complete, reopen it (compare-and-set: guard against concurrent change).
       const memberWo = await tx.workOrder.findUniqueOrThrow({
         where: { workOrderId: memberWoId },
         select: { status: true },
       });
       if (memberWo.status === "Complete") {
-        await tx.workOrder.update({
-          where: { workOrderId: memberWoId },
+        const rollbackUpdated = await tx.workOrder.updateMany({
+          where: { workOrderId: memberWoId, status: "Complete" },
           data: { status: "Open" },
         });
+        if (rollbackUpdated.count === 0) throw new StateConcurrentlyChangedError(memberWoId, "Complete");
         if (memberWoId === workOrderId) woReopened = true;
       }
 

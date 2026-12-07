@@ -24,6 +24,7 @@ import {
   ReturnToStockWONotFoundError,
   ReturnToStockIneligibleStatusError,
 } from "@/lib/errors/return-to-stock-errors";
+import { StateConcurrentlyChangedError } from "@/lib/errors/concurrent-errors";
 import { ParentAssemblyCompleteError } from "@/lib/errors/rollback-errors";
 import { cancelSubtreeBottomUp } from "@/lib/primitives/cancel";
 import { recomputeAssemblyFirstStepReadiness } from "@/lib/work-orders/step-completion";
@@ -245,7 +246,11 @@ export async function returnToStock(input: ReturnToStockInput): Promise<ReturnTo
         where: { workOrderId },
         data: { state: "Waiting", ...STEP_CLEAR_DATA },
       });
-      await tx.workOrder.update({ where: { workOrderId }, data: { status: "Open" } });
+      const rtsUpdated = await tx.workOrder.updateMany({
+        where: { workOrderId, status: "Complete" },
+        data: { status: "Open" },
+      });
+      if (rtsUpdated.count === 0) throw new StateConcurrentlyChangedError(workOrderId, "Complete");
       allReopenedIds.push(workOrderId);
 
       // Soft-release active allocations on all reopened WOs

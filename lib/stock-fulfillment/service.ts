@@ -10,6 +10,7 @@ import {
   DescendantCompleteError,
   ReconcileStockError,
 } from "@/lib/errors/stock-fulfillment-errors";
+import { StateConcurrentlyChangedError } from "@/lib/errors/concurrent-errors";
 import type { CandidateWO, ProjectStats, SfViewData } from "./types";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -419,15 +420,16 @@ export async function fulfillFromStock(
       const newStockCount = partRow.stockCount ?? new Prisma.Decimal(0);
       const prevStockCount = newStockCount.plus(wo.quantity);
 
-      // b+c+d. Stamp reviewedAt, skip steps, set WO Complete.
+      // b+c+d. Stamp reviewedAt, skip steps, set WO Complete (CAS: guard concurrent change).
       await tx.workOrderStep.updateMany({
         where: { workOrderId },
         data: { state: "Skipped" },
       });
-      await tx.workOrder.update({
-        where: { workOrderId },
+      const sfUpdated = await tx.workOrder.updateMany({
+        where: { workOrderId, status: "Unreleased" },
         data: { status: "Complete", stockFulfillmentReviewedAt: now },
       });
+      if (sfUpdated.count === 0) throw new StateConcurrentlyChangedError(workOrderId, "Unreleased");
 
       // e. Assembly cascade.
       const cascadedWoIds: number[] = [];

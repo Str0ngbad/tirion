@@ -4,6 +4,7 @@
  */
 
 import { describe, it, expect } from "vitest";
+import { Prisma } from "@prisma/client";
 import { buildOperationsRows } from "@/lib/operations-view/service";
 import type { ManagementWORow, ManagementWoLookups } from "@/lib/management-views/wo-rows";
 
@@ -86,7 +87,7 @@ function makeWo(
     vendorOverrideId: null,
     vendorOverride: null,
     batch: batchId != null
-      ? { batchId, plannedQuantity: null, totalQuantity: { toNumber: () => quantity, toString: () => String(quantity) } as any }
+      ? { batchId, plannedQuantity: null, memberWOs: [{ quantity: new Prisma.Decimal(quantity), status: "Open" }] }
       : null,
     steps: woSteps,
     supplyOrderAllocations: [],

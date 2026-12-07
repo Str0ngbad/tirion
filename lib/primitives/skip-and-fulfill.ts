@@ -21,6 +21,7 @@ import {
   SkipAndFulfillIneligibleStatusError,
   CompleteDescendantsBlockSkipError,
 } from "@/lib/errors/skip-and-fulfill-errors";
+import { StateConcurrentlyChangedError } from "@/lib/errors/concurrent-errors";
 import { InsufficientStockError } from "@/lib/errors/stock-fulfillment-errors";
 import { recomputeAssemblyFirstStepReadiness } from "@/lib/work-orders/step-completion";
 import { getDescendantIds } from "@/lib/work-orders/hierarchy";
@@ -175,11 +176,12 @@ export async function skipAndFulfill(input: SkipAndFulfillInput): Promise<SkipAn
       stepsSkipped += rootSteps.length;
     }
 
-    // d. Set WO → Complete
-    await tx.workOrder.update({
-      where: { workOrderId },
+    // d. Set WO → Complete (compare-and-set: guard against concurrent state change)
+    const safUpdated = await tx.workOrder.updateMany({
+      where: { workOrderId, status: "Open" },
       data: { status: "Complete", stockFulfillmentReviewedAt: now },
     });
+    if (safUpdated.count === 0) throw new StateConcurrentlyChangedError(workOrderId, "Open");
 
     // e. Assembly cascade: non-Complete descendants → all steps Skipped, WO Complete
     if (wo.part.partType === "Assembly") {

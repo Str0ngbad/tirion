@@ -135,7 +135,6 @@ export async function getBatchingViewData(): Promise<BatchingViewData> {
       batch: {
         select: {
           batchId: true,
-          totalQuantity: true,
           plannedQuantity: true,
           memberWOs: { select: { quantity: true, status: true } },
         },
@@ -457,7 +456,6 @@ export async function confirmDraft(
             select: {
               batchId: true,
               partId: true,
-              totalQuantity: true,
               plannedQuantity: true,
               memberWOs: { select: { quantity: true, status: true } },
             },
@@ -475,7 +473,7 @@ export async function confirmDraft(
             );
           }
 
-          const newTotal = new Prisma.Decimal(batch.totalQuantity).plus(totalDemand);
+          const newTotal = deriveBatchDemand(batch.memberWOs).plus(totalDemand);
           await tx.productionBatch.update({
             where: { batchId: targetBatchId },
             data: { totalQuantity: newTotal },
@@ -619,18 +617,19 @@ export async function updatePlannedQty(
 ): Promise<void> {
   const batch = await prisma.productionBatch.findUnique({
     where: { batchId },
-    select: { batchId: true, totalQuantity: true, plannedQuantity: true },
+    select: { batchId: true, plannedQuantity: true, memberWOs: { select: { quantity: true, status: true } } },
   });
   if (!batch) throw new BatchNotFoundError(batchId);
 
+  const activeDemand = deriveBatchDemand(batch.memberWOs);
   const newPlanned = new Prisma.Decimal(input.plannedQty);
-  if (newPlanned.lt(batch.totalQuantity)) {
+  if (newPlanned.lt(activeDemand)) {
     throw new BatchEligibilityError(
-      `plannedQty ${newPlanned} must be >= totalQuantity ${batch.totalQuantity}`,
+      `plannedQty ${newPlanned} must be >= active demand ${activeDemand}`,
       {
         batchId,
         plannedQty: newPlanned.toFixed(),
-        totalQuantity: batch.totalQuantity.toFixed(),
+        totalQuantity: activeDemand.toFixed(),
       }
     );
   }

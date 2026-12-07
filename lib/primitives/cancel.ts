@@ -22,6 +22,7 @@ import {
   CancelIneligibleStatusError,
   HasActiveDescendantsError,
 } from "@/lib/errors/cancel-errors";
+import { StateConcurrentlyChangedError } from "@/lib/errors/concurrent-errors";
 import { recomputeAssemblyFirstStepReadiness } from "@/lib/work-orders/step-completion";
 
 export type CancelWorkOrderInput = {
@@ -273,11 +274,12 @@ async function _cancelOne(
     }
   }
 
-  // 8. Set WO → Cancelled
-  await tx.workOrder.update({
-    where: { workOrderId },
+  // 8. Set WO → Cancelled (compare-and-set: guard against concurrent state change)
+  const cancelUpdated = await tx.workOrder.updateMany({
+    where: { workOrderId, status: wo.status },
     data: { status: "Cancelled" },
   });
+  if (cancelUpdated.count === 0) throw new StateConcurrentlyChangedError(workOrderId, wo.status);
 
   // 9. Write WOCancelled audit (WO-scoped)
   const auditEntry = await tx.auditLog.create({
