@@ -465,10 +465,17 @@ model SupplyOrderLineAllocation {
   workOrderId                 Int
   allocatedQty                Decimal
   notes                       String?
+  // Soft-release fields — set when a Rollback re-opens the Purchase step (Entry 25).
+  // All active-work queries filter releasedAt: null; released allocations appear in
+  // WO detail panel history and SO panel as a released row.
+  releasedAt                  DateTime?
+  releasedByUserId            Int?
+  releaseNote                 String?
 
   // Relations
   supplyOrderLine SupplyOrderLine @relation(fields: [supplyOrderLineId], references: [supplyOrderLineId])
   workOrder       WorkOrder       @relation(fields: [workOrderId], references: [workOrderId])
+  releasedBy      User?           @relation("AllocationReleasedBy", fields: [releasedByUserId], references: [userId])
 }
 
 model User {
@@ -496,6 +503,7 @@ model User {
   woNotesCreated       WorkOrderNote[]        @relation("WONoteCreatedBy")
   woNotesUpdated       WorkOrderNote[]        @relation("WONoteUpdatedBy")
   stepNotesCreated     WorkOrderStepNote[]    @relation("WorkOrderStepNoteCreatedBy")
+  allocationsReleased  SupplyOrderLineAllocation[] @relation("AllocationReleasedBy")
 }
 
 enum UserRole {

@@ -140,6 +140,10 @@ async function seedAuditActions() {
     { actionName: "BlockerPending", category: "Blocker", description: "Legacy alias — superseded by BlockerMarkedPending; kept for seed idempotency" },
     { actionName: "BlockerResolved", category: "Blocker", description: "Blocker resolved with type (Cleared, BatchAdjustment, RoutingRollback, WOSplit)" },
 
+    // Primitives (2)
+    { actionName: "RoutingRollback", category: "WO", description: "WO (or batch) rolled back to a prior step; downstream steps set Waiting and quantities cleared" },
+    { actionName: "AllocationReleased", category: "SupplyOrder", description: "SupplyOrderLineAllocation soft-released when a Purchase-reopening rollback occurs; SO itself is untouched" },
+
     // Project (10)
     { actionName: "ProjectCreated", category: "Project", description: "Draft Project created" },
     { actionName: "ProjectUpdated", category: "Project", description: "Draft Project metadata or top-level items edited" },
