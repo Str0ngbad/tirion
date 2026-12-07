@@ -1,0 +1,492 @@
+/**
+ * Routing Rollback primitive — WS3 Prompt 5a.
+ *
+ * rollbackToStep(input) moves a WO (or batch) backward to a chosen step:
+ *   - Target step becomes Ready; every later step becomes Waiting.
+ *   - Cleared step fields: completedQty, scrapQty, stagedAt/stagedByUserId,
+ *     startedAt, completedAt, subStatusId, subStatusNote (Entry 18 / clearing convention).
+ *   - WO transitions Complete → Open if necessary.
+ *   - Supply-order handling per DECISION_LOG Entry 25.
+ *   - Parent Assembly handling per DECISION_LOG Entry 24.
+ *   - ONE audit entry scoped to the operated-on entity (UR6).
+ *
+ * As blocker resolution: rollbackToStep also accepts an optional blockerId.
+ * When provided, the blocker is resolved with resolutionType=RoutingRollback
+ * in the same transaction.
+ */
+
+import { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/db/client";
+import { recomputeAssemblyFirstStepReadiness } from "@/lib/work-orders/step-completion";
+import {
+  BlockerAlreadyOpenError,
+  BatchMembersDivergedError,
+} from "@/lib/errors/blocker-errors";
+import {
+  RollbackWorkOrderNotFoundError,
+  RollbackStepNotFoundError,
+  StepNotRollbackTargetError,
+  ParentAssemblyCompleteError,
+  RollbackBatchMembersDivergedError,
+} from "@/lib/errors/rollback-errors";
+import {
+  BlockerNotFoundError,
+  BlockerResolvedError,
+} from "@/lib/errors/blocker-errors";
+
+// ─── Types ────────────────────────────────────────────────────────────────────
+
+export type RollbackInput = {
+  workOrderId: number;
+  targetStepId: number;
+  note: string;
+  userId: number;
+  /** When provided, resolve this blocker with RoutingRollback in the same tx. */
+  blockerId?: number;
+};
+
+export type RollbackResult = {
+  /** Number of steps set to Waiting. */
+  stepsCleared: number;
+  /** Whether the WO was transitioned from Complete → Open. */
+  woReopened: boolean;
+  /** Number of allocations soft-released. */
+  allocationsReleased: number;
+  /** WO note id written to parent (if parent started-state path). */
+  parentWoNoteId?: number;
+};
+
+// Step fields cleared on rollback (Entry 18 / clearing convention).
+const STEP_CLEAR_DATA = {
+  completedQty: null,
+  scrapQty: null,
+  sentQty: null,
+  stagedAt: null,
+  stagedByUserId: null,
+  startedAt: null,
+  completedAt: null,
+  subStatusId: null,
+  subStatusNote: null,
+};
+
+// ─── rollbackToStep ───────────────────────────────────────────────────────────
+
+export async function rollbackToStep(input: RollbackInput): Promise<RollbackResult> {
+  const { workOrderId, targetStepId, note, userId, blockerId } = input;
+
+  // 1. Load the WO with steps, batch membership, parent, allocations.
+  const wo = await prisma.workOrder.findUnique({
+    where: { workOrderId },
+    include: {
+      steps: { orderBy: { stepIndex: "asc" } },
+      part: { select: { partType: true } },
+      supplyOrderAllocations: {
+        where: { releasedAt: null },
+        include: {
+          supplyOrderLine: {
+            select: {
+              supplyOrderLineId: true,
+              supplyOrderId: true,
+              receivedQty: true,
+            },
+          },
+        },
+      },
+      parentWO: {
+        select: {
+          workOrderId: true,
+          status: true,
+          batchId: true,
+          steps: { orderBy: { stepIndex: "asc" }, select: { workOrderStepId: true, stepIndex: true, state: true } },
+        },
+      },
+    },
+  });
+  if (!wo) throw new RollbackWorkOrderNotFoundError(workOrderId);
+
+  // 2. Find the target step on this WO.
+  const targetStepMaybe = wo.steps.find((s) => s.workOrderStepId === targetStepId);
+  if (!targetStepMaybe) throw new RollbackStepNotFoundError(targetStepId);
+  const targetStep = targetStepMaybe;
+
+  // Target must be Complete, or the currently Blocked step (resetting a Blocked
+  // step clears its partial — distinct from Cleared resolution which keeps it).
+  // Skipped steps are not rollback targets.
+  const isValidTarget =
+    targetStep.state === "Complete" ||
+    (targetStep.state === "Blocked");
+  if (!isValidTarget) {
+    throw new StepNotRollbackTargetError(targetStepId, targetStep.state);
+  }
+
+  // 3. Identify which steps need to be cleared (target + all later steps).
+  const stepsToReset = wo.steps.filter((s) => s.stepIndex >= targetStep.stepIndex);
+  const stepsToWait = wo.steps.filter((s) => s.stepIndex > targetStep.stepIndex);
+
+  // 4. Parent Assembly guard (Entry 24).
+  const parentWO = wo.parentWO;
+  if (parentWO) {
+    // If parent is Complete or parent status is Complete, refuse.
+    if (parentWO.status === "Complete") {
+      throw new ParentAssemblyCompleteError(workOrderId, parentWO.workOrderId);
+    }
+    const parentFirstStep = parentWO.steps[0];
+    if (parentFirstStep?.state === "Complete") {
+      throw new ParentAssemblyCompleteError(workOrderId, parentWO.workOrderId);
+    }
+  }
+
+  // 5. Batch fan-out: determine members.
+  let batchMemberWoIds: number[] = [];
+  let isBatched = wo.batchId !== null;
+  if (isBatched) {
+    const members = await prisma.workOrder.findMany({
+      where: { batchId: wo.batchId!, status: { not: "Cancelled" } },
+      include: { steps: { orderBy: { stepIndex: "asc" } } },
+    });
+    batchMemberWoIds = members.map((m) => m.workOrderId);
+
+    // OD-9: all non-cancelled members must be at the same routing position as the
+    // triggering WO's target step index.
+    const diverged = members.flatMap((m) => {
+      const memberTarget = m.steps.find((s) => s.workOrderStepId === targetStepId);
+      // For batch rollback, we need each member to have a step at the same index.
+      const correspondingStep = m.steps.find((s) => s.stepIndex === targetStep.stepIndex);
+      if (!correspondingStep || correspondingStep.state !== targetStep.state) {
+        return [{
+          workOrderId: m.workOrderId,
+          stepIndex: correspondingStep?.stepIndex ?? -1,
+          state: correspondingStep?.state ?? "none",
+        }];
+      }
+      return [];
+    });
+    if (diverged.length > 0) {
+      throw new RollbackBatchMembersDivergedError(wo.batchId!, diverged);
+    }
+  }
+
+  // 6. Determine which process codes are "being reopened" (for SO handling).
+  //    Purchase code = "PURCHASE"; Receive code = "RECEIVE".
+  const targetAndLaterProcessCodes = new Set(
+    stepsToReset.map((s) => s.processTypeId.toString())
+  );
+
+  // We need process codes — load step details with process type for SO logic.
+  const stepDetails = await prisma.workOrderStep.findMany({
+    where: { workOrderId, workOrderStepId: { in: stepsToReset.map((s) => s.workOrderStepId) } },
+    include: { processType: { select: { processCode: true } } },
+  });
+  const reopenedCodes = new Set(stepDetails.map((s) => s.processType.processCode));
+
+  const reopensPurchase = reopenedCodes.has("PURCHASE");
+  const reopensReceiveOnly = !reopensPurchase && reopenedCodes.has("RECEIVE");
+
+  // 7. Load blocker if resolving.
+  let blockerRecord: import("@prisma/client").Blocker | null = null;
+  if (blockerId !== undefined) {
+    blockerRecord = await prisma.blocker.findUnique({ where: { blockerId } });
+    if (!blockerRecord) throw new BlockerNotFoundError(blockerId);
+    if (blockerRecord.resolvedAt !== null) throw new BlockerResolvedError(blockerId);
+  }
+
+  // 8. Load audit action ids.
+  const [rollbackAction, allocationReleasedAction, blockerResolvedAction] = await Promise.all([
+    prisma.auditAction.findUniqueOrThrow({ where: { actionName: "RoutingRollback" } }),
+    reopensPurchase
+      ? prisma.auditAction.findUniqueOrThrow({ where: { actionName: "AllocationReleased" } })
+      : Promise.resolve(null),
+    blockerId !== undefined
+      ? prisma.auditAction.findUniqueOrThrow({ where: { actionName: "BlockerResolved" } })
+      : Promise.resolve(null),
+  ]);
+
+  // 9. Execute in a transaction.
+  const result = await prisma.$transaction(async (tx) => {
+    let allocationsReleased = 0;
+    let stepsCleared = 0;
+    let woReopened = false;
+    let parentWoNoteId: number | undefined;
+
+    // Helper: reset steps on a single WO.
+    async function resetStepsForWo(memberWoId: number) {
+      // Load this member's steps at the target index and later.
+      const memberSteps = await tx.workOrderStep.findMany({
+        where: { workOrderId: memberWoId, stepIndex: { gte: targetStep.stepIndex } },
+        orderBy: { stepIndex: "asc" },
+      });
+
+      for (const step of memberSteps) {
+        if (step.stepIndex === targetStep.stepIndex) {
+          // Target step → Ready + clear fields.
+          await tx.workOrderStep.update({
+            where: { workOrderStepId: step.workOrderStepId },
+            data: { state: "Ready", ...STEP_CLEAR_DATA },
+          });
+        } else {
+          // Later steps → Waiting + clear fields.
+          await tx.workOrderStep.update({
+            where: { workOrderStepId: step.workOrderStepId },
+            data: { state: "Waiting", ...STEP_CLEAR_DATA },
+          });
+          stepsCleared++;
+        }
+      }
+
+      // If the WO was Complete, reopen it.
+      const memberWo = await tx.workOrder.findUniqueOrThrow({
+        where: { workOrderId: memberWoId },
+        select: { status: true },
+      });
+      if (memberWo.status === "Complete") {
+        await tx.workOrder.update({
+          where: { workOrderId: memberWoId },
+          data: { status: "Open" },
+        });
+        if (memberWoId === workOrderId) woReopened = true;
+      }
+    }
+
+    // Apply step resets to all members (or just the standalone WO).
+    const woIds = isBatched ? batchMemberWoIds : [workOrderId];
+    for (const id of woIds) {
+      await resetStepsForWo(id);
+    }
+
+    // Supply-order handling.
+    if (reopensPurchase) {
+      // Soft-release active allocations for each member WO.
+      const memberAllocations = await tx.supplyOrderLineAllocation.findMany({
+        where: { workOrderId: { in: woIds }, releasedAt: null },
+        include: {
+          supplyOrderLine: { select: { supplyOrderLineId: true, supplyOrderId: true } },
+        },
+      });
+
+      for (const alloc of memberAllocations) {
+        await tx.supplyOrderLineAllocation.update({
+          where: { supplyOrderLineAllocationId: alloc.supplyOrderLineAllocationId },
+          data: {
+            releasedAt: new Date(),
+            releasedByUserId: userId,
+            releaseNote: note,
+          },
+        });
+        allocationsReleased++;
+
+        // Write one AllocationReleased audit entry per allocation (SupplyOrder-scoped).
+        await tx.auditLog.create({
+          data: {
+            auditActionId: allocationReleasedAction!.auditActionId,
+            entityType: "SupplyOrder",
+            entityId: alloc.supplyOrderLine.supplyOrderId,
+            changedByUserId: userId,
+            note,
+            previousValue: { allocationId: alloc.supplyOrderLineAllocationId, allocatedQty: alloc.allocatedQty.toString() },
+            newValue: { releasedAt: new Date().toISOString(), releaseNote: note },
+          },
+        });
+      }
+    } else if (reopensReceiveOnly) {
+      // Receive-only rollback: reduce SO line receivedQty by this WO's receipt,
+      // then recompute SO/line receiving status.
+      // The WO's receipt is recorded as the RECEIVE step's completedQty before we cleared it.
+      // We need the value BEFORE clearing — load it here (we cleared it above already, so
+      // load from the allocation's side-channel or just recalculate).
+      // Actually, we cleared completedQty in resetStepsForWo. Load receivedQty from the
+      // allocations on the WO (the allocation itself is not released).
+      const woAllocations = await tx.supplyOrderLineAllocation.findMany({
+        where: { workOrderId: { in: woIds }, releasedAt: null },
+        include: {
+          supplyOrderLine: {
+            select: {
+              supplyOrderLineId: true,
+              supplyOrderId: true,
+              orderedQty: true,
+              receivedQty: true,
+            },
+          },
+        },
+      });
+
+      for (const alloc of woAllocations) {
+        // The receipt qty to subtract = alloc.allocatedQty (what was attributed to this WO).
+        // This mirrors what markReceived would have added.
+        const line = alloc.supplyOrderLine;
+        const newReceivedQty = Prisma.Decimal.max(
+          new Prisma.Decimal(0),
+          line.receivedQty.sub(alloc.allocatedQty),
+        );
+        await tx.supplyOrderLine.update({
+          where: { supplyOrderLineId: line.supplyOrderLineId },
+          data: { receivedQty: newReceivedQty },
+        });
+      }
+    }
+
+    // ONE audit entry scoped to the entity (UR6).
+    const entityType = isBatched ? "Batch" : "WorkOrder";
+    const entityId = isBatched ? wo.batchId! : workOrderId;
+
+    // Build previousValue snapshot of cleared step fields.
+    const previousStepValues = stepsToReset.map((s) => ({
+      workOrderStepId: s.workOrderStepId,
+      stepIndex: s.stepIndex,
+      state: s.state,
+      completedQty: s.completedQty?.toString() ?? null,
+      scrapQty: s.scrapQty?.toString() ?? null,
+      startedAt: s.startedAt?.toISOString() ?? null,
+      completedAt: s.completedAt?.toISOString() ?? null,
+      subStatusId: s.subStatusId,
+    }));
+
+    const auditEntry = await tx.auditLog.create({
+      data: {
+        auditActionId: rollbackAction.auditActionId,
+        entityType,
+        entityId,
+        changedByUserId: userId,
+        note,
+        previousValue: {
+          steps: previousStepValues,
+          allocationsReleased,
+          woStatus: wo.status,
+        },
+        newValue: {
+          targetStepId,
+          targetStepIndex: targetStep.stepIndex,
+          reopenedWO: woReopened,
+        },
+      },
+    });
+
+    // Blocker resolution if requested.
+    if (blockerId !== undefined && blockerRecord !== null) {
+      await tx.blocker.update({
+        where: { blockerId },
+        data: {
+          resolvedAt: new Date(),
+          resolvedByUserId: userId,
+          resolutionType: "RoutingRollback",
+          resolutionNote: note,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          auditActionId: blockerResolvedAction!.auditActionId,
+          entityType: blockerRecord.entityType,
+          entityId: blockerRecord.entityId,
+          changedByUserId: userId,
+          note,
+        },
+      });
+    }
+
+    // Parent Assembly handling (Entry 24).
+    if (parentWO) {
+      const parentFirstStep = parentWO.steps[0];
+      if (parentFirstStep) {
+        const parentEntityType = parentWO.batchId !== null ? "Batch" : "WorkOrder";
+        const parentEntityId = parentWO.batchId !== null ? parentWO.batchId! : parentWO.workOrderId;
+
+        if (parentFirstStep.state === "Ready" || parentFirstStep.state === "Waiting") {
+          // Forward + reverse direction: recompute readiness.
+          await recomputeAssemblyFirstStepReadiness(tx, parentWO.workOrderId);
+        } else if (parentFirstStep.state === "Started") {
+          // Auto-create a blocker on the parent (or its batch).
+          const existingParentBlocker = await tx.blocker.findFirst({
+            where: { entityType: parentEntityType, entityId: parentEntityId, resolvedAt: null },
+          });
+          const parentSystemNote =
+            `Component WO ${workOrderId} reversed by rollback (audit #${auditEntry.auditLogId}); assembly readiness invalidated.`;
+
+          if (existingParentBlocker) {
+            // Already blocked — append a WO note instead.
+            const parentNote = await tx.workOrderNote.create({
+              data: {
+                workOrderId: parentWO.workOrderId,
+                note: parentSystemNote,
+                createdByUserId: userId,
+              },
+            });
+            parentWoNoteId = parentNote.woNoteId;
+          } else {
+            // Create a blocker on the parent entity.
+            const blockerCreatedAction = await tx.auditAction.findUniqueOrThrow({
+              where: { actionName: "BlockerCreated" },
+            });
+
+            // Set the parent's first step to Blocked.
+            const parentMemberIds: number[] =
+              parentWO.batchId !== null
+                ? (
+                    await tx.workOrder.findMany({
+                      where: { batchId: parentWO.batchId!, status: { not: "Cancelled" } },
+                      select: { workOrderId: true },
+                    })
+                  ).map((m) => m.workOrderId)
+                : [parentWO.workOrderId];
+
+            for (const memberId of parentMemberIds) {
+              const memberFirstStep = await tx.workOrderStep.findFirst({
+                where: { workOrderId: memberId },
+                orderBy: { stepIndex: "asc" },
+              });
+              if (memberFirstStep && memberFirstStep.state === "Started") {
+                await tx.workOrderStep.update({
+                  where: { workOrderStepId: memberFirstStep.workOrderStepId },
+                  data: { state: "Blocked" },
+                });
+              }
+            }
+
+            // Load processTypeId from first step of parent.
+            const parentFirstStepFull = await tx.workOrderStep.findFirst({
+              where: { workOrderId: parentWO.workOrderId },
+              orderBy: { stepIndex: "asc" },
+            });
+
+            await tx.blocker.create({
+              data: {
+                entityType: parentEntityType,
+                entityId: parentEntityId,
+                processTypeId: parentFirstStepFull!.processTypeId,
+                category: "Local",
+                preBlockerState: "Started",
+                note: parentSystemNote,
+                createdByUserId: userId,
+              },
+            });
+
+            await tx.auditLog.create({
+              data: {
+                auditActionId: blockerCreatedAction.auditActionId,
+                entityType: parentEntityType,
+                entityId: parentEntityId,
+                changedByUserId: userId,
+                note: parentSystemNote,
+              },
+            });
+          }
+        }
+        // Started → Blocked handled above.
+        // Complete (parentFirstStep) → already refused at guard (step 4) because parentWO.status would be Complete.
+        // Blocked → append WO note (no additional action needed beyond the rollback itself).
+        else if (parentFirstStep.state === "Blocked") {
+          const parentNote = await tx.workOrderNote.create({
+            data: {
+              workOrderId: parentWO.workOrderId,
+              note: `Component WO ${workOrderId} reversed by rollback (audit #${auditEntry.auditLogId}); assembly readiness invalidated.`,
+              createdByUserId: userId,
+            },
+          });
+          parentWoNoteId = parentNote.woNoteId;
+        }
+      }
+    }
+
+    return { stepsCleared, woReopened, allocationsReleased, parentWoNoteId };
+  }, { timeout: 30_000 });
+
+  return result;
+}

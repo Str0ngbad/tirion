@@ -365,10 +365,54 @@ via archive (not a time window) is simpler and matches the existing project life
 
 ---
 
+## Entry 24 — Child completion reversed: parent Assembly handling (2026-12-06)
+
+**Decision:** When a child WO is rolled back or the reversing action (Rollback/Loss) invalidates a child's completion, the parent Assembly WO's first step readiness is re-evaluated. The outcome depends on the parent Assembly's current first-step state at the time the child is reversed:
+
+- **First step Waiting:** `recomputeAssemblyFirstStepReadiness` runs and leaves it Waiting (no-op — invariant #6).
+- **First step Ready → Waiting:** `recomputeAssemblyFirstStepReadiness` runs; it demotes the step from Ready → Waiting.
+- **First step Started → auto-blocker:** The system creates a blocker on the parent (or its batch, per Entry 17) with a system note: `"Component WO {id} reversed by {action} (audit #{auditLogId}); assembly readiness invalidated."` If the parent is batched, this produces one batch-level blocker per Entry 17 and OD-9. If a Blocker is already open on the parent entity, a WO note is appended to the parent instead (silent — the in-progress assembly is now suspect but cannot receive a second blocker).
+- **First step Blocked:** Already blocked — append a WO note to the parent (`"Component WO {id} reversed…"`) without touching the existing blocker.
+- **First step Complete or WO status Complete:** Refuse the child action with `409 PARENT_ASSEMBLY_COMPLETE`. The assembly is finished; reversing a component is an operator error that requires human intervention.
+
+**Reasoning:** The goal is to prevent the system from treating an assembly as "ready to start" (or in-progress) after a component has been un-completed. The Complete guard is strict because reversing a completed assembly requires a rollback of the assembly WO itself — not an implicit side effect of reversing a child.
+
+**Receipt:**
+- DECISION_LOG.md — this entry
+- `lib/primitives/rollback.ts` — parent-assembly handling block
+- `BUILD_ALIGNMENT` note below updated (invariant #6 owed item now landed)
+
+---
+
+## Entry 25 — Supply order handling on Rollback: soft-release of active allocations (2026-12-06)
+
+**Decision:** When a Rollback re-opens the Purchase step (i.e., the target step is at or before the Purchase step):
+
+- The WO's active `SupplyOrderLineAllocation`(s) are **soft-released**: `releasedAt`, `releasedByUserId`, and `releaseNote` are stamped. The `SupplyOrder` itself is **not modified** (it remains as truth about the vendor/order).
+- Every query that reads allocations for active work (Purchasing Lens, Receiving Lens, WO rows, detail builders, supply-order panel) filters `releasedAt IS NULL` to skip released allocations.
+- The WO detail panel shows released allocations under a "Released allocation history" section.
+- The SO panel marks a line's allocation as released when `releasedAt` is set.
+
+When a Rollback re-opens the Receive step (but not Purchase — target is between Purchase Complete and Receive Complete), the allocation is **kept** (the material was ordered and may arrive). Instead: the SO line's `receivedQty` is reduced by the WO's receipt quantity, and the SO/line receiving status is recomputed with the same function used by the Receiving Lens. This is audited. Rollbacks that re-open only later steps (steps after Receive) leave SO records untouched.
+
+**Reasoning:** Soft-releasing on a Purchase re-open distances active WIP from a purchase order that is no longer being fulfilled by this WO, without destroying the historical link. The order happened; it's just no longer attributed to this WO's active work. Schema: `SupplyOrderLineAllocation.releasedAt DateTime? / releasedByUserId Int? / releaseNote String?`. New AuditAction: `AllocationReleased` (category `SupplyOrder`). `RoutingRollback` added to audit actions (category `WO`).
+
+**Receipt:**
+- DECISION_LOG.md — this entry
+- `prisma/schema.prisma` — `releasedAt / releasedByUserId / releaseNote` on `SupplyOrderLineAllocation`
+- `prisma/migrations/…` — migration SQL
+- `prisma/seed.ts` — `RoutingRollback` and `AllocationReleased` AuditActions
+- `lib/primitives/rollback.ts` — Purchase and Receive rollback paths
+- All allocation read sites — `releasedAt: null` filter added
+
+---
+
 ## BUILD_ALIGNMENT — Specs owed before later WS3 prompts
 
 Before WS3 Prompt 6 (Return to Stock detail): `return_to_stock_detail_spec.md` must be drafted.
 Before WS3 Prompt 8 (Batch Adjustment Workspace): `batch_editor_spec.md` (covering the Batch Adjustment Workspace per OD-6 resolution above) must be drafted.
 
 These are spec-first gates, not code blockers for Prompts 1–5.
+
+**Invariant #6 owed item (from prior WS3 prompts):** `recomputeAssemblyFirstStepReadiness` wired into rollback paths — **LANDED in Prompt 5a** (`lib/primitives/rollback.ts`).
 

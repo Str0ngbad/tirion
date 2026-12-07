@@ -18,7 +18,7 @@ import { buildPrint3DProcess } from "./process-builders/print-3d";
 import { buildDistributionProcess } from "./process-builders/distribution";
 import { buildAssemblyProcess } from "./process-builders/assembly";
 import { fetchMachineHistory } from "@/lib/queries/machine-history";
-import type { WorkOrderDetail, DetailRoutingStep, BatchContextData } from "./types";
+import type { WorkOrderDetail, DetailRoutingStep, BatchContextData, ReleasedAllocationEntry } from "./types";
 import { Prisma } from "@prisma/client";
 import { effectivePlanned } from "@/lib/work-orders/planned-quantity";
 
@@ -82,6 +82,7 @@ export async function getWorkOrderDetail(
         orderBy: { stepIndex: "asc" },
       },
       supplyOrderAllocations: {
+        where: { releasedAt: null },
         include: {
           supplyOrderLine: {
             include: {
@@ -165,7 +166,7 @@ export async function getWorkOrderDetail(
     }
   }
 
-  const [blocker, definitionFlags, indicators, partLayer, entityAuditLog, partAuditLog, woNotes] =
+  const [blocker, definitionFlags, indicators, partLayer, entityAuditLog, partAuditLog, woNotes, releasedAllocRaw] =
     await Promise.all([
       buildBlocker("WorkOrder", workOrderId),
       buildDefinitionFlags("WorkOrder", workOrderId),
@@ -174,7 +175,32 @@ export async function getWorkOrderDetail(
       buildWOAuditLog(workOrderId),
       buildPartAuditLog(wo.partId),
       buildWONotes(workOrderId),
+      prisma.supplyOrderLineAllocation.findMany({
+        where: { workOrderId, releasedAt: { not: null } },
+        include: {
+          releasedBy: { select: { displayName: true } },
+          supplyOrderLine: {
+            include: {
+              supplyOrder: {
+                select: { supplyOrderId: true, vendor: { select: { vendorName: true } } },
+              },
+            },
+          },
+        },
+        orderBy: { releasedAt: "desc" },
+      }),
     ]);
+
+  const releasedAllocations: ReleasedAllocationEntry[] = releasedAllocRaw.map((a) => ({
+    supplyOrderLineAllocationId: a.supplyOrderLineAllocationId,
+    releasedAt: a.releasedAt!,
+    releasedByDisplayName: a.releasedBy?.displayName ?? "Unknown",
+    releaseNote: a.releaseNote,
+    supplyOrderId: a.supplyOrderLine.supplyOrder.supplyOrderId,
+    vendorName: a.supplyOrderLine.supplyOrder.vendor?.vendorName ?? null,
+    allocatedQty: a.allocatedQty,
+    processName: null,
+  }));
 
   const lastActivityAt = entityAuditLog[0]?.timestamp ?? null;
 
@@ -433,6 +459,7 @@ export async function getWorkOrderDetail(
       definitionFlags,
       notes: null, // field removed from schema; replaced by woNotes below
       woNotes,
+      releasedAllocations,
       lastActivityAt,
       indicators,
     },

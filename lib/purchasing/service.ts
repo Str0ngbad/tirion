@@ -353,6 +353,7 @@ export async function getPurchasingViewData(): Promise<PurchasingRow[]> {
         orderBy: { stepIndex: "asc" },
       },
       supplyOrderAllocations: {
+        where: { releasedAt: null },
         include: {
           supplyOrderLine: {
             include: {

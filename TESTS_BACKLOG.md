@@ -1113,3 +1113,24 @@ currently render for all authenticated users.
   be added as unit tests on the gating helper and E2E tests on the panel render.
 - Current behavior (no gating) is intentional for Rev 1; this entry exists so
   the gap is not forgotten.
+
+## Receiving Short path — `markReceived(..., "Short", ...)` integration test
+
+**Deferred from:** `fix(blockers): shortfall in Operations and Receiving` (commit 64e0f7d)
+**Files:** `lib/receiving/service.ts` ~line 320, `tests/integration/shortfall.int.test.ts`
+
+The Short path in `markReceived` (RV-5 intent validation, `ShortfallNoteRequiredError`,
+Short→`holdStepWithShortfall` wiring) has no direct integration test. Test 3c uses
+`holdStepWithShortfall` directly to avoid setting up a full supply-order allocation
+chain in the fixture harness.
+
+When SO allocation fixture support is added to `tests/integration/_harness/fixtures.ts`,
+write an integration test that calls `markReceived(woId, qty, "Short", userId, null, note)`
+and asserts:
+1. RECEIVE step → Blocked with `completedQty = qty`
+2. Blocker created with `note` and correct entity scope
+3. `ShortfallNoteRequiredError` thrown when note is absent
+
+**Landed in:** `tests/integration/routing-rollback.int.test.ts` — "markReceived with Short intent"
+test covers the Short path end-to-end using the new SO allocation fixture builders
+(`createSupplyOrder`, `allocate`). Full assertions (1–3 above) are exercised there.

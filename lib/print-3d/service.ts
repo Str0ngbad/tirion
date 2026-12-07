@@ -55,6 +55,7 @@ export async function getPrint3DViewData(): Promise<Print3DRow[]> {
         orderBy: { stepIndex: "asc" },
       },
       supplyOrderAllocations: {
+        where: { releasedAt: null },
         include: {
           supplyOrderLine: {
             select: {

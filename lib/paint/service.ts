@@ -54,6 +54,7 @@ export async function getPaintViewData(): Promise<PaintRow[]> {
         orderBy: { stepIndex: "asc" },
       },
       supplyOrderAllocations: {
+        where: { releasedAt: null },
         include: {
           supplyOrderLine: {
             select: {

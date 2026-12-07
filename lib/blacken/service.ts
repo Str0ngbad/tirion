@@ -56,6 +56,7 @@ export async function getBlackenViewData(): Promise<BlackenRow[]> {
         orderBy: { stepIndex: "asc" },
       },
       supplyOrderAllocations: {
+        where: { releasedAt: null },
         include: {
           supplyOrderLine: {
             select: {

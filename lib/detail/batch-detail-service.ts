@@ -56,6 +56,7 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
             orderBy: { stepIndex: "asc" },
           },
           supplyOrderAllocations: {
+            where: { releasedAt: null },
             include: {
               supplyOrderLine: {
                 include: {

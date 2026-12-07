@@ -28,7 +28,7 @@ import {
 } from "@/components/ui/tooltip";
 import { apiFetch } from "@/lib/api/client";
 import { formatBlockerStatus } from "@/lib/blockers/service";
-import type { DetailBlocker } from "@/lib/detail/types";
+import type { DetailBlocker, DetailRoutingStep } from "@/lib/detail/types";
 
 type Props = {
   blocker: DetailBlocker | null;
@@ -38,6 +38,8 @@ type Props = {
   isBatchedMember?: boolean;
   /** state of the WO/batch's active routing step */
   activeStepState?: string;
+  /** routing steps — used to populate the RoutingRollback target step picker */
+  routingSteps?: DetailRoutingStep[];
 };
 
 // ─── Note dialog (for Mark Pending / Revert to Open) ─────────────────────────
@@ -118,32 +120,56 @@ function ResolveDialog({
   open,
   onOpenChange,
   blocker,
+  routingSteps,
   onSuccess,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   blocker: DetailBlocker;
+  routingSteps?: import("@/lib/detail/types").DetailRoutingStep[];
   onSuccess: () => void;
 }) {
-  const [resolutionType, setResolutionType] = useState<string>("Cleared");
+  const [resolutionType, setResolutionType] = useState<"Cleared" | "RoutingRollback">("Cleared");
   const [outcomeState, setOutcomeState] = useState<string>(blocker.preBlockerState);
+  const [targetStepId, setTargetStepId] = useState<string>("__none__");
   const [note, setNote] = useState("");
   const [noteError, setNoteError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  // Steps eligible as rollback targets: Complete or currently Blocked (not Skipped)
+  const rollbackTargets = (routingSteps ?? []).filter(
+    (s) => s.state === "Complete" || s.state === "Blocked"
+  );
+
   function handleClose() {
     setNote("");
     setNoteError(null);
+    setTargetStepId("__none__");
     onOpenChange(false);
   }
 
   async function handleSubmit() {
-    if (!note.trim()) {
-      setNoteError("Note is required");
-      return;
-    }
-    if (resolutionType !== "Cleared") {
-      setNoteError("Only Cleared resolution is available now");
+    if (!note.trim()) { setNoteError("Note is required"); return; }
+    if (resolutionType === "RoutingRollback") {
+      if (targetStepId === "__none__") { setNoteError("Select a target step"); return; }
+      setNoteError(null);
+      setSubmitting(true);
+      try {
+        await apiFetch(`/api/v1/blockers/${blocker.blockerId}/resolve`, {
+          method: "POST",
+          body: JSON.stringify({
+            resolutionType: "RoutingRollback",
+            targetStepId: parseInt(targetStepId, 10),
+            note: note.trim(),
+          }),
+        });
+        handleClose();
+        onSuccess();
+      } catch (err) {
+        setNoteError(err instanceof Error ? err.message : "Resolution failed");
+      } finally {
+        setSubmitting(false);
+      }
       return;
     }
     setNoteError(null);
@@ -166,7 +192,7 @@ function ResolveDialog({
     }
   }
 
-  const DEFERRED_TYPES = ["BatchAdjustment", "RoutingRollback", "WOSplit"];
+  const DEFERRED_TYPES = ["BatchAdjustment", "WOSplit"];
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) handleClose(); }}>
@@ -190,6 +216,17 @@ function ResolveDialog({
                 />
                 <span className="text-xs">Cleared</span>
               </label>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="radio"
+                  name="resolutionType"
+                  value="RoutingRollback"
+                  checked={resolutionType === "RoutingRollback"}
+                  onChange={() => setResolutionType("RoutingRollback")}
+                  className="h-3.5 w-3.5"
+                />
+                <span className="text-xs">Routing Rollback</span>
+              </label>
               {DEFERRED_TYPES.map((t) => (
                 <Tooltip key={t}>
                   <TooltipTrigger asChild>
@@ -201,7 +238,7 @@ function ResolveDialog({
                         disabled
                         className="h-3.5 w-3.5"
                       />
-                      <span className="text-xs">{t === "BatchAdjustment" ? "Batch Adjustment" : t === "RoutingRollback" ? "Routing Rollback" : "WO Split"}</span>
+                      <span className="text-xs">{t === "BatchAdjustment" ? "Batch Adjustment" : "WO Split"}</span>
                     </label>
                   </TooltipTrigger>
                   <TooltipContent side="right" className="text-xs">
@@ -233,6 +270,38 @@ function ResolveDialog({
             </div>
           )}
 
+          {/* Target step (RoutingRollback only) */}
+          {resolutionType === "RoutingRollback" && (
+            <div className="space-y-1.5">
+              <Label htmlFor="rollback-target" className="text-xs">
+                Roll back to step <span className="text-destructive">*</span>
+              </Label>
+              {rollbackTargets.length === 0 ? (
+                <p className="text-xs text-muted-foreground">No Complete or Blocked steps available as targets.</p>
+              ) : (
+                <Select
+                  value={targetStepId}
+                  onValueChange={(v) => { setTargetStepId(v); if (noteError) setNoteError(null); }}
+                >
+                  <SelectTrigger id="rollback-target" className="h-8 text-xs">
+                    <SelectValue placeholder="Select step…" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">Select step…</SelectItem>
+                    {rollbackTargets.map((s) => (
+                      <SelectItem key={s.workOrderStepId} value={String(s.workOrderStepId)}>
+                        {s.stepIndex}. {s.processName} ({s.state})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+              <p className="text-[11px] text-muted-foreground">
+                Target step and all later steps are reset to Waiting. WO is re-opened if Complete.
+              </p>
+            </div>
+          )}
+
           {/* Resolution note */}
           <div className="space-y-1.5">
             <Label htmlFor="resolve-note" className="text-xs">
@@ -251,7 +320,11 @@ function ResolveDialog({
         </div>
         <DialogFooter>
           <Button variant="outline" size="sm" onClick={handleClose} disabled={submitting}>Cancel</Button>
-          <Button size="sm" onClick={handleSubmit} disabled={submitting || resolutionType !== "Cleared"}>
+          <Button
+            size="sm"
+            onClick={handleSubmit}
+            disabled={submitting || (resolutionType === "RoutingRollback" && rollbackTargets.length === 0)}
+          >
             {submitting ? "Resolving…" : "Resolve"}
           </Button>
         </DialogFooter>
@@ -286,6 +359,7 @@ export function PanelBlocker({
   batchId,
   isBatchedMember = false,
   activeStepState,
+  routingSteps,
 }: Props) {
   const qc = useQueryClient();
   const [createOpen, setCreateOpen] = useState(false);
@@ -442,6 +516,7 @@ export function PanelBlocker({
           open={resolveOpen}
           onOpenChange={setResolveOpen}
           blocker={blocker}
+          routingSteps={routingSteps}
           onSuccess={() => { setResolveOpen(false); refresh(); }}
         />
       )}

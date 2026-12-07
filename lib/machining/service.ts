@@ -63,6 +63,7 @@ export async function getMachiningViewData(): Promise<MachiningRow[]> {
         orderBy: { stepIndex: "asc" },
       },
       supplyOrderAllocations: {
+        where: { releasedAt: null },
         include: {
           supplyOrderLine: {
             select: {

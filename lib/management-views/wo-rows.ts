@@ -74,6 +74,7 @@ export const WO_MANAGEMENT_SELECT = {
     orderBy: { stepIndex: "asc" as const },
   },
   supplyOrderAllocations: {
+    where: { releasedAt: null },
     select: {
       supplyOrderLineAllocationId: true,
       supplyOrderLineId: true,

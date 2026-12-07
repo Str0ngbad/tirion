@@ -32,6 +32,7 @@ vi.mock("@/lib/db/client", () => ({
     },
     supplyOrderLineAllocation: {
       findFirst: vi.fn(),
+      findMany: vi.fn(),
     },
     workOrderNote: {
       findMany: vi.fn(),
@@ -55,7 +56,7 @@ const mockPrisma = prisma as unknown as {
   auditLog: { findMany: ReturnType<typeof vi.fn> };
   blocker: { findFirst: ReturnType<typeof vi.fn> };
   definitionChangeFlag: { findMany: ReturnType<typeof vi.fn> };
-  supplyOrderLineAllocation: { findFirst: ReturnType<typeof vi.fn> };
+  supplyOrderLineAllocation: { findFirst: ReturnType<typeof vi.fn>; findMany: ReturnType<typeof vi.fn> };
   workOrderNote: { findMany: ReturnType<typeof vi.fn> };
   workOrderStep: { findMany: ReturnType<typeof vi.fn> };
 };
@@ -147,6 +148,7 @@ function setupCommonMocks() {
   mockPrisma.blocker.findFirst.mockResolvedValue(null);
   mockPrisma.definitionChangeFlag.findMany.mockResolvedValue([]);
   mockPrisma.supplyOrderLineAllocation.findFirst.mockResolvedValue(null);
+  mockPrisma.supplyOrderLineAllocation.findMany.mockResolvedValue([]);
   mockPrisma.auditLog.findMany.mockResolvedValue([]);
   mockPrisma.part.findUniqueOrThrow.mockResolvedValue(makePartFixture());
   mockPrisma.bOM.findMany.mockResolvedValue([]);
