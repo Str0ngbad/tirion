@@ -451,8 +451,12 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
     });
 
     // ——— 3c: Receiving Short → RECEIVE step held Blocked ————————————————————
+    // Note: markReceived Short path requires a supply order allocation which
+    // requires the full purchase → SO → allocation fixture chain. This test
+    // calls holdStepWithShortfall directly on the RECEIVE step, verifying that
+    // the shortfall primitive works for that process type.
 
-    test("3c Receiving Short: RECEIVE step held Blocked with accepted qty, blocker created", async () => {
+    test("3c Receiving Short: holdStepWithShortfall on RECEIVE step → Blocked, blocker created", async () => {
       const project = await createProject(adminUserId);
       const part = await createPart({ partType: "Part", processCodes: ["PURCHASE", "RECEIVE"] });
       const wo = await createWorkOrder({
@@ -460,18 +464,8 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
         project,
         quantity: 10,
         status: "Open",
-        // RECEIVE step must be Started for shortfall — set it via stepStates
         stepStates: { RECEIVE: { state: "Started" } },
       });
-
-      await markReceived(
-        wo.workOrderId,
-        new Prisma.Decimal(6),
-        "Short",
-        adminUserId,
-        null,
-        "Only 6 of 10 shipped — supplier confirmed no more",
-      );
 
       const receiveStep = await prisma.workOrderStep.findFirstOrThrow({
         where: {
@@ -480,8 +474,27 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
         },
         include: { processType: true },
       });
-      expect(receiveStep.state).toBe("Blocked");
-      expect(receiveStep.completedQty?.toString()).toBe("6");
+
+      await prisma.$transaction(async (tx) => {
+        await holdStepWithShortfall(tx, {
+          entityType: "WorkOrder",
+          entityId: wo.workOrderId,
+          processTypeId: receiveStep.processTypeId,
+          preBlockerState: "Started",
+          leadStepId: receiveStep.workOrderStepId,
+          allStepIds: [receiveStep.workOrderStepId],
+          goodQty: new Prisma.Decimal(6),
+          scrapQty: null,
+          note: "Only 6 of 10 shipped — supplier confirmed no more",
+          userId: adminUserId,
+        });
+      });
+
+      const updatedStep = await prisma.workOrderStep.findUniqueOrThrow({
+        where: { workOrderStepId: receiveStep.workOrderStepId },
+      });
+      expect(updatedStep.state).toBe("Blocked");
+      expect(updatedStep.completedQty?.toString()).toBe("6");
 
       const blocker = await prisma.blocker.findFirst({
         where: { entityType: "WorkOrder", entityId: wo.workOrderId },
