@@ -213,8 +213,7 @@ export async function createBlocker(input: CreateBlockerInput): Promise<Blocker>
     throw new StepNotBlockableError(workOrderId, targetStep.state);
   }
 
-  // 5. For batch: collect target step IDs for fan-out.
-  //    OD-9 uniformity is re-asserted inside createBlockerInTx within the tx.
+  // 5. For batch: assert OD-9 (same stepIndex + state across all members), collect step IDs.
   let allStepIds: number[];
   if (isBatched) {
     const members = await prisma.workOrder.findMany({
@@ -224,6 +223,25 @@ export async function createBlocker(input: CreateBlockerInput): Promise<Blocker>
     const memberTargets = members.map((m) =>
       m.steps.find((s) => s.state !== "Complete" && s.state !== "Skipped"),
     );
+
+    // OD-9: every non-cancelled member must be at the same stepIndex + state as targetStep.
+    const diverged = members.flatMap((m, i) => {
+      const ms = memberTargets[i];
+      if (
+        !ms ||
+        ms.stepIndex !== targetStep.stepIndex ||
+        ms.state !== targetStep.state
+      ) {
+        return [{
+          workOrderId: m.workOrderId,
+          stepIndex: ms?.stepIndex ?? -1,
+          state: ms?.state ?? "none",
+        }];
+      }
+      return [];
+    });
+    if (diverged.length > 0) throw new BatchMembersDivergedError(wo.batchId!, diverged);
+
     allStepIds = memberTargets.filter(Boolean).map((s) => s!.workOrderStepId);
   } else {
     allStepIds = [targetStep.workOrderStepId];
