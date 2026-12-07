@@ -549,13 +549,13 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
 
     test("3e Distribution shortfall: distribute() below demand holds step Blocked", async () => {
       const project = await createProject(adminUserId);
-      const part = await createPart({ partType: "Part", processCodes: ["DISTRIBUTION"] });
+      const part = await createPart({ partType: "Part", processCodes: ["MACHINE", "DISTRIBUTION"] });
       const wo = await createWorkOrder({
         part,
         project,
         quantity: 10,
         status: "Open",
-        stepStates: { DISTRIBUTION: { state: "Ready" } },
+        stepStates: { MACHINE: { state: "Complete" }, DISTRIBUTION: { state: "Ready" } },
       });
 
       await distribute(
