@@ -459,3 +459,16 @@ These are spec-first gates, not code blockers for Prompts 1–5.
 - `lib/primitives/cancel.ts` — batch dissolution + blocker re-scope logic
 
 ---
+## Entry 30 — Batch demand derived on read, not from stored totalQuantity (2026-12-07)
+
+**Decision (consultant, consistent with Entry 17 / batch priority pattern):** `ProductionBatch.totalQuantity` is authoritative-stored (batching service writes it on membership changes), but it is NOT used as demand by primitives. Demand is derived on-read via `deriveBatchDemand` (sum of non-Cancelled member quantities), making demand computation immune to stale `totalQuantity` when a member is cancelled without decrementing the stored column.
+
+**Reasoning:** The cancel primitive (Entry 29) does not update `totalQuantity`. Rather than adding a decrement there (and in every future membership-removal path), we move demand to derived-on-read — the same pattern used for `priority` and `dueDate` (Entry 17). `totalQuantity` stays in the schema and is still written by the batching service (for planned-quantity comparisons and headroom logic); it is marked UNUSED for demand purposes in schema.prisma.
+
+**Receipt:**
+- DECISION_LOG.md — this entry
+- `lib/work-orders/priority.ts` — `deriveBatchDemand` function
+- `lib/primitives/loss.ts` — switched from `wo.batch!.totalQuantity` to `deriveBatchDemand(batchMembers)`
+- `prisma/schema.prisma` — UNUSED doc comment on `totalQuantity`
+
+---

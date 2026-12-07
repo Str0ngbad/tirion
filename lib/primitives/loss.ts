@@ -19,6 +19,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
 import { createBlockerInTx } from "@/lib/blockers/create-blocker";
 import { BatchMembersDivergedError } from "@/lib/errors/blocker-errors";
+import { deriveBatchDemand } from "@/lib/work-orders/priority";
 import {
   LossWorkOrderNotFoundError,
   LossStepNotFoundError,
@@ -79,6 +80,8 @@ export async function recordLoss(input: RecordLossInput): Promise<RecordLossResu
 
   let targetStep: (typeof wo.steps)[number];
   let allCurrentStepIds: number[] = [];
+  // Hoisted for deriveBatchDemand at section 7.
+  let batchMembers: Awaited<ReturnType<typeof prisma.workOrder.findMany>> | null = null;
 
   if (isBatch) {
     const members = await prisma.workOrder.findMany({
@@ -128,6 +131,7 @@ export async function recordLoss(input: RecordLossInput): Promise<RecordLossResu
       const cur = m.steps.find((s) => s.state !== "Complete" && s.state !== "Skipped");
       if (cur) allCurrentStepIds.push(cur.workOrderStepId);
     }
+    batchMembers = members;
   } else {
     const found = wo.steps.find((s) => s.workOrderStepId === stepId);
     if (!found) throw new LossStepNotFoundError(stepId);
@@ -155,8 +159,9 @@ export async function recordLoss(input: RecordLossInput): Promise<RecordLossResu
   const newScrapQty = prevScrapQty.add(lossQty);
 
   // ─── 7. Demand and shortfall ──────────────────────────────────────────────────
-
-  const demand = isBatch ? wo.batch!.totalQuantity : wo.quantity;
+  // Derived on-read (Entry 30): immune to stale ProductionBatch.totalQuantity
+  // when a member was cancelled without decrementing the stored column.
+  const demand = isBatch ? deriveBatchDemand(batchMembers!) : wo.quantity;
   const shortfall = newCompletedQty.lt(demand);
 
   // ─── 8. Current step (for shortfall blocker) ─────────────────────────────────

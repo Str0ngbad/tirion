@@ -38,6 +38,7 @@ export type CancelWorkOrderResult = {
   batchDissolved: boolean;
   batchBlockerRescoped: boolean;
   allocationsReleased: number;
+  flagsDismissed: number;
   auditLogId: number;
 };
 
@@ -120,12 +121,14 @@ async function _cancelOne(
   }
 
   // 4. Load audit action ids up-front
-  const [woCancelledAction, blockerResolvedAction, allocationReleasedAction, batchDissolvAction] =
+  const [woCancelledAction, blockerResolvedAction, allocationReleasedAction, batchDissolvAction, blockerRescopedAction, flagResolvedAction] =
     await Promise.all([
       tx.auditAction.findUniqueOrThrow({ where: { actionName: "WOCancelled" } }),
       tx.auditAction.findUniqueOrThrow({ where: { actionName: "BlockerResolved" } }),
       tx.auditAction.findUniqueOrThrow({ where: { actionName: "AllocationReleased" } }),
       tx.auditAction.findUniqueOrThrow({ where: { actionName: "BatchDissolved" } }),
+      tx.auditAction.findUniqueOrThrow({ where: { actionName: "BlockerRescoped" } }),
+      tx.auditAction.findUniqueOrThrow({ where: { actionName: "DefinitionChangeFlagResolved" } }),
     ]);
 
   let blockerResolved = false;
@@ -133,6 +136,7 @@ async function _cancelOne(
   let batchDissolved = false;
   let batchBlockerRescoped = false;
   let allocationsReleased = 0;
+  let flagsDismissed = 0;
 
   // 5. Auto-resolve open WO-entity blocker
   const openBlocker = await tx.blocker.findFirst({
@@ -250,7 +254,7 @@ async function _cancelOne(
         //  state change needed; only the blocker entity pointer changes)
         await tx.auditLog.create({
           data: {
-            auditActionId: blockerResolvedAction.auditActionId,
+            auditActionId: blockerRescopedAction.auditActionId,
             entityType: "WorkOrder",
             entityId: survivorId,
             changedByUserId: userId,
@@ -288,7 +292,40 @@ async function _cancelOne(
     },
   });
 
-  // 10. Parent assembly readiness recompute
+  // 10. Auto-dismiss open Definition Change Flags on this WO (state_model: "become moot")
+  const openFlags = await tx.definitionChangeFlag.findMany({
+    where: { affectedEntityType: "WorkOrder", affectedEntityId: workOrderId, resolvedAt: null },
+    select: { flagId: true },
+  });
+  if (openFlags.length > 0) {
+    const dismissNote = "Auto-dismissed: WO cancelled";
+    await tx.definitionChangeFlag.updateMany({
+      where: { flagId: { in: openFlags.map((f) => f.flagId) } },
+      data: {
+        resolvedAt: new Date(),
+        resolvedByUserId: userId,
+        resolutionAction: "Dismiss",
+        resolutionNote: dismissNote,
+      },
+    });
+    // ONE audit entry listing all dismissed flag ids (UR6: scope to the WO)
+    await tx.auditLog.create({
+      data: {
+        auditActionId: flagResolvedAction.auditActionId,
+        entityType: "WorkOrder",
+        entityId: workOrderId,
+        changedByUserId: userId,
+        note: dismissNote,
+        newValue: JSON.stringify({
+          flagIds: openFlags.map((f) => f.flagId),
+          resolutionAction: "Dismiss",
+        }),
+      },
+    });
+    flagsDismissed = openFlags.length;
+  }
+
+  // 11. Parent assembly readiness recompute
   if (wo.parentWoId !== null) {
     await recomputeAssemblyFirstStepReadiness(tx, wo.parentWoId);
   }
@@ -301,6 +338,7 @@ async function _cancelOne(
     batchDissolved,
     batchBlockerRescoped,
     allocationsReleased,
+    flagsDismissed,
     auditLogId: auditEntry.auditLogId,
   };
 }

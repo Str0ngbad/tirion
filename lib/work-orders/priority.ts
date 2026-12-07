@@ -58,6 +58,21 @@ export function deriveBatchDueDate(
 }
 
 /**
+ * Returns the batch demand: sum of non-Cancelled member quantities.
+ * Analogous to deriveBatchPriority / deriveBatchDueDate — derived on-read so
+ * callers (loss.ts) are immune to stale ProductionBatch.totalQuantity when a
+ * member is cancelled without decrementing the stored column.
+ * DECISION_LOG Entry 30.
+ */
+export function deriveBatchDemand(
+  members: { quantity: Prisma.Decimal; status: string }[]
+): Prisma.Decimal {
+  return members
+    .filter((m) => m.status !== "Cancelled")
+    .reduce((sum, m) => sum.plus(m.quantity), new Prisma.Decimal(0));
+}
+
+/**
  * Sets or clears priority on one or more work orders (bulk).
  * Every WO must be Unreleased or Open (409 otherwise).
  * One AuditLog entry per WO, one transaction for all.
