@@ -77,6 +77,91 @@ export async function isBatchBlocked(batchId: number): Promise<boolean> {
   return b !== null;
 }
 
+// — createBlockerInTx ————————————————————————————————————————————————————————
+
+/**
+ * Transaction-aware canonical blocker-creation primitive.
+ *
+ * All blocker-creation paths — createBlocker, holdStepWithShortfall, recordLoss,
+ * and rollback's parent auto-blocker — delegate here so the guard, OD-9, fan-out,
+ * and UR6 audit entry are enforced exactly once.
+ *
+ * stepsToBlock: IDs of steps to transition to Blocked.  All must be in
+ * preBlockerState (OD-9 assertion); createBlockerInTx rejects if any diverge.
+ *
+ * ONE open blocker per entity is enforced: throws BlockerAlreadyOpenError if one
+ * already exists.  ONE audit entry scoped to the entity per UR6.
+ *
+ * Must be called inside a caller-owned prisma.$transaction block.
+ */
+export type CreateBlockerInTxInput = {
+  entityType: "WorkOrder" | "Batch";
+  entityId: number;
+  processTypeId: number;
+  stepsToBlock: number[];       // All must be in preBlockerState (OD-9 asserted inside)
+  preBlockerState: StepState;
+  note: string;
+  category?: "Local" | "Escalated";
+  userId: number;
+};
+
+export async function createBlockerInTx(
+  tx: Prisma.TransactionClient,
+  input: CreateBlockerInTxInput,
+): Promise<Blocker> {
+  const {
+    entityType, entityId, processTypeId,
+    stepsToBlock, preBlockerState,
+    note, category = "Local", userId,
+  } = input;
+
+  // 1. One open blocker per entity.
+  const existing = await tx.blocker.findFirst({
+    where: { entityType, entityId, resolvedAt: null },
+  });
+  if (existing) throw new BlockerAlreadyOpenError(entityType, entityId, existing.blockerId);
+
+  // 2. OD-9: all stepsToBlock must be in preBlockerState.
+  if (stepsToBlock.length > 0) {
+    const steps = await tx.workOrderStep.findMany({
+      where: { workOrderStepId: { in: stepsToBlock } },
+      select: { workOrderStepId: true, workOrderId: true, stepIndex: true, state: true },
+    });
+    const diverged = steps
+      .filter((s) => s.state !== preBlockerState)
+      .map((s) => ({ workOrderId: s.workOrderId, stepIndex: s.stepIndex, state: s.state }));
+    if (diverged.length > 0) throw new BatchMembersDivergedError(entityId, diverged);
+  }
+
+  // 3. Set all steps to Blocked.
+  if (stepsToBlock.length > 0) {
+    await tx.workOrderStep.updateMany({
+      where: { workOrderStepId: { in: stepsToBlock } },
+      data: { state: "Blocked" },
+    });
+  }
+
+  // 4. Create Blocker record.
+  const created = await tx.blocker.create({
+    data: { entityType, entityId, processTypeId, category, preBlockerState, note, createdByUserId: userId },
+  });
+
+  // 5. ONE audit entry scoped to the entity (UR6).
+  const auditAction = await tx.auditAction.findUniqueOrThrow({
+    where: { actionName: "BlockerCreated" },
+  });
+  await tx.auditLog.create({
+    data: {
+      auditActionId: auditAction.auditActionId,
+      entityType, entityId,
+      changedByUserId: userId,
+      note,
+    },
+  });
+
+  return created;
+}
+
 // — createBlocker ————————————————————————————————————————————————————————————
 
 type CreateBlockerInput = {
@@ -128,98 +213,35 @@ export async function createBlocker(input: CreateBlockerInput): Promise<Blocker>
     throw new StepNotBlockableError(workOrderId, targetStep.state);
   }
 
-  // 5. For batch: gather all non-cancelled member WO ids for step fan-out,
-  //    then assert all members are at the same stepIndex + state (OD-9).
-  let batchMemberWoIds: number[] = [];
+  // 5. For batch: collect target step IDs for fan-out.
+  //    OD-9 uniformity is re-asserted inside createBlockerInTx within the tx.
+  let allStepIds: number[];
   if (isBatched) {
     const members = await prisma.workOrder.findMany({
       where: { batchId: wo.batchId!, status: { not: "Cancelled" } },
       include: { steps: { orderBy: { stepIndex: "asc" } } },
     });
-    batchMemberWoIds = members.map((m) => m.workOrderId);
-
-    // OD-9: every non-cancelled member must be at the same step index + state
-    const diverged = members.flatMap((m) => {
-      const memberTarget = m.steps.find(
-        (s) => s.state !== "Complete" && s.state !== "Skipped",
-      );
-      if (
-        !memberTarget ||
-        memberTarget.stepIndex !== targetStep.stepIndex ||
-        memberTarget.state !== targetStep.state
-      ) {
-        return [{
-          workOrderId: m.workOrderId,
-          stepIndex: memberTarget?.stepIndex ?? -1,
-          state: memberTarget?.state ?? "none",
-        }];
-      }
-      return [];
-    });
-    if (diverged.length > 0) {
-      throw new BatchMembersDivergedError(wo.batchId!, diverged);
-    }
+    const memberTargets = members.map((m) =>
+      m.steps.find((s) => s.state !== "Complete" && s.state !== "Skipped"),
+    );
+    allStepIds = memberTargets.filter(Boolean).map((s) => s!.workOrderStepId);
+  } else {
+    allStepIds = [targetStep.workOrderStepId];
   }
 
-  // 6. Look up the audit action id
-  const auditAction = await prisma.auditAction.findUniqueOrThrow({
-    where: { actionName: "BlockerCreated" },
-  });
-
-  // 7. Write blocker + step transitions + audit in one transaction
-  const blocker = await prisma.$transaction(async (tx) => {
-    const created = await tx.blocker.create({
-      data: {
-        entityType,
-        entityId,
-        processTypeId: targetStep.processTypeId,
-        category,
-        preBlockerState: targetStep.state as StepState,
-        note,
-        createdByUserId: userId,
-      },
+  // 6. Delegate to createBlockerInTx — guard, fan-out, and audit in one tx.
+  return prisma.$transaction(async (tx) => {
+    return createBlockerInTx(tx, {
+      entityType,
+      entityId,
+      processTypeId: targetStep.processTypeId,
+      stepsToBlock: allStepIds,
+      preBlockerState: targetStep.state as StepState,
+      note,
+      category,
+      userId,
     });
-
-    if (isBatched) {
-      // Fan out: set target step of every non-cancelled batch member to Blocked
-      for (const memberWoId of batchMemberWoIds) {
-        const memberWo = await tx.workOrder.findUnique({
-          where: { workOrderId: memberWoId },
-          include: { steps: { orderBy: { stepIndex: "asc" } } },
-        });
-        if (!memberWo) continue;
-        const memberTarget = memberWo.steps.find(
-          (s) => s.state !== "Complete" && s.state !== "Skipped",
-        );
-        if (memberTarget) {
-          await tx.workOrderStep.update({
-            where: { workOrderStepId: memberTarget.workOrderStepId },
-            data: { state: "Blocked" },
-          });
-        }
-      }
-    } else {
-      await tx.workOrderStep.update({
-        where: { workOrderStepId: targetStep.workOrderStepId },
-        data: { state: "Blocked" },
-      });
-    }
-
-    // ONE audit entry scoped to the entity (UR6)
-    await tx.auditLog.create({
-      data: {
-        auditActionId: auditAction.auditActionId,
-        entityType,
-        entityId,
-        changedByUserId: userId,
-        note,
-      },
-    });
-
-    return created;
   });
-
-  return blocker;
 }
 
 // — markPending ——————————————————————————————————————————————————————————————
@@ -341,73 +363,26 @@ export async function holdStepWithShortfall(
 ): Promise<Blocker> {
   const { entityType, entityId, processTypeId, preBlockerState, leadStepId, allStepIds, goodQty, scrapQty, note, category = "Local", userId } = input;
 
-  // 1. One open blocker per entity.
-  const existing = await tx.blocker.findFirst({
-    where: { entityType, entityId, resolvedAt: null },
-  });
-  if (existing) throw new BlockerAlreadyOpenError(entityType, entityId, existing.blockerId);
-
-  // 2. OD-9 uniformity: all target steps must be in preBlockerState before any write.
-  if (allStepIds.length > 1) {
-    const steps = await tx.workOrderStep.findMany({
-      where: { workOrderStepId: { in: allStepIds } },
-      select: { workOrderStepId: true, workOrderId: true, stepIndex: true, state: true },
-    });
-    const diverged = steps
-      .filter((s) => s.state !== preBlockerState)
-      .map((s) => ({ workOrderId: s.workOrderId, stepIndex: s.stepIndex, state: s.state }));
-    if (diverged.length > 0) {
-      throw new BatchMembersDivergedError(entityId, diverged);
-    }
-  }
-
-  // 3. Lead step: record partial quantities + Blocked.
+  // Write partial quantities on lead step first (state stays preBlockerState here —
+  // createBlockerInTx asserts OD-9 then transitions all steps to Blocked).
   await tx.workOrderStep.update({
     where: { workOrderStepId: leadStepId },
     data: {
-      state: "Blocked",
       completedQty: goodQty,
       ...(scrapQty !== null ? { scrapQty } : {}),
     },
   });
 
-  // 4. Non-lead steps: Blocked only (no qty — shortfall attribution on lead per DEVIATIONS 2c8b42d).
-  const otherStepIds = allStepIds.filter((id) => id !== leadStepId);
-  if (otherStepIds.length > 0) {
-    await tx.workOrderStep.updateMany({
-      where: { workOrderStepId: { in: otherStepIds } },
-      data: { state: "Blocked" },
-    });
-  }
-
-  // 5. Create Blocker record.
-  const created = await tx.blocker.create({
-    data: {
-      entityType,
-      entityId,
-      processTypeId,
-      category,
-      preBlockerState,
-      note,
-      createdByUserId: userId,
-    },
+  return createBlockerInTx(tx, {
+    entityType,
+    entityId,
+    processTypeId,
+    stepsToBlock: allStepIds,
+    preBlockerState,
+    note,
+    category,
+    userId,
   });
-
-  // 6. ONE audit entry scoped to the entity (UR6).
-  const auditAction = await tx.auditAction.findUniqueOrThrow({
-    where: { actionName: "BlockerCreated" },
-  });
-  await tx.auditLog.create({
-    data: {
-      auditActionId: auditAction.auditActionId,
-      entityType,
-      entityId,
-      changedByUserId: userId,
-      note,
-    },
-  });
-
-  return created;
 }
 
 // — resolveCleared ————————————————————————————————————————————————————————————
