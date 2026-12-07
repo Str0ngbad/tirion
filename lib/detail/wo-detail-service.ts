@@ -82,6 +82,7 @@ export async function getWorkOrderDetail(
         orderBy: { stepIndex: "asc" },
       },
       supplyOrderAllocations: {
+        where: { releasedAt: null },
         include: {
           supplyOrderLine: {
             include: {

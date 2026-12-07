@@ -70,6 +70,7 @@ export async function getReceivingViewData(): Promise<ReceivingViewData> {
         orderBy: { stepIndex: "asc" },
       },
       supplyOrderAllocations: {
+        where: { releasedAt: null },
         include: {
           supplyOrderLine: {
             include: {
