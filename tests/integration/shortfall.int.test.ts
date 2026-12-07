@@ -558,29 +558,28 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
         stepStates: { MACHINE: { state: "Complete" }, DISTRIBUTION: { state: "Ready" } },
       });
 
-      // Set completedQty on the MACHINE step so distribute() can derive produced
+      // Set completedQty=7 on MACHINE step — distribute() derives produced from
+      // the last Complete step before DISTRIBUTION. 7 < demand 10 → shortfall.
       const machineStep = await prisma.workOrderStep.findFirstOrThrow({
         where: { workOrderId: wo.workOrderId, processType: { is: { processCode: "MACHINE" } } },
         include: { processType: true },
       });
       await prisma.workOrderStep.update({
         where: { workOrderStepId: machineStep.workOrderStepId },
-        data: { completedQty: new Prisma.Decimal(10) },
+        data: { completedQty: new Prisma.Decimal(7) },
       });
 
       await distribute(
         wo.workOrderId,
         adminUserId,
         {
-          confirmedProducedQty: 7,
-          adjustmentNote: "3 units failed final QC",
           shortfallNote: "3 units failed final QC — cannot distribute",
           shortfallCategory: "Escalated",
         },
       );
 
       const distStep = await prisma.workOrderStep.findFirstOrThrow({
-        where: { workOrderId: wo.workOrderId },
+        where: { workOrderId: wo.workOrderId, processType: { is: { processCode: "DISTRIBUTION" } } },
         include: { processType: true },
       });
       expect(distStep.state).toBe("Blocked");
