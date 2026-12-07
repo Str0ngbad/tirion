@@ -27,6 +27,10 @@ type Props = {
   workOrderId: number;
   batchId?: number | null;
   routingSteps: DetailRoutingStep[];
+  woStatus?: string;
+  /** Non-Cancelled child WOs — used to show Cancel eligibility. */
+  activeDescendants?: Array<{ workOrderId: number; partNumber: string }>;
+  hasParentWO?: boolean;
 };
 
 // ─── Rollback dialog ──────────────────────────────────────────────────────────
@@ -326,12 +330,138 @@ function LossDialog({
   );
 }
 
+// ─── Cancel dialog ───────────────────────────────────────────────────────────
+
+function CancelDialog({
+  open,
+  onOpenChange,
+  workOrderId,
+  batchId,
+  woStatus,
+  activeDescendants,
+  hasParentWO,
+  onSuccess,
+}: {
+  open: boolean;
+  onOpenChange: (v: boolean) => void;
+  workOrderId: number;
+  batchId?: number | null;
+  woStatus?: string;
+  activeDescendants?: Array<{ workOrderId: number; partNumber: string }>;
+  hasParentWO?: boolean;
+  onSuccess: () => void;
+}) {
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const eligibleStatuses = ["Unreleased", "Open", "Complete"];
+  const isEligible = !woStatus || eligibleStatuses.includes(woStatus);
+  const hasActiveDescendants = (activeDescendants?.length ?? 0) > 0;
+
+  function handleClose() {
+    setNote("");
+    setError(null);
+    onOpenChange(false);
+  }
+
+  async function handleSubmit() {
+    if (!note.trim()) { setError("Note is required"); return; }
+    setError(null);
+    setSubmitting(true);
+    try {
+      await apiFetch(`/api/v1/work-orders/${workOrderId}/cancel`, {
+        method: "POST",
+        body: JSON.stringify({ note: note.trim() }),
+      });
+      handleClose();
+      onSuccess();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Cancel failed");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(v) => { if (!v) handleClose(); }}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>Cancel Work Order</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4 py-2">
+          {!isEligible ? (
+            <p className="text-xs text-muted-foreground">
+              WO-{workOrderId} is <strong>{woStatus}</strong> — only Unreleased, Open, or Complete WOs can be cancelled.
+            </p>
+          ) : hasActiveDescendants ? (
+            <div className="space-y-2">
+              <p className="text-xs text-muted-foreground">
+                Cannot cancel — the following child WOs must be cancelled first:
+              </p>
+              <ul className="text-xs text-destructive space-y-0.5 list-disc list-inside">
+                {activeDescendants!.map((d) => (
+                  <li key={d.workOrderId}>WO-{d.workOrderId} ({d.partNumber})</li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            <>
+              <div className="rounded border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs space-y-1">
+                <p className="font-medium text-destructive">Effects:</p>
+                <ul className="list-disc list-inside text-muted-foreground space-y-0.5">
+                  <li>WO → <strong>Cancelled</strong>; removed from views and demand calculations</li>
+                  {batchId && <li>Removed from batch (batch recomputes; may dissolve if only 1 member remains)</li>}
+                  {hasParentWO && <li>Parent Assembly readiness recomputed</li>}
+                  <li>Open blocker auto-resolved (if any)</li>
+                  <li>Active supply-order allocations released (if any)</li>
+                </ul>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="cancel-note" className="text-xs">
+                  Note <span className="text-destructive">*</span>
+                </Label>
+                <Textarea
+                  id="cancel-note"
+                  value={note}
+                  onChange={(e) => { setNote(e.target.value); if (error) setError(null); }}
+                  rows={3}
+                  className="text-sm resize-none"
+                  placeholder="Explain why this WO is being cancelled…"
+                />
+              </div>
+            </>
+          )}
+          {error && <p className="text-xs text-destructive">{error}</p>}
+        </div>
+        <DialogFooter>
+          <Button variant="outline" size="sm" onClick={handleClose} disabled={submitting}>
+            Close
+          </Button>
+          {isEligible && !hasActiveDescendants && (
+            <Button
+              size="sm"
+              variant="destructive"
+              onClick={handleSubmit}
+              disabled={submitting}
+            >
+              {submitting ? "Cancelling…" : "Cancel WO"}
+            </Button>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 // ─── Main component ───────────────────────────────────────────────────────────
 
-export function PanelPrimitives({ workOrderId, batchId, routingSteps }: Props) {
+export function PanelPrimitives({ workOrderId, batchId, routingSteps, woStatus, activeDescendants, hasParentWO }: Props) {
   const qc = useQueryClient();
   const [rollbackOpen, setRollbackOpen] = useState(false);
   const [lossOpen, setLossOpen] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
 
   function refresh() {
     qc.invalidateQueries({ queryKey: ["workOrderDetail", workOrderId] });
@@ -359,6 +489,14 @@ export function PanelPrimitives({ workOrderId, batchId, routingSteps }: Props) {
         >
           Record Loss…
         </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          className="w-full text-xs h-7 border-destructive/40 text-destructive hover:bg-destructive/5"
+          onClick={() => setCancelOpen(true)}
+        >
+          Cancel WO…
+        </Button>
       </div>
       <RollbackDialog
         open={rollbackOpen}
@@ -373,6 +511,16 @@ export function PanelPrimitives({ workOrderId, batchId, routingSteps }: Props) {
         workOrderId={workOrderId}
         routingSteps={routingSteps}
         onSuccess={() => { setLossOpen(false); refresh(); }}
+      />
+      <CancelDialog
+        open={cancelOpen}
+        onOpenChange={setCancelOpen}
+        workOrderId={workOrderId}
+        batchId={batchId}
+        woStatus={woStatus}
+        activeDescendants={activeDescendants}
+        hasParentWO={hasParentWO}
+        onSuccess={() => { setCancelOpen(false); refresh(); }}
       />
     </CollapsibleSection>
   );
