@@ -179,11 +179,159 @@ function RollbackDialog({
   );
 }
 
+// ─── Loss dialog ─────────────────────────────────────────────────────────────
+
+function LossDialog({
+  open,
+  onOpenChange,
+  workOrderId,
+  routingSteps,
+  onSuccess,
+}: {
+  open: boolean;
+  onOpenChange: (v: boolean) => void;
+  workOrderId: number;
+  routingSteps: DetailRoutingStep[];
+  onSuccess: () => void;
+}) {
+  const [stepId, setStepId] = useState<string>("__none__");
+  const [lossQty, setLossQty] = useState("");
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  // Valid loss targets: steps with completedQty > 0
+  const targets = routingSteps.filter(
+    (s) => s.completedQty !== null && s.completedQty.gt(0),
+  );
+  const selectedStep = targets.find((s) => String(s.workOrderStepId) === stepId);
+
+  function handleClose() {
+    setStepId("__none__");
+    setLossQty("");
+    setNote("");
+    setError(null);
+    onOpenChange(false);
+  }
+
+  async function handleSubmit() {
+    if (stepId === "__none__") { setError("Select a step"); return; }
+    const qty = parseInt(lossQty, 10);
+    if (!lossQty.trim() || isNaN(qty) || qty <= 0) { setError("Loss qty must be a positive integer"); return; }
+    if (!note.trim()) { setError("Note is required"); return; }
+    setError(null);
+    setSubmitting(true);
+    try {
+      await apiFetch(`/api/v1/work-orders/${workOrderId}/steps/${stepId}/loss`, {
+        method: "POST",
+        body: JSON.stringify({ lossQty: qty, note: note.trim() }),
+      });
+      handleClose();
+      onSuccess();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Loss failed");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(v) => { if (!v) handleClose(); }}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>Record Loss</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4 py-2">
+          {targets.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              No completed steps with recorded quantities available for loss.
+            </p>
+          ) : (
+            <>
+              <div className="space-y-1.5">
+                <Label htmlFor="loss-step" className="text-xs">
+                  Step <span className="text-destructive">*</span>
+                </Label>
+                <Select
+                  value={stepId}
+                  onValueChange={(v) => { setStepId(v); if (error) setError(null); }}
+                >
+                  <SelectTrigger id="loss-step" className="h-8 text-xs">
+                    <SelectValue placeholder="Select step…" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">Select step…</SelectItem>
+                    {targets.map((s) => (
+                      <SelectItem key={s.workOrderStepId} value={String(s.workOrderStepId)}>
+                        {s.stepIndex}. {s.processName} (qty: {s.completedQty?.toString()})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="loss-qty" className="text-xs">
+                  Loss qty <span className="text-destructive">*</span>
+                  {selectedStep && (
+                    <span className="ml-1 text-muted-foreground font-normal">
+                      (max {selectedStep.completedQty?.toString()})
+                    </span>
+                  )}
+                </Label>
+                <input
+                  id="loss-qty"
+                  type="number"
+                  min={1}
+                  max={selectedStep ? Number(selectedStep.completedQty) : undefined}
+                  value={lossQty}
+                  onChange={(e) => { setLossQty(e.target.value); if (error) setError(null); }}
+                  className="flex h-8 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  placeholder="e.g. 2"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="loss-note" className="text-xs">
+                  Note <span className="text-destructive">*</span>
+                </Label>
+                <Textarea
+                  id="loss-note"
+                  value={note}
+                  onChange={(e) => { setNote(e.target.value); if (error) setError(null); }}
+                  rows={3}
+                  className="text-sm resize-none"
+                  placeholder="Explain the reason for this loss…"
+                />
+              </div>
+            </>
+          )}
+          {error && <p className="text-xs text-destructive">{error}</p>}
+        </div>
+        <DialogFooter>
+          <Button variant="outline" size="sm" onClick={handleClose} disabled={submitting}>
+            Cancel
+          </Button>
+          <Button
+            size="sm"
+            variant="destructive"
+            onClick={handleSubmit}
+            disabled={submitting || targets.length === 0}
+          >
+            {submitting ? "Recording…" : "Record loss"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export function PanelPrimitives({ workOrderId, batchId, routingSteps }: Props) {
   const qc = useQueryClient();
   const [rollbackOpen, setRollbackOpen] = useState(false);
+  const [lossOpen, setLossOpen] = useState(false);
 
   function refresh() {
     qc.invalidateQueries({ queryKey: ["workOrderDetail", workOrderId] });
@@ -203,6 +351,14 @@ export function PanelPrimitives({ workOrderId, batchId, routingSteps }: Props) {
         >
           Routing Rollback…
         </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          className="w-full text-xs h-7 border-orange-300 text-orange-700 hover:bg-orange-50 dark:border-orange-700 dark:text-orange-400 dark:hover:bg-orange-950/20"
+          onClick={() => setLossOpen(true)}
+        >
+          Record Loss…
+        </Button>
       </div>
       <RollbackDialog
         open={rollbackOpen}
@@ -210,6 +366,13 @@ export function PanelPrimitives({ workOrderId, batchId, routingSteps }: Props) {
         workOrderId={workOrderId}
         routingSteps={routingSteps}
         onSuccess={() => { setRollbackOpen(false); refresh(); }}
+      />
+      <LossDialog
+        open={lossOpen}
+        onOpenChange={setLossOpen}
+        workOrderId={workOrderId}
+        routingSteps={routingSteps}
+        onSuccess={() => { setLossOpen(false); refresh(); }}
       />
     </CollapsibleSection>
   );

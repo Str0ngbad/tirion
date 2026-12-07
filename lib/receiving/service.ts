@@ -56,7 +56,8 @@ export async function getReceivingViewData(): Promise<ReceivingViewData> {
           ],
         },
       },
-      supplyOrderAllocations: { some: {} },
+      // releasedAt: null — a rolled-back WO with no active allocation must not appear in Receiving
+      supplyOrderAllocations: { some: { releasedAt: null } },
     },
     include: {
       part: { select: { partId: true, partNumber: true, partName: true, stockSize: true, vendorPartNumber: true } },
