@@ -555,7 +555,7 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
         project,
         quantity: 10,
         status: "Open",
-        stepStates: { DISTRIBUTION: { state: "Started" } },
+        stepStates: { DISTRIBUTION: { state: "Ready" } },
       });
 
       await distribute(
