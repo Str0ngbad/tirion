@@ -379,18 +379,45 @@ export async function fulfillFromStock(
     prisma.auditAction.findUniqueOrThrow({ where: { actionName: "StockAutoPassThrough" } }),
   ]);
 
-  const newStockCount = stockCount.sub(wo.quantity);
-
   // Step 3: transaction.
   const result = await prisma.$transaction(
     async (tx) => {
       const now = new Date();
 
-      // a. Decrement stock.
-      await tx.part.update({
-        where: { partId: wo.partId },
-        data: { stockCount: newStockCount },
+      // a-tx. In-tx WO status + descendant re-check (correctness under concurrency)
+      const woTx = await tx.workOrder.findUnique({
+        where: { workOrderId },
+        select: { status: true, stockFulfillmentReviewedAt: true },
       });
+      if (!woTx || woTx.status !== "Unreleased") throw new WONotUnreleasedError(workOrderId, woTx?.status ?? "unknown");
+      if (woTx.stockFulfillmentReviewedAt !== null) throw new WOAlreadyReviewedError(workOrderId);
+
+      if (descendantIds.length > 0) {
+        const completeDescendantTx = await tx.workOrder.findFirst({
+          where: { workOrderId: { in: descendantIds }, status: "Complete" },
+          select: { workOrderId: true },
+        });
+        if (completeDescendantTx) throw new DescendantCompleteError(workOrderId, completeDescendantTx.workOrderId);
+      }
+
+      // a. Atomic conditional decrement — no TOCTOU
+      const updated = await tx.part.updateMany({
+        where: { partId: wo.partId, stockCount: { gte: wo.quantity } },
+        data: { stockCount: { decrement: wo.quantity } },
+      });
+      if (updated.count === 0) {
+        const partRow = await tx.part.findUniqueOrThrow({ where: { partId: wo.partId }, select: { stockCount: true } });
+        throw new InsufficientStockError(
+          wo.part.partId,
+          (partRow.stockCount ?? new Prisma.Decimal(0)).toString(),
+          wo.quantity.toString()
+        );
+      }
+
+      // Read in-tx for accurate audit values
+      const partRow = await tx.part.findUniqueOrThrow({ where: { partId: wo.partId }, select: { stockCount: true } });
+      const newStockCount = partRow.stockCount ?? new Prisma.Decimal(0);
+      const prevStockCount = newStockCount.plus(wo.quantity);
 
       // b+c+d. Stamp reviewedAt, skip steps, set WO Complete.
       await tx.workOrderStep.updateMany({
@@ -428,7 +455,7 @@ export async function fulfillFromStock(
       });
 
       const autoPassIds = remainingForPart
-        .filter((w) => w.quantity.gt(newStockCount))
+        .filter((w) => w.quantity.gt(newStockCount)) // newStockCount is now in-tx value
         .map((w) => w.workOrderId);
 
       if (autoPassIds.length > 0) {
@@ -447,7 +474,7 @@ export async function fulfillFromStock(
           changedByUserId: actingUserId,
           previousValue: {
             status: "Unreleased",
-            stockCount: stockCount.toString(),
+            stockCount: prevStockCount.toString(),
           },
           newValue: {
             status: "Complete",
@@ -480,7 +507,7 @@ export async function fulfillFromStock(
             newValue: {
               reason: "stock depleted by other fulfillment",
               depletedByWoId: workOrderId,
-              newStockCount: newStockCount.toString(),
+              newStockCount: newStockCount.toString(), // in-tx value
             },
           },
         });
@@ -556,10 +583,13 @@ export async function reconcileStock(
     where: { actionName: "StockReconciliation" },
   });
 
-  const oldCount = part.stockCount ?? new Prisma.Decimal(0);
   const newCountDecimal = new Prisma.Decimal(newStockCount);
 
   return prisma.$transaction(async (tx) => {
+    // Read old value inside tx so the audit previousValue is accurate even under concurrent updates
+    const partTx = await tx.part.findUniqueOrThrow({ where: { partId }, select: { stockCount: true } });
+    const oldCount = partTx.stockCount ?? new Prisma.Decimal(0);
+
     const updated = await tx.part.update({
       where: { partId },
       data: { stockCount: newCountDecimal },

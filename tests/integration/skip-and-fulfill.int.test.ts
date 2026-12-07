@@ -154,7 +154,60 @@ describe.skipIf(SKIP)("skipAndFulfill (real DB)", () => {
     expect(cascadeAudit).not.toBeNull();
   });
 
-  // ─── 5. Open blocker auto-resolved ───────────────────────────────────────
+  // ─── 5. Concurrent SAF race: exactly one wins, one gets 409 ─────────────
+
+  test("two concurrent skipAndFulfills against stock for exactly one → one wins, one 409, final stock 0", async () => {
+    const project = await createProject(adminUserId);
+    const part = await createPart({ partType: "Part", processCodes: ["MACHINE"] });
+    // Set stock exactly equal to WO demand so only one can succeed
+    const wo1 = await createWorkOrder({ part, project, quantity: 5, status: "Open" });
+    const wo2 = await createWorkOrder({ part, project, quantity: 5, status: "Open" });
+    await prisma.part.update({ where: { partId: part.partId }, data: { stockCount: 5 } });
+
+    // Fire both concurrently — one will succeed, one will fail with 409
+    const results = await Promise.allSettled([
+      skipAndFulfill({ workOrderId: wo1.workOrderId, note: "concurrent 1", userId: adminUserId }),
+      skipAndFulfill({ workOrderId: wo2.workOrderId, note: "concurrent 2", userId: adminUserId }),
+    ]);
+
+    const successes = results.filter((r) => r.status === "fulfilled");
+    const failures = results.filter((r) => r.status === "rejected");
+    expect(successes).toHaveLength(1);
+    expect(failures).toHaveLength(1);
+
+    const { reason } = failures[0] as PromiseRejectedResult;
+    expect(reason).toBeInstanceOf(InsufficientStockError);
+
+    const dbPart = await prisma.part.findUniqueOrThrow({ where: { partId: part.partId } });
+    expect(dbPart.stockCount?.toString()).toBe("0");
+  });
+
+  // ─── 6. Concurrent returns: both succeed, stock reflects both ────────────
+
+  test("two concurrent returnToStocks → both succeed, stock reflects both demands", async () => {
+    // This test lives here as a cross-check; it's duplicated in return-to-stock.int.test.ts
+    // We import returnToStock here to avoid a separate file for a 2-test suite
+    const { returnToStock } = await import("@/lib/primitives/return-to-stock");
+    const project = await createProject(adminUserId);
+    const part = await createPart({ partType: "Part", processCodes: ["MACHINE"] });
+    await prisma.part.update({ where: { partId: part.partId }, data: { stockCount: 0 } });
+    const wo1 = await createWorkOrder({ part, project, quantity: 3, status: "Complete", stepStates: { MACHINE: { state: "Complete", completedQty: 3 } } });
+    const wo2 = await createWorkOrder({ part, project, quantity: 4, status: "Complete", stepStates: { MACHINE: { state: "Complete", completedQty: 4 } } });
+
+    const results = await Promise.allSettled([
+      returnToStock({ workOrderId: wo1.workOrderId, note: "ret 1", cancelAfter: false, userId: adminUserId }),
+      returnToStock({ workOrderId: wo2.workOrderId, note: "ret 2", cancelAfter: false, userId: adminUserId }),
+    ]);
+
+    for (const r of results) {
+      expect(r.status).toBe("fulfilled");
+    }
+
+    const dbPart = await prisma.part.findUniqueOrThrow({ where: { partId: part.partId } });
+    expect(dbPart.stockCount?.toString()).toBe("7"); // 0 + 3 + 4
+  });
+
+  // ─── 7. Open blocker auto-resolved ───────────────────────────────────────
 
   test("open WO-entity blocker auto-resolved on skip-and-fulfill", async () => {
     const project = await createProject(adminUserId);

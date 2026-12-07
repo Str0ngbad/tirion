@@ -5,13 +5,17 @@
  * to stock in one transaction:
  *   - Eligible: Complete WOs only (409 otherwise).
  *   - Parent Assembly must not be Complete (409 PARENT_ASSEMBLY_COMPLETE).
- *   - Part.stockCount += WO.quantity (DEMAND, Entry 28; overage already in stock).
+ *   - Part.stockCount += WO.quantity (atomic increment; DEMAND, Entry 28).
  *   - If batched: removed from batch per Entry 29 dissolution/re-scope rules.
  *   - cancelAfter=false: WO (and Assembly descendants) → Open; every step →
  *     Waiting with qty/scrap/staging cleared (Entry 18); first steps re-derived;
  *     active allocations soft-released; parent handled per child-reversal rules.
  *   - cancelAfter=true: cancelSubtreeBottomUp fires instead of reopening.
  *   - ONE audit entry scoped to the WO (UR6).
+ *
+ * Concurrency: eligibility and parent checks run both before (fast-fail) and
+ * inside the transaction (correctness under concurrent requests). Stock write
+ * uses { increment } so concurrent returns don't clobber each other.
  */
 
 import { Prisma } from "@prisma/client";
@@ -24,6 +28,7 @@ import { ParentAssemblyCompleteError } from "@/lib/errors/rollback-errors";
 import { cancelSubtreeBottomUp } from "@/lib/primitives/cancel";
 import { recomputeAssemblyFirstStepReadiness } from "@/lib/work-orders/step-completion";
 import { createBlockerInTx } from "@/lib/blockers/create-blocker";
+import { getDescendantIds } from "@/lib/work-orders/hierarchy";
 
 export type ReturnToStockInput = {
   workOrderId: number;
@@ -58,27 +63,10 @@ const STEP_CLEAR_DATA = {
   subStatusNote: null,
 };
 
-type WoHierarchyRow = { workOrderId: number; parentWoId: number | null; status: string };
-
-function getDescendantIds(wos: WoHierarchyRow[], rootId: number): number[] {
-  const result: number[] = [];
-  const queue = [rootId];
-  while (queue.length > 0) {
-    const id = queue.shift()!;
-    for (const w of wos) {
-      if (w.parentWoId === id) {
-        result.push(w.workOrderId);
-        queue.push(w.workOrderId);
-      }
-    }
-  }
-  return result;
-}
-
 export async function returnToStock(input: ReturnToStockInput): Promise<ReturnToStockResult> {
   const { workOrderId, note, cancelAfter, userId } = input;
 
-  // 1. Load WO
+  // 1. Load WO (structural fields; status re-checked inside tx)
   const wo = await prisma.workOrder.findUnique({
     where: { workOrderId },
     select: {
@@ -89,17 +77,15 @@ export async function returnToStock(input: ReturnToStockInput): Promise<ReturnTo
       quantity: true,
       partId: true,
       projectId: true,
-      part: { select: { partType: true, stockCount: true } },
+      part: { select: { partType: true } },
     },
   });
   if (!wo) throw new ReturnToStockWONotFoundError(workOrderId);
 
-  // 2. Eligibility: must be Complete
+  // 2. Fast-fail eligibility checks (re-checked inside tx for concurrency)
   if (wo.status !== "Complete") {
     throw new ReturnToStockIneligibleStatusError(workOrderId, wo.status);
   }
-
-  // 3. Parent must not be Complete
   if (wo.parentWoId !== null) {
     const parent = await prisma.workOrder.findUnique({
       where: { workOrderId: wo.parentWoId },
@@ -110,41 +96,61 @@ export async function returnToStock(input: ReturnToStockInput): Promise<ReturnTo
     }
   }
 
-  // 4. Pre-fetch audit action IDs
+  // 3. Pre-fetch audit action IDs
   const [
     returnToStockAction,
     cascadeReverseAction,
     batchDissolvAction,
     blockerRescopedAction,
-    blockerResolvedAction,
     allocationReleasedAction,
   ] = await Promise.all([
     prisma.auditAction.findUniqueOrThrow({ where: { actionName: "ReturnToStock" } }),
     prisma.auditAction.findUniqueOrThrow({ where: { actionName: "AssemblyCascadeReverse" } }),
     prisma.auditAction.findUniqueOrThrow({ where: { actionName: "BatchDissolved" } }),
     prisma.auditAction.findUniqueOrThrow({ where: { actionName: "BlockerRescoped" } }),
-    prisma.auditAction.findUniqueOrThrow({ where: { actionName: "BlockerResolved" } }),
     prisma.auditAction.findUniqueOrThrow({ where: { actionName: "AllocationReleased" } }),
   ]);
 
-  // stockCount is Decimal? — null only on newly-created parts before any stock event; guard handles it
-  const stockBefore = wo.part.stockCount ?? new Prisma.Decimal(0);
-  const stockAfter = stockBefore.plus(wo.quantity);
-
   return prisma.$transaction(async (tx) => {
+    // a. In-tx eligibility re-check (correctness under concurrency)
+    const woTx = await tx.workOrder.findUnique({
+      where: { workOrderId },
+      select: { status: true, parentWoId: true },
+    });
+    if (!woTx || woTx.status !== "Complete") {
+      throw new ReturnToStockIneligibleStatusError(workOrderId, woTx?.status ?? "unknown");
+    }
+    if (woTx.parentWoId !== null) {
+      const parentTx = await tx.workOrder.findUnique({
+        where: { workOrderId: woTx.parentWoId },
+        select: { status: true },
+      });
+      if (parentTx?.status === "Complete") {
+        throw new ParentAssemblyCompleteError(workOrderId, woTx.parentWoId);
+      }
+    }
+
     let batchRemoved = false;
     let batchDissolved = false;
     let descendantsCascaded = 0;
     let allocationsReleased = 0;
     let parentWoNoteId: number | undefined;
 
-    // a. Increment Part.stockCount
+    // b. Atomic stock increment — no TOCTOU; concurrent returns accumulate correctly
     await tx.part.update({
       where: { partId: wo.partId },
-      data: { stockCount: stockAfter },
+      data: { stockCount: { increment: wo.quantity } },
     });
 
-    // b. Batch removal + dissolution (Entry 29)
+    // Read part inside tx for accurate audit values
+    const partRow = await tx.part.findUniqueOrThrow({
+      where: { partId: wo.partId },
+      select: { stockCount: true },
+    });
+    const stockAfter = partRow.stockCount ?? new Prisma.Decimal(0);
+    const stockBefore = stockAfter.minus(wo.quantity);
+
+    // c. Batch removal + dissolution (Entry 29)
     if (wo.batchId !== null) {
       await tx.workOrder.update({ where: { workOrderId }, data: { batchId: null } });
       batchRemoved = true;
@@ -203,11 +209,11 @@ export async function returnToStock(input: ReturnToStockInput): Promise<ReturnTo
       }
     }
 
-    // c. Cancel subtree (cancelAfter=true)
+    // d. Cancel subtree (cancelAfter=true)
     if (cancelAfter) {
       await cancelSubtreeBottomUp(tx, workOrderId, note, userId);
     } else {
-      // d. Reopen WO and all non-Cancelled descendants
+      // e. Reopen WO and all non-Cancelled descendants
       let allReopenedIds: number[] = [];
 
       if (wo.part.partType === "Assembly") {
@@ -269,8 +275,7 @@ export async function returnToStock(input: ReturnToStockInput): Promise<ReturnTo
         allocationsReleased++;
       }
 
-      // Derive first step states for reopened WOs (leaf-parts → first step Ready; Assemblies → recompute)
-      // Load part types for all reopened WOs to know which are leaf parts
+      // Derive first step states for reopened WOs
       const reopenedWOs = await tx.workOrder.findMany({
         where: { workOrderId: { in: allReopenedIds } },
         select: { workOrderId: true, part: { select: { partType: true } } },
@@ -278,7 +283,6 @@ export async function returnToStock(input: ReturnToStockInput): Promise<ReturnTo
 
       for (const rwo of reopenedWOs) {
         if (rwo.part.partType !== "Assembly") {
-          // Leaf part: first step → Ready
           const firstStep = await tx.workOrderStep.findFirst({
             where: { workOrderId: rwo.workOrderId },
             orderBy: { stepIndex: "asc" },
@@ -291,7 +295,6 @@ export async function returnToStock(input: ReturnToStockInput): Promise<ReturnTo
             });
           }
         } else {
-          // Assembly: derive readiness from children's current state
           await recomputeAssemblyFirstStepReadiness(tx, rwo.workOrderId);
         }
       }
@@ -376,7 +379,7 @@ export async function returnToStock(input: ReturnToStockInput): Promise<ReturnTo
       }
     }
 
-    // e. ONE ReturnToStock audit entry (WO-scoped, UR6)
+    // f. ONE ReturnToStock audit entry (WO-scoped, UR6)
     const auditEntry = await tx.auditLog.create({
       data: {
         auditActionId: returnToStockAction.auditActionId,
