@@ -1130,3 +1130,7 @@ and asserts:
 1. RECEIVE step → Blocked with `completedQty = qty`
 2. Blocker created with `note` and correct entity scope
 3. `ShortfallNoteRequiredError` thrown when note is absent
+
+**Landed in:** `tests/integration/routing-rollback.int.test.ts` — "markReceived with Short intent"
+test covers the Short path end-to-end using the new SO allocation fixture builders
+(`createSupplyOrder`, `allocate`). Full assertions (1–3 above) are exercised there.

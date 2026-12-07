@@ -10,7 +10,7 @@
  */
 
 import { prisma } from "./index";
-import type { Part, RoutingTemplateDefinition, Project, WorkOrder, ProductionBatch, StepState } from "@prisma/client";
+import type { Part, RoutingTemplateDefinition, Project, WorkOrder, ProductionBatch, StepState, SupplyOrder, SupplyOrderLine, SupplyOrderLineAllocation } from "@prisma/client";
 
 // — Counter ——————————————————————————————————————————————————————————————————
 
@@ -286,4 +286,60 @@ export async function createBatch(
   }
 
   return { ...batch, members: updatedMembers };
+}
+
+// — createSupplyOrder ————————————————————————————————————————————————————————
+
+type SOLineInput = {
+  partId?: number;
+  orderedQty: number;
+  receivedQty?: number;
+};
+
+type CreateSupplyOrderOpts = {
+  vendorId: number;
+  lines: SOLineInput[];
+};
+
+/**
+ * Creates a SupplyOrder with one or more lines. Status defaults to Ordered.
+ */
+export async function createSupplyOrder(
+  opts: CreateSupplyOrderOpts,
+): Promise<SupplyOrder & { lines: SupplyOrderLine[] }> {
+  const { vendorId, lines } = opts;
+
+  const so = await prisma.supplyOrder.create({
+    data: { vendorId, status: "Ordered" },
+  });
+
+  const createdLines: SupplyOrderLine[] = [];
+  for (const l of lines) {
+    const line = await prisma.supplyOrderLine.create({
+      data: {
+        supplyOrderId: so.supplyOrderId,
+        partId: l.partId ?? null,
+        orderedQty: l.orderedQty,
+        receivedQty: l.receivedQty ?? 0,
+      },
+    });
+    createdLines.push(line);
+  }
+
+  return { ...so, lines: createdLines };
+}
+
+// — allocate —————————————————————————————————————————————————————————————————
+
+/**
+ * Creates a SupplyOrderLineAllocation linking a WO to a SO line.
+ */
+export async function allocate(
+  workOrderId: number,
+  supplyOrderLineId: number,
+  qty: number,
+): Promise<SupplyOrderLineAllocation> {
+  return prisma.supplyOrderLineAllocation.create({
+    data: { workOrderId, supplyOrderLineId, allocatedQty: qty },
+  });
 }
