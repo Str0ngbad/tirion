@@ -428,8 +428,8 @@ enum SupplyOrderStatus {
   Draft
   RFQSent
   Ordered
-  PartialReceived
-  Closed
+  PartialReceived // UNUSED — receiving status is derived-on-read (deriveLineStatus); no code path writes these values
+  Closed         // UNUSED — same; kept in schema to preserve valid enum range
 }
 
 model SupplyOrderLine {
