@@ -19,6 +19,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
 import type { Blocker, StepState } from "@prisma/client";
 import { rollbackToStep, type RollbackResult } from "@/lib/primitives/rollback";
+import { createBlockerInTx, type CreateBlockerInTxInput } from "@/lib/blockers/create-blocker";
 import {
   BlockerWorkOrderNotFoundError,
   NoBlockableStepError,

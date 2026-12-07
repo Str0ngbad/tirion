@@ -293,6 +293,70 @@ describe.skipIf(SKIP)("recordLoss (real DB)", () => {
     expect(weldSteps.every((s) => s.state === "Blocked")).toBe(true);
   });
 
+  // ─── Non-lead member stepId → resolves to lead ──────────────────────────────
+
+  test("loss via non-lead member's stepId → lead member adjusted, one batch audit", async () => {
+    const project = await createProject(adminUserId);
+    const part = await createPart({ partType: "Part", processCodes: ["MACHINE", "WELD"] });
+
+    const wo1 = await createWorkOrder({
+      part, project, quantity: 5, status: "Open",
+      stepStates: {
+        MACHINE: { state: "Complete", completedQty: 5 },
+        WELD: { state: "Started" },
+      },
+    });
+    const wo2 = await createWorkOrder({
+      part, project, quantity: 5, status: "Open",
+      stepStates: {
+        MACHINE: { state: "Complete", completedQty: 5 },
+        WELD: { state: "Started" },
+      },
+    });
+    await createBatch([wo1, wo2]);
+
+    // Use wo2's Machine step as the input stepId (non-lead member)
+    const machStepWo2 = await prisma.workOrderStep.findFirstOrThrow({
+      where: { workOrderId: wo2.workOrderId, processType: { processCode: "MACHINE" } },
+    });
+    const machStepWo1 = await prisma.workOrderStep.findFirstOrThrow({
+      where: { workOrderId: wo1.workOrderId, processType: { processCode: "MACHINE" } },
+    });
+
+    const result = await recordLoss({
+      workOrderId: wo2.workOrderId,
+      stepId: machStepWo2.workOrderStepId,
+      lossQty: 2,
+      note: "2 parts cracked (non-lead input)",
+      userId: adminUserId,
+    });
+
+    expect(result.shortfall).toBe(true);
+    expect(result.blockerCreated).toBe(true);
+
+    // Lead (wo1) Machine step reduced, NOT wo2's
+    const leadMachUpdated = await prisma.workOrderStep.findUniqueOrThrow({
+      where: { workOrderStepId: machStepWo1.workOrderStepId },
+    });
+    expect(leadMachUpdated.completedQty?.toString()).toBe("3");
+    expect(leadMachUpdated.scrapQty?.toString()).toBe("2");
+
+    // wo2 Machine step UNCHANGED
+    const nonLeadMachUpdated = await prisma.workOrderStep.findUniqueOrThrow({
+      where: { workOrderStepId: machStepWo2.workOrderStepId },
+    });
+    expect(nonLeadMachUpdated.completedQty?.toString()).toBe("5");
+
+    // ONE Batch-scoped StepLoss audit entry
+    const batchId = (await prisma.workOrder.findUniqueOrThrow({ where: { workOrderId: wo1.workOrderId } })).batchId!;
+    const auditEntries = await prisma.auditLog.findMany({
+      where: { entityType: "Batch", entityId: batchId },
+      include: { action: { select: { actionName: true } } },
+    });
+    const lossEntries = auditEntries.filter((e) => e.action.actionName === "StepLoss");
+    expect(lossEntries).toHaveLength(1);
+  });
+
   // ─── Rejections ─────────────────────────────────────────────────────────────
 
   test("Complete WO → 409 LOSS_ON_COMPLETE_DEFERRED", async () => {

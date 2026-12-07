@@ -34,6 +34,7 @@ import {
   BlockerNotFoundError,
   BlockerResolvedError,
 } from "@/lib/errors/blocker-errors";
+import { createBlockerInTx } from "@/lib/blockers/create-blocker";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -445,12 +446,7 @@ export async function rollbackToStep(input: RollbackInput): Promise<RollbackResu
             });
             parentWoNoteId = parentNote.woNoteId;
           } else {
-            // Create a blocker on the parent entity.
-            const blockerCreatedAction = await tx.auditAction.findUniqueOrThrow({
-              where: { actionName: "BlockerCreated" },
-            });
-
-            // Set the parent's first step to Blocked.
+            // Create a blocker on the parent entity — collect Started first-step IDs.
             const parentMemberIds: number[] =
               parentWO.batchId !== null
                 ? (
@@ -461,46 +457,30 @@ export async function rollbackToStep(input: RollbackInput): Promise<RollbackResu
                   ).map((m) => m.workOrderId)
                 : [parentWO.workOrderId];
 
+            const startedFirstSteps: Array<{ workOrderStepId: number; processTypeId: number }> = [];
             for (const memberId of parentMemberIds) {
-              const memberFirstStep = await tx.workOrderStep.findFirst({
+              const step = await tx.workOrderStep.findFirst({
                 where: { workOrderId: memberId },
                 orderBy: { stepIndex: "asc" },
+                select: { workOrderStepId: true, state: true, processTypeId: true },
               });
-              if (memberFirstStep && memberFirstStep.state === "Started") {
-                await tx.workOrderStep.update({
-                  where: { workOrderStepId: memberFirstStep.workOrderStepId },
-                  data: { state: "Blocked" },
-                });
+              if (step && step.state === "Started") {
+                startedFirstSteps.push(step);
               }
             }
 
-            // Load processTypeId from first step of parent.
-            const parentFirstStepFull = await tx.workOrderStep.findFirst({
-              where: { workOrderId: parentWO.workOrderId },
-              orderBy: { stepIndex: "asc" },
-            });
-
-            await tx.blocker.create({
-              data: {
+            if (startedFirstSteps.length > 0) {
+              await createBlockerInTx(tx, {
                 entityType: parentEntityType,
                 entityId: parentEntityId,
-                processTypeId: parentFirstStepFull!.processTypeId,
-                category: "Local",
+                processTypeId: startedFirstSteps[0]!.processTypeId,
+                stepsToBlock: startedFirstSteps.map((s) => s.workOrderStepId),
                 preBlockerState: "Started",
                 note: parentSystemNote,
-                createdByUserId: userId,
-              },
-            });
-
-            await tx.auditLog.create({
-              data: {
-                auditActionId: blockerCreatedAction.auditActionId,
-                entityType: parentEntityType,
-                entityId: parentEntityId,
-                changedByUserId: userId,
-                note: parentSystemNote,
-              },
-            });
+                category: "Local",
+                userId,
+              });
+            }
           }
         }
         // Started → Blocked handled above.
