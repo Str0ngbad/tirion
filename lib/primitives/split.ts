@@ -234,9 +234,10 @@ export async function splitWorkOrder(input: SplitWorkOrderInput): Promise<SplitW
       }
     }
 
-    // 8e. Adjust original WO demand (CAS).
+    // 8e. Adjust original WO demand (CAS: include original quantity so a concurrent
+    //     split that already reduced demand misses this update).
     const adjusted = await tx.workOrder.updateMany({
-      where: { workOrderId, status: "Open" },
+      where: { workOrderId, status: "Open", quantity: wo.quantity },
       data: { quantity: newOriginalDemand },
     });
     if (adjusted.count === 0) throw new StateConcurrentlyChangedError(workOrderId, "Open");
