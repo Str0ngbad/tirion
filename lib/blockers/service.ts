@@ -17,9 +17,9 @@
 
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
-import type { Blocker, StepState } from "@prisma/client";
+import type { Blocker } from "@prisma/client";
 import { rollbackToStep, type RollbackResult } from "@/lib/primitives/rollback";
-import { createBlockerInTx, type CreateBlockerInTxInput } from "@/lib/blockers/create-blocker";
+import { createBlockerInTx, currentStepsForEntity } from "@/lib/blockers/create-blocker";
 import { correctCompletedQtyInTx } from "@/lib/primitives/correct-quantity";
 import {
   BlockerWorkOrderNotFoundError,
@@ -31,6 +31,7 @@ import {
   BlockerAlreadyPendingError,
   BlockerNotPendingError,
   BatchMembersDivergedError,
+  LeadStepNotCurrentError,
 } from "@/lib/errors/blocker-errors";
 import { RollbackStepNotFoundError } from "@/lib/errors/rollback-errors";
 
@@ -118,52 +119,9 @@ export async function createBlocker(input: CreateBlockerInput): Promise<Blocker>
     throw new StepNotBlockableError(workOrderId, targetStep.state);
   }
 
-  // 5. For batch: assert OD-9 (same stepIndex + state across all members), collect step IDs.
-  let allStepIds: number[];
-  if (isBatched) {
-    const members = await prisma.workOrder.findMany({
-      where: { batchId: wo.batchId!, status: { not: "Cancelled" } },
-      include: { steps: { orderBy: { stepIndex: "asc" } } },
-    });
-    const memberTargets = members.map((m) =>
-      m.steps.find((s) => s.state !== "Complete" && s.state !== "Skipped"),
-    );
-
-    // OD-9: every non-cancelled member must be at the same stepIndex + state as targetStep.
-    const diverged = members.flatMap((m, i) => {
-      const ms = memberTargets[i];
-      if (
-        !ms ||
-        ms.stepIndex !== targetStep.stepIndex ||
-        ms.state !== targetStep.state
-      ) {
-        return [{
-          workOrderId: m.workOrderId,
-          stepIndex: ms?.stepIndex ?? -1,
-          state: ms?.state ?? "none",
-        }];
-      }
-      return [];
-    });
-    if (diverged.length > 0) throw new BatchMembersDivergedError(wo.batchId!, diverged);
-
-    allStepIds = memberTargets.filter(Boolean).map((s) => s!.workOrderStepId);
-  } else {
-    allStepIds = [targetStep.workOrderStepId];
-  }
-
-  // 6. Delegate to createBlockerInTx — guard, fan-out, and audit in one tx.
+  // 5. Delegate to createBlockerInTx — derives fan-out internally, asserts OD-9.
   return prisma.$transaction(async (tx) => {
-    return createBlockerInTx(tx, {
-      entityType,
-      entityId,
-      processTypeId: targetStep.processTypeId,
-      stepsToBlock: allStepIds,
-      preBlockerState: targetStep.state as StepState,
-      note,
-      category,
-      userId,
-    });
+    return createBlockerInTx(tx, { entityType, entityId, note, category, userId });
   });
 }
 
@@ -259,10 +217,7 @@ export async function revertPending(blockerId: number, input: PendingInput): Pro
 export type HoldStepWithShortfallInput = {
   entityType: "WorkOrder" | "Batch";
   entityId: number;        // workOrderId or batchId
-  processTypeId: number;   // from the target step
-  preBlockerState: StepState;
-  leadStepId: number;      // receives completedQty + scrapQty + state=Blocked
-  allStepIds: number[];    // ALL steps to set Blocked (length=1 for standalone)
+  leadStepId: number;      // receives completedQty + scrapQty; must be the entity's current step
   goodQty: Prisma.Decimal;
   scrapQty: Prisma.Decimal | null;
   note: string;
@@ -284,10 +239,19 @@ export async function holdStepWithShortfall(
   tx: Prisma.TransactionClient,
   input: HoldStepWithShortfallInput,
 ): Promise<Blocker> {
-  const { entityType, entityId, processTypeId, preBlockerState, leadStepId, allStepIds, goodQty, scrapQty, note, category = "Local", userId } = input;
+  const { entityType, entityId, leadStepId, goodQty, scrapQty, note, category = "Local", userId } = input;
 
-  // Write partial quantities on lead step first (state stays preBlockerState here —
-  // createBlockerInTx asserts OD-9 then transitions all steps to Blocked).
+  // Assert leadStepId is the entity's current step (first non-Complete/non-Skipped
+  // per non-Cancelled member). In every real production flow the caller has already
+  // arrived at this step via the lens candidacy filter, so this is a safety net.
+  const currentSteps = await currentStepsForEntity(tx, entityType, entityId);
+  const currentLeadStep = currentSteps[0];
+  if (!currentLeadStep || currentLeadStep.workOrderStepId !== leadStepId) {
+    throw new LeadStepNotCurrentError(leadStepId, currentLeadStep?.workOrderStepId ?? null);
+  }
+
+  // Write partial quantities on lead step (state unchanged here —
+  // createBlockerInTx derives steps via currentStepsForEntity and transitions all to Blocked).
   await tx.workOrderStep.update({
     where: { workOrderStepId: leadStepId },
     data: {
@@ -296,16 +260,7 @@ export async function holdStepWithShortfall(
     },
   });
 
-  return createBlockerInTx(tx, {
-    entityType,
-    entityId,
-    processTypeId,
-    stepsToBlock: allStepIds,
-    preBlockerState,
-    note,
-    category,
-    userId,
-  });
+  return createBlockerInTx(tx, { entityType, entityId, note, category, userId });
 }
 
 // — resolveCleared ————————————————————————————————————————————————————————————
@@ -507,15 +462,11 @@ export async function blockWithShortage(input: BlockWithShortageInput): Promise<
 
     if (correction.blockerCreated) {
       // correctCompletedQtyInTx created the blocker (shortfall, step was Ready/Started).
-      const openBlocker = await tx.blocker.findFirst({
-        where: { entityType, entityId, resolvedAt: null },
-        orderBy: { createdAt: "desc" },
-      });
-      if (!openBlocker) {
-        throw new Error(`blockWithShortage: expected blocker after shortfall correction on WO ${workOrderId}`);
+      if (!correction.blockerId) {
+        throw new Error(`blockWithShortage: expected blockerId after shortfall correction on WO ${workOrderId}`);
       }
       return {
-        blockerId: openBlocker.blockerId,
+        blockerId: correction.blockerId,
         correctionAuditLogId: correction.auditLogId,
         shortfall: correction.shortfall,
         blockerCreated: true,
@@ -550,25 +501,9 @@ export async function blockWithShortage(input: BlockWithShortageInput): Promise<
     }
 
     // No shortfall, step is Ready or Started — shortage always requires a blocker.
-    // Delegate fan-out + creation to createBlockerInTx.
-    let allCurrentStepIds: number[] = [currentStep.workOrderStepId];
-    if (isBatch) {
-      const members = await tx.workOrder.findMany({
-        where: { batchId: batchId!, status: { not: "Cancelled" } },
-        include: { steps: { orderBy: { stepIndex: "asc" } } },
-      });
-      allCurrentStepIds = members
-        .map((m) => m.steps.find((s) => s.state !== "Complete" && s.state !== "Skipped"))
-        .filter((s): s is NonNullable<typeof s> => !!s)
-        .map((s) => s.workOrderStepId);
-    }
-
     const blocker = await createBlockerInTx(tx, {
       entityType,
       entityId,
-      processTypeId: currentStep.processTypeId,
-      stepsToBlock: allCurrentStepIds,
-      preBlockerState: currentStep.state,
       note: `Shortage: good qty corrected to ${goodOnHand} on step ${stepId}. ${note}`,
       category: "Escalated",
       userId,

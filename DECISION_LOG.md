@@ -537,3 +537,17 @@ These are spec-first gates, not code blockers for Prompts 1–5.
 - `BUILD_ALIGNMENT.md` — deferred item recorded
 
 ---
+
+## Entry 37 — WO Split manager-chosen start step supersedes WS-10 (2026-12-08)
+
+**Decision (owner, 2026-12-08):** WO Split allows the manager to choose any step as the start step for the new WO. Steps before the chosen start step on the new WO are set to Skipped (inferred), each with an auto-note identifying the split source. This supersedes WS-10 in `spec/wo_split_spec.md`, which said the first step should always be Ready and all others Waiting.
+
+**Reasoning:** Useful when the original WO has already completed early steps (e.g. WELD done), and the new WO should begin at a later step (e.g. MACHINE) rather than re-doing completed work. The "inferred skip" audit trail preserves visibility into what was not performed. Without this capability, the manager would need to manually skip each prior step after the split, with no audit link to the split event.
+
+**Receipt:**
+- DECISION_LOG.md — this entry
+- `DEVIATIONS.md` — 2026-12-08 entry for manager-chosen start step
+- `spec/wo_split_spec.md` — WS-10 amended, new WS-10a/b added
+- `lib/primitives/split.ts` — `startStepId` parameter; inferred-skip loop
+
+---

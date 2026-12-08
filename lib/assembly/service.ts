@@ -390,17 +390,11 @@ export async function completeAssembly(
     if (!shortfallOpts?.shortfallNote) throw new ShortfallNoteRequiredError();
     const leadMember = isBatch ? members[0]! : wo;
     const leadStep = leadMember.steps.find((s) => s.processType.processCode === ASSEMBLE_CODE)!;
-    const allStepIds = members.map(
-      (m) => m.steps.find((s) => s.processType.processCode === ASSEMBLE_CODE)!.workOrderStepId,
-    );
     await prisma.$transaction(async (tx) => {
       await holdStepWithShortfall(tx, {
         entityType: isBatch ? "Batch" : "WorkOrder",
         entityId: isBatch ? wo.batchId! : workOrderId,
-        processTypeId: leadStep.processTypeId,
-        preBlockerState: leadStep.state as import("@prisma/client").StepState,
         leadStepId: leadStep.workOrderStepId,
-        allStepIds,
         goodQty: completedQty,
         scrapQty,
         note: shortfallOpts.shortfallNote,

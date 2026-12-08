@@ -66,10 +66,7 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
         await holdStepWithShortfall(tx, {
           entityType: "WorkOrder",
           entityId: wo.workOrderId,
-          processTypeId: machStepRecord.processTypeId,
-          preBlockerState: "Started",
           leadStepId: machStepRecord.workOrderStepId,
-          allStepIds: [machStepRecord.workOrderStepId],
           goodQty: new Prisma.Decimal(7),
           scrapQty: new Prisma.Decimal(1),
           note: "Only 7 of 10 usable — material defect in last batch",
@@ -121,10 +118,7 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
         await holdStepWithShortfall(tx, {
           entityType: "WorkOrder",
           entityId: wo.workOrderId,
-          processTypeId: machStepRecord.processTypeId,
-          preBlockerState: "Started",
           leadStepId: machStepRecord.workOrderStepId,
-          allStepIds: [machStepRecord.workOrderStepId],
           goodQty: new Prisma.Decimal(5),
           scrapQty: null,
           note: "partial — no scrap",
@@ -174,10 +168,7 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
         await holdStepWithShortfall(tx, {
           entityType: "Batch",
           entityId: batch.batchId,
-          processTypeId: step1.processTypeId,
-          preBlockerState: "Started",
           leadStepId: step1.workOrderStepId,
-          allStepIds: [step1.workOrderStepId, step2.workOrderStepId],
           goodQty: new Prisma.Decimal(6),
           scrapQty: new Prisma.Decimal(1),
           note: "Batch shortfall — 6 of 10 usable",
@@ -243,10 +234,7 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
       const args = {
         entityType: "WorkOrder" as const,
         entityId: wo.workOrderId,
-        processTypeId: machStepRecord.processTypeId,
-        preBlockerState: "Started" as const,
         leadStepId: machStepRecord.workOrderStepId,
-        allStepIds: [machStepRecord.workOrderStepId],
         goodQty: new Prisma.Decimal(5),
         scrapQty: null,
         note: "first shortfall",
@@ -464,7 +452,8 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
         project,
         quantity: 10,
         status: "Open",
-        stepStates: { RECEIVE: { state: "Started" } },
+        // PURCHASE must be Complete before RECEIVE can be the current step
+        stepStates: { PURCHASE: { state: "Complete" }, RECEIVE: { state: "Started" } },
       });
 
       const receiveStep = await prisma.workOrderStep.findFirstOrThrow({
@@ -479,10 +468,7 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
         await holdStepWithShortfall(tx, {
           entityType: "WorkOrder",
           entityId: wo.workOrderId,
-          processTypeId: receiveStep.processTypeId,
-          preBlockerState: "Started",
           leadStepId: receiveStep.workOrderStepId,
-          allStepIds: [receiveStep.workOrderStepId],
           goodQty: new Prisma.Decimal(6),
           scrapQty: null,
           note: "Only 6 of 10 shipped — supplier confirmed no more",

@@ -214,7 +214,7 @@ check_bom() {
   local bom_files=""
 
   while IFS= read -r file; do
-    [ -z "$file" ] && return
+    [ -z "$file" ] && continue
     local hex
     hex=$(git show ":${file}" 2>/dev/null | head -c 3 | xxd -p 2>/dev/null | tr -d '\n' || true)
     if [ "$hex" = "efbbbf" ]; then

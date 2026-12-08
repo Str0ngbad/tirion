@@ -448,41 +448,14 @@ export async function rollbackToStep(input: RollbackInput): Promise<RollbackResu
             });
             parentWoNoteId = parentNote.woNoteId;
           } else {
-            // Create a blocker on the parent entity — collect Started first-step IDs.
-            const parentMemberIds: number[] =
-              parentWO.batchId !== null
-                ? (
-                    await tx.workOrder.findMany({
-                      where: { batchId: parentWO.batchId!, status: { not: "Cancelled" } },
-                      select: { workOrderId: true },
-                    })
-                  ).map((m) => m.workOrderId)
-                : [parentWO.workOrderId];
-
-            const startedFirstSteps: Array<{ workOrderStepId: number; processTypeId: number }> = [];
-            for (const memberId of parentMemberIds) {
-              const step = await tx.workOrderStep.findFirst({
-                where: { workOrderId: memberId },
-                orderBy: { stepIndex: "asc" },
-                select: { workOrderStepId: true, state: true, processTypeId: true },
-              });
-              if (step && step.state === "Started") {
-                startedFirstSteps.push(step);
-              }
-            }
-
-            if (startedFirstSteps.length > 0) {
-              await createBlockerInTx(tx, {
-                entityType: parentEntityType,
-                entityId: parentEntityId,
-                processTypeId: startedFirstSteps[0]!.processTypeId,
-                stepsToBlock: startedFirstSteps.map((s) => s.workOrderStepId),
-                preBlockerState: "Started",
-                note: parentSystemNote,
-                category: "Local",
-                userId,
-              });
-            }
+            // Create a blocker on the parent entity — fan-out derived by createBlockerInTx.
+            await createBlockerInTx(tx, {
+              entityType: parentEntityType,
+              entityId: parentEntityId,
+              note: parentSystemNote,
+              category: "Local",
+              userId,
+            });
           }
         }
         // Started → Blocked handled above.

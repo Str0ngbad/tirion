@@ -51,12 +51,9 @@ A WO is NOT eligible for Split when:
 - WOStatus = `Unreleased` — no progress to split around. The manager has
   other tools for adjusting Unreleased WOs (cancel + reissue, edit demand
   pre-release).
-- WOStatus = `Complete` — Complete WOs cannot be split directly. To split
-  a Complete WO, the manager must first apply a Blocker to revert the WO to
-  Open (Blocked) state. The Blocker provides the audit trail explaining
-  why the Complete WO needed to be reopened. After Blocker creation, Split
-  is available; the Blocker remains on the original WO post-split (the
-  manager resolves it separately via standard Blocker workflows).
+- WOStatus = `Complete` — Complete WOs cannot be split directly. The manager must
+  first apply a Routing Rollback to return the WO to Open state, then split.
+  (Supersedes earlier Blocker-first rule; see DECISION_LOG Entry 37 / DEVIATIONS.md.)
 - WOStatus = `Cancelled` — terminal state.
 - WO is an Assembly (`partType = Assembly`) — see Rev 2 Backlog.
 - WO is a member of a Batch — manager must unbatch first via Batch Editor.
@@ -228,8 +225,13 @@ Clicking Confirm initiates an atomic transaction:
 3. Original WO's `plannedQuantity` field updated (if manager adjusted)
 4. New WO record created with all inherited fields + Demand, CompletedQty,
    PlannedQuantity from draft
-5. New WO's WorkOrderStep records generated fresh from the routing template
-   (first step Ready, all others Waiting)
+5. New WO's WorkOrderStep records generated fresh from the routing template,
+   starting at the manager-chosen start step (DECISION_LOG Entry 37):
+   - Steps before chosen start step → Skipped (inferred), each with an auto-note
+     "Not performed on this WO — created via split from WO-{id} at step {N}";
+     one `InferredStepSkip` AuditLog entry per skipped step.
+   - Chosen start step → Ready.
+   - Steps after chosen start step → Waiting.
 6. New WO's `stockFulfillmentReviewedAt` set to current timestamp
 7. Definition Change Flags on original WO copied to new WO (per BATCH-7)
 8. AuditLog entries written:
@@ -285,8 +287,9 @@ will surface overage at Distribution per the standard overage handling.
 
 ### New WO Post-Split
 
-- Appears in execution lenses immediately (WOStatus = Open, first step Ready)
-- Operator can begin work on the first step using standard execution flow
+- Appears in execution lenses immediately (WOStatus = Open, start step Ready)
+- Steps before the chosen start step are Skipped; operator begins at the start step
+- Operator can begin work on the start step using standard execution flow
 - If manager assigned CompletedQty during the draft, the new WO's recorded
   CompletedQty is non-zero but routing steps are all fresh — this is an
   inconsistency the existing system handles via Blocker triggers if applicable
@@ -370,8 +373,8 @@ situation requiring split, they escalate to a Manager.
 | WS-6 | Both WOs: Planned Quantity ≥ Demand (no conservation rule for PQ across split) |
 | WS-7 | Note required for split commit |
 | WS-8 | Split is blocked on Unreleased, Complete, Cancelled, Assembly, and Batched WOs |
-| WS-9 | Complete WOs require a Blocker before split — provides audit trail and reverts WO to Open state for splitting |
-| WS-10 | New WO is always Open with fresh routing progress (first step Ready, others Waiting) regardless of original's specific Open sub-state |
+| WS-9 | Complete WOs are rejected; manager must Roll Back to Open first (via Routing Rollback) before splitting. Supersedes earlier rule requiring a Blocker first. |
+| WS-10 | New WO is Open with fresh routing progress. Manager chooses the start step (DECISION_LOG Entry 37); steps before chosen start step are Skipped (inferred); start step is Ready; later steps are Waiting. |
 | WS-11 | New WO inherits Definition Change Flags as copies; original retains its own flags |
 | WS-12 | New WO does NOT inherit Blockers, SupplyOrderLineAllocations, or routing progress |
 | WS-13 | Split commits are atomic: original adjustments, new WO creation, step generation, flag copying, audit logging, and Blocker auto-resolution (if applicable) all in one transaction |

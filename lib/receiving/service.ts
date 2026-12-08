@@ -329,10 +329,7 @@ export async function markReceived(
       await holdStepWithShortfall(tx, {
         entityType: "WorkOrder",
         entityId: workOrderId,
-        processTypeId: receiveStep.processTypeId,
-        preBlockerState: receiveStep.state as import("@prisma/client").StepState,
         leadStepId: receiveStep.workOrderStepId,
-        allStepIds: [receiveStep.workOrderStepId],
         goodQty: receivedQty,
         scrapQty: null,
         note: note.trim(),

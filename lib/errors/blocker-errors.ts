@@ -104,6 +104,20 @@ export class ShortfallNoteRequiredError extends DomainError {
   }
 }
 
+export class LeadStepNotCurrentError extends DomainError {
+  readonly statusCode = 422;
+  readonly errorCode = "BUSINESS_RULE_VIOLATION";
+  readonly details: Record<string, unknown>;
+
+  constructor(leadStepId: number, currentStepId: number | null) {
+    super(
+      `leadStepId ${leadStepId} is not the entity's current step ` +
+        `(current: ${currentStepId ?? "none"})`,
+    );
+    this.details = { leadStepId, currentStepId };
+  }
+}
+
 /** OD-9: batch fan-out blocked because members are at different step indices or states. */
 export class BatchMembersDivergedError extends DomainError {
   readonly statusCode = 409;

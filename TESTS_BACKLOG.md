@@ -1134,3 +1134,17 @@ and asserts:
 **Landed in:** `tests/integration/routing-rollback.int.test.ts` — "markReceived with Short intent"
 test covers the Short path end-to-end using the new SO allocation fixture builders
 (`createSupplyOrder`, `allocate`). Full assertions (1–3 above) are exercised there.
+
+---
+
+## WO Split of batched WO
+
+**Deferred:** Batch Adjustment (Phase WS3+)
+
+Splitting a WO that is in a batch is currently rejected with `SplitBatchedError`.
+When Batch Adjustment lands, add an integration test that:
+1. Removes a WO from its batch (Batch Adjustment primitive),
+2. Splits the now-standalone WO,
+3. Verifies batch membership is unaffected on remaining batch members.
+
+For now the rejection is enforced; the test is deferred pending the batch-remove path.
