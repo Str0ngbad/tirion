@@ -7,7 +7,8 @@
  */
 
 import "dotenv/config";
-import { prisma } from "../lib/db/client";
+import { createPrismaClient } from "../lib/db/create-client";
+const prisma = createPrismaClient();
 import { buildPartWhereClause } from "../lib/grids/filter-builder";
 import type { FilterObject } from "../lib/views/types";
 

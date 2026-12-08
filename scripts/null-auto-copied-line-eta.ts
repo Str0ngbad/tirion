@@ -16,7 +16,8 @@
  *   npx tsx --env-file=.env scripts/null-auto-copied-line-eta.ts --apply  # apply
  */
 
-import { prisma } from "@/lib/db/client";
+import { createPrismaClient } from "@/lib/db/create-client";
+const prisma = createPrismaClient();
 const DRY_RUN = !process.argv.includes("--apply");
 
 async function main() {
