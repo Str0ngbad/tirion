@@ -200,10 +200,12 @@ function ProcessStateCell({
   row,
   onOpenDistribute,
   onOpenBlock,
+  onOpenAtBlocker,
 }: {
   row: DistributionRowWire;
   onOpenDistribute: (row: DistributionRowWire) => void;
   onOpenBlock: (row: DistributionRowWire) => void;
+  onOpenAtBlocker?: (row: DistributionRowWire) => void;
 }) {
   const isShortfall = parseFloat(row.totalProduced) < parseFloat(row.demandQty);
 
@@ -239,6 +241,19 @@ function ProcessStateCell({
     );
   }
 
+  if (row.processState === "Blocked") {
+    return (
+      <Button
+        size="sm"
+        variant="outline"
+        className="h-6 text-xs px-2 border-red-300 text-red-700 hover:bg-red-50 dark:border-red-700 dark:text-red-400 dark:hover:bg-red-950/20"
+        onClick={(e) => { e.stopPropagation(); onOpenAtBlocker?.(row); }}
+      >
+        Resolve…
+      </Button>
+    );
+  }
+
   return (
     <span className="text-xs text-muted-foreground">{row.processState}</span>
   );
@@ -252,12 +267,14 @@ function DistributionCard({
   onRowClick,
   onOpenDistribute,
   onOpenBlock,
+  onOpenAtBlocker,
 }: {
   row: DistributionRowWire;
   isOpen: boolean;
   onRowClick: (row: DistributionRowWire) => void;
   onOpenDistribute: (row: DistributionRowWire) => void;
   onOpenBlock: (row: DistributionRowWire) => void;
+  onOpenAtBlocker?: (row: DistributionRowWire) => void;
 }) {
   const produced = parseFloat(row.totalProduced);
   const demand = parseFloat(row.demandQty);
@@ -311,7 +328,7 @@ function DistributionCard({
         style={{ width: 130 }}
         onClick={(e) => e.stopPropagation()}
       >
-        <ProcessStateCell row={row} onOpenDistribute={onOpenDistribute} onOpenBlock={onOpenBlock} />
+        <ProcessStateCell row={row} onOpenDistribute={onOpenDistribute} onOpenBlock={onOpenBlock} onOpenAtBlocker={onOpenAtBlocker} />
       </div>
 
       {/* Indicators */}
@@ -333,6 +350,7 @@ export default function DistributionPage() {
 
   const [search, setSearch] = useState("");
   const [openRowId, setOpenRowId] = useState<string | null>(null);
+  const [openEntityInitialSection, setOpenEntityInitialSection] = useState<string | undefined>(undefined);
   const [distributeTarget, setDistributeTarget] = useState<DistributionRowWire | null>(null);
   const [blockTarget, setBlockTarget] = useState<DistributionRowWire | null>(null);
 
@@ -364,6 +382,11 @@ export default function DistributionPage() {
 
   const handleRowClick = useCallback((row: DistributionRowWire) => {
     setOpenRowId(row.rowId);
+  }, []);
+
+  const handleOpenAtBlocker = useCallback((row: DistributionRowWire) => {
+    setOpenRowId(row.rowId);
+    setOpenEntityInitialSection("section-blocker");
   }, []);
 
   const handleDistribute = useCallback((
@@ -443,6 +466,7 @@ export default function DistributionPage() {
                   onRowClick={handleRowClick}
                   onOpenDistribute={(r) => setDistributeTarget(r)}
                   onOpenBlock={(r) => setBlockTarget(r)}
+                  onOpenAtBlocker={handleOpenAtBlocker}
                 />
               )}
             />
@@ -481,6 +505,7 @@ export default function DistributionPage() {
           <DetailPanel
             entity={panelEntity}
             surface="distribution"
+            initialSectionId={openEntityInitialSection}
           />
         )}
       </div>

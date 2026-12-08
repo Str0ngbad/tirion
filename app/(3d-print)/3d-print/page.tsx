@@ -199,11 +199,13 @@ function ProcessStateCell({
   onStart,
   onOpenComplete,
   onBlock,
+  onOpenAtBlocker,
 }: {
   row: Print3DRowWire;
   onStart: (row: Print3DRowWire) => void;
   onOpenComplete: (row: Print3DRowWire) => void;
   onBlock: (row: Print3DRowWire) => void;
+  onOpenAtBlocker?: (row: Print3DRowWire) => void;
 }) {
   if (row.processState === "Waiting") {
     return (
@@ -248,6 +250,19 @@ function ProcessStateCell({
           Block
         </Button>
       </div>
+    );
+  }
+
+  if (row.processState === "Blocked") {
+    return (
+      <Button
+        size="sm"
+        variant="outline"
+        className="h-6 text-xs px-2 border-red-300 text-red-700 hover:bg-red-50 dark:border-red-700 dark:text-red-400 dark:hover:bg-red-950/20"
+        onClick={(e) => { e.stopPropagation(); onOpenAtBlocker?.(row); }}
+      >
+        Resolve…
+      </Button>
     );
   }
 
@@ -308,6 +323,7 @@ function Print3DCard({
   onRowClick,
   onStart,
   onOpenComplete,
+  onOpenAtBlocker,
 }: {
   row: Print3DRowWire;
   isOpen: boolean;
@@ -315,6 +331,7 @@ function Print3DCard({
   onStart: (row: Print3DRowWire) => void;
   onOpenComplete: (row: Print3DRowWire) => void;
   onBlock: (row: Print3DRowWire) => void;
+  onOpenAtBlocker?: (row: Print3DRowWire) => void;
 }) {
   return (
     <div
@@ -365,7 +382,7 @@ function Print3DCard({
         style={{ width: 180 }}
         onClick={(e) => e.stopPropagation()}
       >
-        <ProcessStateCell row={row} onStart={onStart} onOpenComplete={onOpenComplete} onBlock={onBlock} />
+        <ProcessStateCell row={row} onStart={onStart} onOpenComplete={onOpenComplete} onBlock={onBlock} onOpenAtBlocker={onOpenAtBlocker} />
       </div>
 
       {/* Indicators */}
@@ -390,6 +407,7 @@ export default function Print3DPage() {
   const [viewMode, setViewMode] = useState<ViewMode>("Card");
   const [search, setSearch] = useState("");
   const [openRowId, setOpenRowId] = useState<string | null>(null);
+  const [openEntityInitialSection, setOpenEntityInitialSection] = useState<string | undefined>(undefined);
   const [completeTarget, setCompleteTarget] = useState<Print3DRowWire | null>(null);
   const [blockTarget, setBlockTarget] = useState<Print3DRowWire | null>(null);
   const [visibleCols, setVisibleCols] = useState<Set<string>>(DEFAULT_VISIBLE);
@@ -428,6 +446,11 @@ export default function Print3DPage() {
 
   const handleRowClick = useCallback((row: Print3DRowWire) => {
     setOpenRowId((prev) => (prev === row.rowId ? null : row.rowId));
+  }, []);
+
+  const handleOpenAtBlocker = useCallback((row: Print3DRowWire) => {
+    setOpenRowId(row.rowId);
+    setOpenEntityInitialSection("section-blocker");
   }, []);
 
   const handleStart = useCallback((row: Print3DRowWire) => {
@@ -510,6 +533,7 @@ export default function Print3DPage() {
             onStart={handleStart}
             onOpenComplete={(r) => setCompleteTarget(r)}
             onBlock={(r) => setBlockTarget(r)}
+            onOpenAtBlocker={handleOpenAtBlocker}
           />
         );
       case "indicators":
@@ -598,6 +622,7 @@ export default function Print3DPage() {
                     onStart={handleStart}
                     onOpenComplete={(r) => setCompleteTarget(r)}
                     onBlock={(r) => setBlockTarget(r)}
+                    onOpenAtBlocker={handleOpenAtBlocker}
                   />
                 )}
               />
@@ -650,6 +675,7 @@ export default function Print3DPage() {
             entity={panelEntity}
             surface="3d-print"
             onClose={() => setOpenRowId(null)}
+            initialSectionId={openEntityInitialSection}
           />
         </div>
       )}

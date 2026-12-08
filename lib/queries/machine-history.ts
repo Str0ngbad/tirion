@@ -31,8 +31,8 @@ export async function fetchMachineHistory(
     workOrderId: h.workOrderId,
     projectNumber: h.workOrder.project.projectNumber,
     completedAt: h.completedAt!,
-    completedQty: h.completedQty!,
-    scrapQty: h.scrapQty ?? null,
+    completedQty: h.completedQty!.toString(),
+    scrapQty: h.scrapQty?.toString() ?? null,
     operatorDisplayName: h.assignedUser?.displayName ?? null,
   }));
 }

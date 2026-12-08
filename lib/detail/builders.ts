@@ -97,13 +97,13 @@ export async function buildPartLayer(
     partNumber: part.partNumber,
     partName: part.partName,
     partType: part.partType,
-    stockCount: part.stockCount,
+    stockCount: part.stockCount?.toString() ?? null,
     inventoryLocation: part.inventoryLocation,
     binMin: part.binMin,
     binMax: part.binMax,
     activeWOs: activeWOs.map((wo) => ({
       workOrderId: wo.workOrderId,
-      quantity: wo.quantity,
+      quantity: wo.quantity.toString(),
       activeStepName: wo.steps[0]?.processType.processName ?? null,
       projectNumber: wo.project.projectNumber,
     })),
@@ -116,7 +116,7 @@ export async function buildPartLayer(
       partId: b.childPart.partId,
       partNumber: b.childPart.partNumber,
       partName: b.childPart.partName,
-      quantity: b.quantity,
+      quantity: b.quantity.toString(),
     })),
   };
 }

@@ -103,6 +103,7 @@ export async function getWorkOrderDetail(
       parentWO: {
         include: {
           part: { select: { partNumber: true, partName: true } },
+          childWOs: { select: { status: true } },
         },
       },
       childWOs: {
@@ -134,7 +135,7 @@ export async function getWorkOrderDetail(
     processName: s.processType.processName,
     state: s.state,
     subStatusName: s.subStatus?.subStatusName ?? null,
-    completedQty: s.completedQty,
+    completedQty: s.completedQty?.toString() ?? null,
     startedAt: s.startedAt,
   }));
 
@@ -198,7 +199,7 @@ export async function getWorkOrderDetail(
     releaseNote: a.releaseNote,
     supplyOrderId: a.supplyOrderLine.supplyOrder.supplyOrderId,
     vendorName: a.supplyOrderLine.supplyOrder.vendor?.vendorName ?? null,
-    allocatedQty: a.allocatedQty,
+    allocatedQty: a.allocatedQty.toString(),
   }));
 
   const lastActivityAt = entityAuditLog[0]?.timestamp ?? null;
@@ -219,7 +220,7 @@ export async function getWorkOrderDetail(
       batchDueDate,
       members: wo.batch.memberWOs.slice(0, 3).map((m) => ({
         workOrderId: m.workOrderId,
-        quantity: m.quantity,
+        quantity: m.quantity.toString(),
         projectNumber: m.project.projectNumber,
         projectColor: m.project.color,
         dueDate: m.dueDate,
@@ -433,9 +434,9 @@ export async function getWorkOrderDetail(
       topLevelRef: topLevelRef(wo.project.projectNumber, wo.topLevelIndex),
       priority: wo.priority !== null ? Number(wo.priority) : null,
       dueDate: wo.dueDate,
-      demandQty: wo.quantity,
-      plannedQty: effectivePlanned(wo, wo.batch ?? null),
-      quantity: wo.quantity,
+      demandQty: wo.quantity.toString(),
+      plannedQty: effectivePlanned(wo, wo.batch ?? null).toString(),
+      quantity: wo.quantity.toString(),
       partId: wo.partId,
       partNumber: wo.part.partNumber,
       partName: wo.part.partName,
@@ -451,6 +452,8 @@ export async function getWorkOrderDetail(
               workOrderId: wo.parentWO.workOrderId,
               partNumber: wo.parentWO.part.partNumber,
               partName: wo.parentWO.part.partName,
+              componentsComplete: wo.parentWO.childWOs.filter((c) => c.status === "Complete").length,
+              componentsTotal: wo.parentWO.childWOs.length,
             }
           : null,
       },

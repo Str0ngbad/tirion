@@ -295,6 +295,7 @@ function WOPanel({
               .filter((c) => c.status !== "Cancelled")
               .map((c) => ({ workOrderId: c.workOrderId, partNumber: c.partNumber }))}
             hasParentWO={wo.dependency.parentWO !== null}
+            parentWO={wo.dependency.parentWO}
           />
         )}
 

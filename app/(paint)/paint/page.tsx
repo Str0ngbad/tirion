@@ -72,10 +72,12 @@ function ProcessStateCell({
   row,
   onComplete,
   onBlock,
+  onOpenAtBlocker,
 }: {
   row: PaintRowWire;
   onComplete: (row: PaintRowWire) => void;
   onBlock: (row: PaintRowWire) => void;
+  onOpenAtBlocker?: (row: PaintRowWire) => void;
 }) {
   if (row.processState === "Waiting") {
     return (
@@ -106,6 +108,19 @@ function ProcessStateCell({
           Block
         </Button>
       </div>
+    );
+  }
+
+  if (row.processState === "Blocked") {
+    return (
+      <Button
+        size="sm"
+        variant="outline"
+        className="h-6 text-xs px-2 border-red-300 text-red-700 hover:bg-red-50 dark:border-red-700 dark:text-red-400 dark:hover:bg-red-950/20"
+        onClick={(e) => { e.stopPropagation(); onOpenAtBlocker?.(row); }}
+      >
+        Resolve…
+      </Button>
     );
   }
 
@@ -165,12 +180,14 @@ function PaintCard({
   onRowClick,
   onComplete,
   onBlock,
+  onOpenAtBlocker,
 }: {
   row: PaintRowWire;
   isOpen: boolean;
   onRowClick: (row: PaintRowWire) => void;
   onComplete: (row: PaintRowWire) => void;
   onBlock: (row: PaintRowWire) => void;
+  onOpenAtBlocker?: (row: PaintRowWire) => void;
 }) {
   const matParts = [row.stockSize, row.materialSpecName].filter(Boolean);
   const matLine1Parts = matParts.length > 0 ? matParts.join(" ") : null;
@@ -237,7 +254,7 @@ function PaintCard({
         style={{ width: 180 }}
         onClick={(e) => e.stopPropagation()}
       >
-        <ProcessStateCell row={row} onComplete={onComplete} onBlock={onBlock} />
+        <ProcessStateCell row={row} onComplete={onComplete} onBlock={onBlock} onOpenAtBlocker={onOpenAtBlocker} />
       </div>
 
       {/* Indicators */}
@@ -261,6 +278,7 @@ export default function PaintPage() {
   const [viewMode, setViewMode] = useState<ViewMode>("Card");
   const [search, setSearch] = useState("");
   const [openRowId, setOpenRowId] = useState<string | null>(null);
+  const [openEntityInitialSection, setOpenEntityInitialSection] = useState<string | undefined>(undefined);
   const [blockTarget, setBlockTarget] = useState<PaintRowWire | null>(null);
   const [visibleCols, setVisibleCols] = useState<Set<string>>(DEFAULT_VISIBLE);
   const [columnOrder, setColumnOrder] = useState<string[]>(() => PAINT_COLUMNS.map((c) => c.id));
@@ -298,6 +316,11 @@ export default function PaintPage() {
 
   const handleRowClick = useCallback((row: PaintRowWire) => {
     setOpenRowId((prev) => (prev === row.rowId ? null : row.rowId));
+  }, []);
+
+  const handleOpenAtBlocker = useCallback((row: PaintRowWire) => {
+    setOpenRowId(row.rowId);
+    setOpenEntityInitialSection("section-blocker");
   }, []);
 
   const handleComplete = useCallback((row: PaintRowWire) => {
@@ -385,6 +408,7 @@ export default function PaintPage() {
             row={row}
             onComplete={handleComplete}
             onBlock={(r) => setBlockTarget(r)}
+            onOpenAtBlocker={handleOpenAtBlocker}
           />
         );
       case "indicators":
@@ -476,6 +500,7 @@ export default function PaintPage() {
                   onRowClick={handleRowClick}
                   onComplete={handleComplete}
                   onBlock={(r) => setBlockTarget(r)}
+                  onOpenAtBlocker={handleOpenAtBlocker}
                 />
               )}
             />
@@ -514,6 +539,7 @@ export default function PaintPage() {
           entity={panelEntity}
           surface="paint"
           onClose={() => setOpenRowId(null)}
+          initialSectionId={openEntityInitialSection}
         />
       )}
     </div>

@@ -23,8 +23,8 @@ export function buildPrint3DProcess(ctx: Print3DProcessCtx): Print3DProcessData 
     print3dStepState: print3dStep.state,
     startedAt: print3dStep.startedAt,
     completedAt: print3dStep.completedAt,
-    completedQty: print3dStep.completedQty,
-    scrapQty: print3dStep.scrapQty,
+    completedQty: print3dStep.completedQty?.toString() ?? null,
+    scrapQty: print3dStep.scrapQty?.toString() ?? null,
     assignedUserId: print3dStep.assignedUserId,
     assignedUserDisplayName: print3dStep.assignedUser?.displayName ?? null,
   };

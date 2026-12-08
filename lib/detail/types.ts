@@ -1,8 +1,9 @@
 // All types for detail endpoint payloads
+// Decimal fields are serialized as strings over the wire (JSON.stringify drops
+// Prisma.Decimal methods). Server builders must call .toString() before assigning.
 
-import type { Prisma } from "@prisma/client";
 import type { StepState } from "@/lib/types/step-state";
-type Decimal = Prisma.Decimal;
+type Decimal = string;
 
 export type DetailRoutingStep = {
   workOrderStepId: number;
@@ -279,7 +280,7 @@ export type WOLayerData = {
   dependency: {
     childReadiness: { completeCount: number; totalCount: number } | null;
     children: Array<{ workOrderId: number; partNumber: string; status: string; activeStepName: string | null }>;
-    parentWO: { workOrderId: number; partNumber: string; partName: string } | null;
+    parentWO: { workOrderId: number; partNumber: string; partName: string; componentsComplete: number; componentsTotal: number } | null;
   };
   blocker: DetailBlocker | null;
   definitionFlags: DetailDefinitionFlag[];

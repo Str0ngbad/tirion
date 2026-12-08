@@ -269,11 +269,13 @@ function ProcessStateCell({
   onStart,
   onOpenComplete,
   onBlock,
+  onOpenAtBlocker,
 }: {
   row: MachiningRowWire;
   onStart: (row: MachiningRowWire) => void;
   onOpenComplete: (row: MachiningRowWire) => void;
   onBlock: (row: MachiningRowWire) => void;
+  onOpenAtBlocker?: (row: MachiningRowWire) => void;
 }) {
   if (row.processState === "Waiting") {
     return (
@@ -318,6 +320,19 @@ function ProcessStateCell({
           Block
         </Button>
       </div>
+    );
+  }
+
+  if (row.processState === "Blocked") {
+    return (
+      <Button
+        size="sm"
+        variant="outline"
+        className="h-6 text-xs px-2 border-red-300 text-red-700 hover:bg-red-50 dark:border-red-700 dark:text-red-400 dark:hover:bg-red-950/20"
+        onClick={(e) => { e.stopPropagation(); onOpenAtBlocker?.(row); }}
+      >
+        Resolve…
+      </Button>
     );
   }
 
@@ -380,6 +395,7 @@ function MachiningCard({
   onOpenComplete,
   onBlock,
   onSubStatus,
+  onOpenAtBlocker,
 }: {
   row: MachiningRowWire;
   isOpen: boolean;
@@ -389,6 +405,7 @@ function MachiningCard({
   onOpenComplete: (row: MachiningRowWire) => void;
   onBlock: (row: MachiningRowWire) => void;
   onSubStatus: (row: MachiningRowWire, subStatusId: number | null) => void;
+  onOpenAtBlocker?: (row: MachiningRowWire) => void;
 }) {
   // Raw Material line 1: "{stockSize} {materialSpecName} @ {blankLength}"" (omit @ part when null)
   const matParts = [row.stockSize, row.materialSpecName].filter(Boolean);
@@ -456,7 +473,7 @@ function MachiningCard({
         style={{ width: 180 }}
         onClick={(e) => e.stopPropagation()}
       >
-        <ProcessStateCell row={row} onStart={onStart} onOpenComplete={onOpenComplete} onBlock={onBlock} />
+        <ProcessStateCell row={row} onStart={onStart} onOpenComplete={onOpenComplete} onBlock={onBlock} onOpenAtBlocker={onOpenAtBlocker} />
         {row.processState === "Started" && (
           <SubStatusPopover row={row} subStatuses={subStatuses} onSelect={(id) => onSubStatus(row, id)} />
         )}
@@ -485,6 +502,7 @@ export default function MachiningPage() {
   const [viewMode, setViewMode] = useState<ViewMode>("Card");
   const [search, setSearch] = useState("");
   const [openRowId, setOpenRowId] = useState<string | null>(null);
+  const [openEntityInitialSection, setOpenEntityInitialSection] = useState<string | undefined>(undefined);
   const [completeTarget, setCompleteTarget] = useState<MachiningRowWire | null>(null);
   const [blockTarget, setBlockTarget] = useState<MachiningRowWire | null>(null);
   const [visibleCols, setVisibleCols] = useState<Set<string>>(DEFAULT_VISIBLE);
@@ -524,6 +542,12 @@ export default function MachiningPage() {
 
   const handleRowClick = useCallback((row: MachiningRowWire) => {
     setOpenRowId((prev) => (prev === row.rowId ? null : row.rowId));
+    setOpenEntityInitialSection(undefined);
+  }, []);
+
+  const handleOpenAtBlocker = useCallback((row: MachiningRowWire) => {
+    setOpenRowId(row.rowId);
+    setOpenEntityInitialSection("section-blocker");
   }, []);
 
   const handleStart = useCallback((row: MachiningRowWire) => {
@@ -630,6 +654,7 @@ export default function MachiningPage() {
             onStart={handleStart}
             onOpenComplete={(r) => setCompleteTarget(r)}
             onBlock={(r) => setBlockTarget(r)}
+            onOpenAtBlocker={handleOpenAtBlocker}
           />
         );
       case "subStatus":
@@ -730,6 +755,7 @@ export default function MachiningPage() {
                     onOpenComplete={(r) => setCompleteTarget(r)}
                     onBlock={(r) => setBlockTarget(r)}
                     onSubStatus={handleSubStatus}
+                    onOpenAtBlocker={handleOpenAtBlocker}
                   />
                 )}
               />
@@ -781,7 +807,8 @@ export default function MachiningPage() {
           <DetailPanel
             entity={panelEntity}
             surface="machining"
-            onClose={() => setOpenRowId(null)}
+            initialSectionId={openEntityInitialSection}
+            onClose={() => { setOpenRowId(null); setOpenEntityInitialSection(undefined); }}
           />
         </div>
       )}

@@ -20,6 +20,7 @@ import {
   markPending,
   revertPending,
   resolveCleared,
+  resolveWithRollback,
   deriveBlockerStatus,
 } from "@/lib/blockers/service";
 import {
@@ -31,6 +32,7 @@ import {
   BlockerNotPendingError,
   BatchMembersDivergedError,
 } from "@/lib/errors/blocker-errors";
+import { RollbackStepNotFoundError } from "@/lib/errors/rollback-errors";
 
 describe.skipIf(!process.env.TIRION_TEST_DB)(
   "Blocker core service (real DB)",
@@ -428,6 +430,74 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
       expect(audits).toHaveLength(1);
       expect(audits[0]!.entityType).toBe("Batch");
       expect(audits[0]!.entityId).toBe(batch.batchId);
+    });
+
+    // ——— B-8: resolveWithRollback batch target ownership ——————————————————————
+
+    test("B-8: resolveWithRollback uses the WO that owns targetStepId, not the first member by id", async () => {
+      // 2-member batch. The user picks a step from woB (the higher-id member).
+      // The old code would pick woA (lowest workOrderId) and rollback would throw
+      // RollbackStepNotFoundError because targetStepId belongs to woB, not woA.
+      const project = await createProject(adminUserId);
+      const part = await createPart({ partType: "Part", processCodes: ["WELD"] });
+
+      // Both WOs start with WELD=Ready.
+      const woA = await createWorkOrder({ part, project });
+      const woB = await createWorkOrder({ part, project });
+      await createBatch([woA, woB]);
+
+      // Create blocker via woA (batch blocker entity = Batch)
+      const blocker = await createBlocker({
+        workOrderId: woA.workOrderId,
+        note: "blocker for rollback test",
+        userId: adminUserId,
+      });
+
+      // Grab the WELD step id from woB — the non-representative member.
+      const woBStep = await prisma.workOrderStep.findFirstOrThrow({
+        where: { workOrderId: woB.workOrderId },
+        include: { processType: true },
+      });
+
+      // Should succeed: service must map targetStepId to woB, then fan out uniformly.
+      const result = await resolveWithRollback(blocker.blockerId, {
+        targetStepId: woBStep.workOrderStepId,
+        note: "rollback resolved",
+        userId: adminUserId,
+      });
+
+      // The blocker should be resolved.
+      const resolved = await prisma.blocker.findUniqueOrThrow({ where: { blockerId: blocker.blockerId } });
+      expect(resolved.resolvedAt).not.toBeNull();
+      expect(resolved.resolutionType).toBe("RoutingRollback");
+
+      // Both WOs' steps should be Ready (rollback restored target step).
+      const stepsA = await prisma.workOrderStep.findMany({ where: { workOrderId: woA.workOrderId } });
+      const stepsB = await prisma.workOrderStep.findMany({ where: { workOrderId: woB.workOrderId } });
+      expect(stepsA.every((s) => s.state === "Ready")).toBe(true);
+      expect(stepsB.every((s) => s.state === "Ready")).toBe(true);
+    });
+
+    test("B-8: resolveWithRollback throws RollbackStepNotFoundError when targetStepId does not exist", async () => {
+      const project = await createProject(adminUserId);
+      const part = await createPart({ partType: "Part", processCodes: ["WELD"] });
+      const woA = await createWorkOrder({ part, project });
+      const woB = await createWorkOrder({ part, project });
+      await createBatch([woA, woB]);
+
+      const blocker = await createBlocker({
+        workOrderId: woA.workOrderId,
+        note: "setup",
+        userId: adminUserId,
+      });
+
+      await expect(
+        resolveWithRollback(blocker.blockerId, {
+          targetStepId: 999999,
+          note: "bad step",
+          userId: adminUserId,
+        }),
+      ).rejects.toThrow(RollbackStepNotFoundError);
     });
   },
 );
