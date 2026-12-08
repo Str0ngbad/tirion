@@ -75,46 +75,57 @@ describe.skipIf(SKIP)("correctCompletedQty + Shortage (real DB)", () => {
     expect(detail.wo.dependency.parentWO!.componentsComplete).toBe(2);
   });
 
-  // ─── 0b: CAS — StepStateConcurrentlyChangedError when step already terminal ──
-  // True concurrency against a remote Neon DB is not reliably testable: Promise.allSettled
-  // serializes at the network level and both calls succeed. Instead, verify the CAS guard
-  // directly: pre-complete the step, then attempt a second distribute() — the CAS updateMany
-  // finds count=0 and throws STATE_CHANGED_CONCURRENTLY.
+  // ─── 0b: Concurrent distribute() — exactly one succeeds, stock moved once ───
+  // Two Promise.allSettled calls on the same Ready DISTRIBUTION step.
+  // Both pass the outer state=Ready guard; they race on the CAS inside the tx.
+  // Postgres row-level locking on the step row ensures only one CAS (updateMany)
+  // returns count=1; the loser gets count=0 → StepStateConcurrentlyChangedError
+  // → tx rollback → its stock increment is also rolled back.
+  // Expected result: exactly one fulfills, one rejects; stock moved exactly once.
 
-  test("0b: CAS updateMany — step state mutated to Complete between read and write → StepStateConcurrentlyChangedError", async () => {
-    // The CAS guard in completeStepAndAdvance fires only in the race window:
-    // step reads as Ready, but another transaction completes it before the write.
-    // completeStepAndAdvance has a pre-read guard (StepStateNotActionableError) that
-    // fires first when the step is already terminal at read time — so we can't trigger
-    // the CAS from a sequential test. Instead call updateMany directly with the CAS filter
-    // on a step that is already Complete, verifying count=0 is the signal:
+  test("0b: two concurrent distribute() calls on same DISTRIBUTION step → exactly one succeeds, stock moved once", async () => {
     const project = await createProject(adminUserId);
-    const part = await createPart({ partType: "Part", processCodes: ["MACHINE"] });
+    // MACHINE (Complete, completedQty=10) → DISTRIBUTION (Ready), demand=8, remainder=2
+    const part = await createPart({ partType: "Part", processCodes: ["MACHINE", "DISTRIBUTION"] });
     const wo = await createWorkOrder({
-      part, project, quantity: 5, status: "Open",
-      stepStates: { MACHINE: { state: "Ready" } },
+      part, project, quantity: 8, status: "Open",
+      stepStates: {
+        MACHINE: { state: "Complete", completedQty: 10 },
+        DISTRIBUTION: { state: "Ready" },
+      },
     });
+    // Stock starts at 0 so we can assert it ends at exactly remainder=2
+    await prisma.part.update({ where: { partId: part.partId }, data: { stockCount: 0 } });
 
-    const machStep = await prisma.workOrderStep.findFirstOrThrow({
+    // Fire both concurrently — both see state=Ready in their outer read
+    const results = await Promise.allSettled([
+      distribute(wo.workOrderId, adminUserId),
+      distribute(wo.workOrderId, adminUserId),
+    ]);
+
+    const successes = results.filter((r) => r.status === "fulfilled");
+    const failures  = results.filter((r) => r.status === "rejected");
+
+    // Report verbatim what ran
+    const failureReasons = failures.map((r) => (r as PromiseRejectedResult).reason?.constructor?.name ?? String((r as PromiseRejectedResult).reason));
+    console.log("[0b concurrent] successes:", successes.length, "failures:", failures.length, "failure types:", failureReasons);
+
+    // Exactly one wins; the loser throws StepStateConcurrentlyChangedError or
+    // DistributionStepNotInStateError (if the outer read races after first commits).
+    expect(successes).toHaveLength(1);
+    expect(failures).toHaveLength(1);
+
+    // Step must be Complete (not in a partially-written state)
+    const distStep = await prisma.workOrderStep.findFirstOrThrow({
       where: { workOrderId: wo.workOrderId },
+      orderBy: { stepIndex: "desc" },
     });
+    expect(distStep.state).toBe("Complete");
 
-    // Directly complete the step (simulating a concurrent first transaction win)
-    await prisma.workOrderStep.update({
-      where: { workOrderStepId: machStep.workOrderStepId },
-      data: { state: "Complete", completedAt: new Date() },
-    });
-
-    // CAS updateMany with [Ready, Started] filter → count=0, confirming the guard works
-    const result = await prisma.workOrderStep.updateMany({
-      where: { workOrderStepId: machStep.workOrderStepId, state: { in: ["Ready", "Started"] } },
-      data: { state: "Complete", completedAt: new Date() },
-    });
-    expect(result.count).toBe(0); // CAS guard: would throw StepStateConcurrentlyChangedError in real call
-
-    // Confirm step is still Complete (not double-written)
-    const step = await prisma.workOrderStep.findUniqueOrThrow({ where: { workOrderStepId: machStep.workOrderStepId } });
-    expect(step.state).toBe("Complete");
+    // Stock: moved exactly once — remainder = 10 - 8 = 2
+    const dbPart = await prisma.part.findUniqueOrThrow({ where: { partId: part.partId } });
+    console.log("[0b concurrent] final stockCount:", dbPart.stockCount?.toString());
+    expect(dbPart.stockCount?.toString()).toBe("2");
   });
 
   // ─── Correction down, still above demand → no blocker ───────────────────────
