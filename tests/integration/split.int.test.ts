@@ -21,6 +21,7 @@ import {
   SplitAssemblyError,
   SplitStartStepNotFoundError,
   SplitQuantityError,
+  SplitBlockerMismatchError,
 } from "@/lib/errors/split-errors";
 
 /** Fetches the workOrderStepId for a given WO + processCode. */
@@ -182,6 +183,7 @@ describe.skipIf(!process.env.TIRION_TEST_DB)("WO Split", () => {
       startStepId,
       note: "Split to resolve shortfall — 6 delivered to original",
       userId: adminUserId,
+      resolvesBlockerId: blocker.blockerId,
     });
 
     expect(result.blockerResolved).toBe(true);
@@ -205,6 +207,80 @@ describe.skipIf(!process.env.TIRION_TEST_DB)("WO Split", () => {
     });
     expect(newSteps[0]!.state).toBe("Skipped");  // WELD
     expect(newSteps[1]!.state).toBe("Ready");    // MACHINE
+  });
+
+  // ─── 3b. Shortfall resolution — no partial (restore to preBlockerState) ───
+
+  it("3b — resolvesBlockerId with no partial: step restored to preBlockerState, blocker resolved", async () => {
+    const part = await createPart({ processCodes: ["WELD", "MACHINE"] });
+    const project = await createProject(adminUserId);
+    const wo = await createWorkOrder({
+      part,
+      project,
+      quantity: 10,
+      status: "Open",
+      stepStates: {
+        WELD: { state: "Blocked" },  // no completedQty (null)
+        MACHINE: { state: "Waiting" },
+      },
+    });
+    const processType = await prisma.processType.findUniqueOrThrow({ where: { processCode: "WELD" } });
+    const blocker = await prisma.blocker.create({
+      data: {
+        entityType: "WorkOrder",
+        entityId: wo.workOrderId,
+        processTypeId: processType.processTypeId,
+        category: "Local",
+        preBlockerState: "Ready",
+        note: "Blocked but no partial recorded",
+        createdByUserId: adminUserId,
+      },
+    });
+
+    const startStepId = await getStepId(wo.workOrderId, "MACHINE");
+    const weldStepId = await getStepId(wo.workOrderId, "WELD");
+
+    const result = await splitWorkOrder({
+      workOrderId: wo.workOrderId,
+      splitQty: new Prisma.Decimal(5),
+      startStepId,
+      note: "Split with no partial — WELD returns to Ready",
+      userId: adminUserId,
+      resolvesBlockerId: blocker.blockerId,
+    });
+
+    expect(result.blockerResolved).toBe(true);
+    expect(result.originalCompleted).toBe(false);  // no partial → no completion
+
+    // Blocked step restored to preBlockerState (Ready), not Completed.
+    const weldStep = await prisma.workOrderStep.findUniqueOrThrow({ where: { workOrderStepId: weldStepId } });
+    expect(weldStep.state).toBe("Ready");
+
+    // Blocker resolved with WOSplit.
+    const resolvedBlocker = await prisma.blocker.findUniqueOrThrow({ where: { blockerId: blocker.blockerId } });
+    expect(resolvedBlocker.resolvedAt).not.toBeNull();
+    expect(resolvedBlocker.resolutionType).toBe("WOSplit");
+  });
+
+  // ─── 3c. resolvesBlockerId mismatch → 409 ───────────────────────────────
+
+  it("3c — resolvesBlockerId mismatch throws SplitBlockerMismatchError (409)", async () => {
+    const part = await createPart({ processCodes: ["WELD"] });
+    const project = await createProject(adminUserId);
+    const wo = await createWorkOrder({ part, project, quantity: 10, status: "Open" });
+    const startStepId = await getStepId(wo.workOrderId, "WELD");
+
+    // No open blocker on this WO — pass a nonexistent blockerId.
+    await expect(
+      splitWorkOrder({
+        workOrderId: wo.workOrderId,
+        splitQty: new Prisma.Decimal(3),
+        startStepId,
+        note: "mismatch test",
+        userId: adminUserId,
+        resolvesBlockerId: 999999,
+      }),
+    ).rejects.toBeInstanceOf(SplitBlockerMismatchError);
   });
 
   // ─── 4. Child split — parent Assembly readiness recomputed ───────────────
