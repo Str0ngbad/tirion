@@ -17,9 +17,9 @@
 
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
-import type { Blocker, StepState } from "@prisma/client";
+import type { Blocker } from "@prisma/client";
 import { rollbackToStep, type RollbackResult } from "@/lib/primitives/rollback";
-import { createBlockerInTx } from "@/lib/blockers/create-blocker";
+import { createBlockerInTx, currentStepsForEntity } from "@/lib/blockers/create-blocker";
 import { correctCompletedQtyInTx } from "@/lib/primitives/correct-quantity";
 import {
   BlockerWorkOrderNotFoundError,
@@ -31,6 +31,7 @@ import {
   BlockerAlreadyPendingError,
   BlockerNotPendingError,
   BatchMembersDivergedError,
+  LeadStepNotCurrentError,
 } from "@/lib/errors/blocker-errors";
 import { RollbackStepNotFoundError } from "@/lib/errors/rollback-errors";
 
@@ -216,18 +217,12 @@ export async function revertPending(blockerId: number, input: PendingInput): Pro
 export type HoldStepWithShortfallInput = {
   entityType: "WorkOrder" | "Batch";
   entityId: number;        // workOrderId or batchId
-  leadStepId: number;      // receives completedQty + scrapQty; state derived by createBlockerInTx
+  leadStepId: number;      // receives completedQty + scrapQty; must be the entity's current step
   goodQty: Prisma.Decimal;
   scrapQty: Prisma.Decimal | null;
   note: string;
   category?: "Local" | "Escalated";
   userId: number;
-  /** @deprecated Derived internally by createBlockerInTx; ignored. */
-  processTypeId?: number;
-  /** @deprecated Derived internally by createBlockerInTx; ignored. */
-  preBlockerState?: StepState;
-  /** @deprecated Derived internally by createBlockerInTx; ignored. */
-  allStepIds?: number[];
 };
 
 /**
@@ -246,8 +241,17 @@ export async function holdStepWithShortfall(
 ): Promise<Blocker> {
   const { entityType, entityId, leadStepId, goodQty, scrapQty, note, category = "Local", userId } = input;
 
-  // Write partial quantities on lead step first (state unchanged here —
-  // createBlockerInTx transitions the target steps to Blocked).
+  // Assert leadStepId is the entity's current step (first non-Complete/non-Skipped
+  // per non-Cancelled member). In every real production flow the caller has already
+  // arrived at this step via the lens candidacy filter, so this is a safety net.
+  const currentSteps = await currentStepsForEntity(tx, entityType, entityId);
+  const currentLeadStep = currentSteps[0];
+  if (!currentLeadStep || currentLeadStep.workOrderStepId !== leadStepId) {
+    throw new LeadStepNotCurrentError(leadStepId, currentLeadStep?.workOrderStepId ?? null);
+  }
+
+  // Write partial quantities on lead step (state unchanged here —
+  // createBlockerInTx derives steps via currentStepsForEntity and transitions all to Blocked).
   await tx.workOrderStep.update({
     where: { workOrderStepId: leadStepId },
     data: {
@@ -256,36 +260,7 @@ export async function holdStepWithShortfall(
     },
   });
 
-  // Derive target steps by finding all non-Cancelled batch members' (or the WO's
-  // own) step at the same stepIndex as leadStep. This correctly targets the
-  // specific process step being held even when it is not the entity's first
-  // active step (e.g. RECEIVE when PURCHASE is still in a non-Complete state).
-  const leadStep = await tx.workOrderStep.findUniqueOrThrow({
-    where: { workOrderStepId: leadStepId },
-    select: { stepIndex: true, workOrderId: true },
-  });
-
-  const workOrderIds =
-    entityType === "Batch"
-      ? (
-          await tx.workOrder.findMany({
-            where: { batchId: entityId, status: { not: "Cancelled" } },
-            select: { workOrderId: true },
-            orderBy: { workOrderId: "asc" },
-          })
-        ).map((m) => m.workOrderId)
-      : [leadStep.workOrderId];
-
-  const stepsToBlock: number[] = [];
-  for (const workOrderId of workOrderIds) {
-    const step = await tx.workOrderStep.findFirst({
-      where: { workOrderId, stepIndex: leadStep.stepIndex },
-      select: { workOrderStepId: true },
-    });
-    if (step) stepsToBlock.push(step.workOrderStepId);
-  }
-
-  return createBlockerInTx(tx, { entityType, entityId, stepsToBlock, note, category, userId });
+  return createBlockerInTx(tx, { entityType, entityId, note, category, userId });
 }
 
 // — resolveCleared ————————————————————————————————————————————————————————————

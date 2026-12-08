@@ -34,12 +34,6 @@ export type CreateBlockerInTxInput = {
   note: string;
   category?: "Local" | "Escalated";
   userId: number;
-  /**
-   * Optional step IDs to block. When omitted, derived via currentStepsForEntity.
-   * Pass when the target step is not the entity's current first active step
-   * (e.g. holdStepWithShortfall, which targets a specific step index).
-   */
-  stepsToBlock?: number[];
 };
 
 type CurrentStep = {
@@ -97,23 +91,8 @@ export async function createBlockerInTx(
   });
   if (existing) throw new BlockerAlreadyOpenError(entityType, entityId, existing.blockerId);
 
-  // 2. Derive current steps (or use explicit override).
-  let steps: CurrentStep[];
-  if (input.stepsToBlock && input.stepsToBlock.length > 0) {
-    steps = await tx.workOrderStep.findMany({
-      where: { workOrderStepId: { in: input.stepsToBlock } },
-      select: {
-        workOrderStepId: true,
-        workOrderId: true,
-        stepIndex: true,
-        state: true,
-        processTypeId: true,
-      },
-      orderBy: { workOrderId: "asc" },
-    });
-  } else {
-    steps = await currentStepsForEntity(tx, entityType, entityId);
-  }
+  // 2. Derive current steps.
+  const steps = await currentStepsForEntity(tx, entityType, entityId);
 
   if (steps.length === 0) {
     throw new Error(
