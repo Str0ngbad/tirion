@@ -126,6 +126,11 @@ cmd_prep() {
   run npx tsc --noEmit
   run npm test
 
+  # 3b. verification build — catches client/server boundary violations that tsc/tests miss
+  echo ""
+  echo "── Step 3b: verification build (NEXT_DIST_DIR=.next-verify) ──"
+  run env NEXT_DIST_DIR=.next-verify npm run build
+
   # 4. migration check — verify test Neon branch is current when migrations exist
   # FINDINGS_LOG: prior to this gate, --test-db-migrated was accepted on trust alone;
   # the test branch was never actually queried. This gate replaces that with a live

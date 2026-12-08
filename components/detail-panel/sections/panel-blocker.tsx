@@ -27,7 +27,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { apiFetch } from "@/lib/api/client";
-import { formatBlockerStatus } from "@/lib/blockers/service";
+import { formatBlockerStatus } from "@/lib/blockers/status";
 import type { DetailBlocker, DetailRoutingStep } from "@/lib/detail/types";
 
 type Props = {

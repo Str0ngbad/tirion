@@ -2,7 +2,7 @@ import { withSentryConfig } from "@sentry/nextjs";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  distDir: process.env.NEXT_DIST_DIR ?? ".next",
 };
 
 export default withSentryConfig(nextConfig, {
@@ -13,10 +13,13 @@ export default withSentryConfig(nextConfig, {
   // Suppress all Sentry-CLI logs during build unless something errors
   silent: !process.env.CI,
 
- sourcemaps: {
-  disable: false,           // do generate and upload source maps
-  deleteSourcemapsAfterUpload: true,  // delete from public output after upload (the "hide" part)
-},
+  sourcemaps: {
+    // Skip source-map uploads when SENTRY_AUTH_TOKEN is absent (e.g. local
+    // verification builds via NEXT_DIST_DIR=.next-verify). Vercel sets the
+    // token via environment secrets; local builds simply leave it unset.
+    disable: !process.env.SENTRY_AUTH_TOKEN,
+    deleteSourcemapsAfterUpload: true,
+  },
 
   // Disable telemetry from Sentry CLI itself
   telemetry: false,
