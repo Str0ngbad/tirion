@@ -757,7 +757,8 @@ than working around the hook.
 **Prompt capture and checklist gate:**
 
 A `UserPromptSubmit` hook (`capture_prompt.sh`) fires on every prompt
-submission. When the prompt contains `"merge-branch.sh start"`, the hook
+submission. When the prompt has a line that **begins** with
+`bash scripts/merge-branch.sh start` (leading whitespace allowed), the hook
 writes two files to `.git/`:
 
 - `.git/PROMPT.md` — the full prompt verbatim
