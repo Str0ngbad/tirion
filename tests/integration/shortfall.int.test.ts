@@ -539,6 +539,11 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
     //     for a batch, currentSteps are ordered by workOrderId ASC, so if distribute()
     //     happens to pick the HIGHER-id member as lead, the assertion would throw.
 
+    // This test calls holdStepWithShortfall directly with wo2's dist step as leadStepId.
+    // currentStepsForEntity returns steps ordered by workOrderId ASC, so currentSteps[0]
+    // is wo1's dist step. With the old assertion (`currentSteps[0].id !== leadStepId`),
+    // this deterministically throws LeadStepNotCurrentError. The fix uses .some() so any
+    // member's current step is accepted.
     test("3e-batch Distribution batch shortfall: lead is higher-id member → no LeadStepNotCurrentError", async () => {
       const project = await createProject(adminUserId);
       const part = await createPart({ partType: "Part", processCodes: ["MACHINE", "DISTRIBUTION"] });
@@ -549,39 +554,37 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
         project,
         quantity: 5,
         status: "Open",
-        stepStates: { MACHINE: { state: "Complete" }, DISTRIBUTION: { state: "Ready" } },
+        stepStates: { MACHINE: { state: "Complete" }, DISTRIBUTION: { state: "Started" } },
       });
       const wo2 = await createWorkOrder({
         part,
         project,
         quantity: 5,
         status: "Open",
-        stepStates: { MACHINE: { state: "Complete" }, DISTRIBUTION: { state: "Ready" } },
+        stepStates: { MACHINE: { state: "Complete" }, DISTRIBUTION: { state: "Started" } },
       });
 
-      // Set completedQty on MACHINE steps — total produced = 7, demand = 10 → shortfall
-      await prisma.workOrderStep.updateMany({
-        where: { workOrderId: wo1.workOrderId, processType: { is: { processCode: "MACHINE" } } },
-        data: { completedQty: new Prisma.Decimal(3) },
-      });
-      await prisma.workOrderStep.updateMany({
-        where: { workOrderId: wo2.workOrderId, processType: { is: { processCode: "MACHINE" } } },
-        data: { completedQty: new Prisma.Decimal(4) },
+      const batch = await createBatch([wo1, wo2]);
+
+      // Fetch wo2's DISTRIBUTION step (higher workOrderId → NOT currentSteps[0])
+      const wo2DistStep = await prisma.workOrderStep.findFirstOrThrow({
+        where: { workOrderId: wo2.workOrderId, processType: { is: { processCode: "DISTRIBUTION" } } },
       });
 
-      await createBatch([wo1, wo2]);
-
-      // Call distribute() on wo2 (the HIGHER-id member). Before the fix, this triggers
-      // LeadStepNotCurrentError because currentStepsForEntity returns wo1's dist step
-      // (lowest workOrderId) but distribute() picks wo2's members[0] from an unordered query.
-      await distribute(
-        wo2.workOrderId,
-        adminUserId,
-        {
-          shortfallNote: "batch shortfall — lead is higher-id member",
-          shortfallCategory: "Local",
-        },
-      );
+      // With the old assertion: currentSteps[0] = wo1's dist step (ASC by workOrderId),
+      // but leadStepId = wo2's dist step → LeadStepNotCurrentError thrown.
+      // With the fix (.some()): wo2's dist step IS in currentSteps → no error.
+      await prisma.$transaction(async (tx) => {
+        await holdStepWithShortfall(tx, {
+          entityType: "Batch",
+          entityId: batch.batchId,
+          leadStepId: wo2DistStep.workOrderStepId,
+          goodQty: new Prisma.Decimal(3),
+          scrapQty: null,
+          note: "batch shortfall — lead is higher-id member",
+          userId: adminUserId,
+        });
+      });
 
       // Both members' DISTRIBUTION steps must be Blocked
       const steps = await prisma.workOrderStep.findMany({
@@ -595,12 +598,8 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
       }
 
       // ONE Batch-scoped blocker
-      const batch = await prisma.productionBatch.findFirst({
-        where: { memberWOs: { some: { workOrderId: wo1.workOrderId } } },
-      });
-      expect(batch).not.toBeNull();
       const blocker = await prisma.blocker.findFirst({
-        where: { entityType: "Batch", entityId: batch!.batchId },
+        where: { entityType: "Batch", entityId: batch.batchId },
       });
       expect(blocker).not.toBeNull();
     });
