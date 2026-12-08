@@ -3,6 +3,10 @@
 Persistent log of bugs, friction, and findings surfaced during manual or workflow
 testing. Entries survive across sessions and context turnover.
 
+## 2026-12-08 — Gate: gate_combined_stage_commit regex false-positive on commit messages containing "git add"
+
+- **[FINDING] `gate_combined_stage_commit` regex matches "git add" anywhere in `$COMMAND`, including inside the commit message text** — The regex `(^|[;&|[:space:]])git[[:space:]]+(add|rm|mv)[[:space:]]` is applied to the full Bash command string passed in `tool_input.command`. A commit message that itself contains the text "git add" (e.g. a message explaining the stage-and-commit fix) would trigger the gate and block the commit. **Decision:** fails closed — accept. A false-positive blocks a commit, which is recoverable (adjust message, retry). A false-negative silently lets a combined add+commit through, defeating the gate's purpose. No override added. — Fixed-this-session (accepted as-is)
+
 ## 2026-12-08 — Process: PreToolUse gates can't see files staged in the same command
 
 - **[PROCESS] combined `git add FILE && git commit` in one Bash call → pre-commit gates miss the staged files** — `PreToolUse` fires before the Bash command runs. When both `git add` and `git commit` appear in a single command, the hook's `git diff --cached` sees the index as it was *before* the add — the files being staged in that call are invisible to every gate (BOM, schema-comment, deviation-stub). The working-tree fix added in commit `82ac724` (parsing git-add arguments from `$COMMAND` to check the working tree directly) was fragile and covered only the BOM gate. **Fix (commit on `fix/staging-gates-shortage-dup`):** blocked the combined form entirely via a new `gate_combined_stage_commit` pre-commit gate; removed the git-add argument parsing from the BOM gate; all gates now check the index only. **Preventive rule:** stage and commit in separate Bash tool calls — documented in CLAUDE.md.

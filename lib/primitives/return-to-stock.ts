@@ -333,36 +333,14 @@ export async function returnToStock(input: ReturnToStockInput): Promise<ReturnTo
                   data: { workOrderId: parentWO.workOrderId, note: systemNote, createdByUserId: userId },
                 })).woNoteId;
               } else {
-                const memberIds: number[] =
-                  parentWO.batchId !== null
-                    ? (await tx.workOrder.findMany({
-                        where: { batchId: parentWO.batchId!, status: { not: "Cancelled" } },
-                        select: { workOrderId: true },
-                      })).map((m) => m.workOrderId)
-                    : [parentWO.workOrderId];
-
-                const startedFirstSteps: Array<{ workOrderStepId: number; processTypeId: number }> = [];
-                for (const memberId of memberIds) {
-                  const step = await tx.workOrderStep.findFirst({
-                    where: { workOrderId: memberId },
-                    orderBy: { stepIndex: "asc" },
-                    select: { workOrderStepId: true, state: true, processTypeId: true },
-                  });
-                  if (step && step.state === "Started") startedFirstSteps.push(step);
-                }
-
-                if (startedFirstSteps.length > 0) {
-                  await createBlockerInTx(tx, {
-                    entityType: parentEntityType,
-                    entityId: parentEntityId,
-                    processTypeId: startedFirstSteps[0]!.processTypeId,
-                    stepsToBlock: startedFirstSteps.map((s) => s.workOrderStepId),
-                    preBlockerState: "Started",
-                    note: systemNote,
-                    category: "Local",
-                    userId,
-                  });
-                }
+                // Fan-out derived by createBlockerInTx.
+                await createBlockerInTx(tx, {
+                  entityType: parentEntityType,
+                  entityId: parentEntityId,
+                  note: systemNote,
+                  category: "Local",
+                  userId,
+                });
               }
             }
           }

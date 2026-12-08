@@ -53,6 +53,8 @@ export type CorrectCompletedQtyResult = {
   auditLogId: number;
   shortfall: boolean;
   blockerCreated: boolean;
+  /** Set when blockerCreated=true; null when an existing blocker was kept. */
+  blockerId: number | null;
 };
 
 export async function correctCompletedQty(
@@ -102,7 +104,6 @@ export async function correctCompletedQtyInTx(
   // ─── 3. Find the target step (batch: resolve any member's stepId to lead) ────
 
   let targetStep: (typeof wo.steps)[number];
-  let allCurrentStepIds: number[] = [];
   let batchMembers: Awaited<ReturnType<typeof tx.workOrder.findMany>> | null = null;
 
   if (isBatch) {
@@ -142,10 +143,6 @@ export async function correctCompletedQtyInTx(
     if (!leadStep) throw new CorrectQtyStepNotFoundError(stepId);
     targetStep = leadStep;
 
-    for (const m of members) {
-      const cur = m.steps.find((s) => s.state !== "Complete" && s.state !== "Skipped");
-      if (cur) allCurrentStepIds.push(cur.workOrderStepId);
-    }
     batchMembers = members;
   } else {
     const found = wo.steps.find((s) => s.workOrderStepId === stepId);
@@ -178,10 +175,6 @@ export async function correctCompletedQtyInTx(
 
   if (shortfall && currentStep?.state === "Waiting") {
     throw new CorrectQtyNoActionableStepError(workOrderId, currentStep.state);
-  }
-
-  if (!isBatch && currentStep) {
-    allCurrentStepIds = [currentStep.workOrderStepId];
   }
 
   const prevGoodQty = targetStep.completedQty!;
@@ -226,6 +219,7 @@ export async function correctCompletedQtyInTx(
   });
 
   let blockerCreated = false;
+  let blockerId: number | null = null;
 
   if (shortfall && currentStep) {
     const systemNote = `Qty corrected: ${targetStep.processType.processName} good ${prevGoodQty.toString()} → ${goodQty.toString()} (audit #${auditEntry.auditLogId}): ${note}`;
@@ -236,18 +230,12 @@ export async function correctCompletedQtyInTx(
         data: { workOrderId, note: systemNote, createdByUserId: userId },
       });
     } else {
-      // Current is Ready or Started — create blocker
-      await createBlockerInTx(tx, {
-        entityType,
-        entityId,
-        processTypeId: currentStep.processTypeId,
-        stepsToBlock: allCurrentStepIds,
-        preBlockerState: currentStep.state,
-        note: systemNote,
-        category: blockerCategory,
-        userId,
+      // Current is Ready or Started — create blocker; fan-out derived by createBlockerInTx
+      const blocker = await createBlockerInTx(tx, {
+        entityType, entityId, note: systemNote, category: blockerCategory, userId,
       });
       blockerCreated = true;
+      blockerId = blocker.blockerId;
     }
   }
 
@@ -261,5 +249,6 @@ export async function correctCompletedQtyInTx(
     auditLogId: auditEntry.auditLogId,
     shortfall,
     blockerCreated,
+    blockerId,
   };
 }
