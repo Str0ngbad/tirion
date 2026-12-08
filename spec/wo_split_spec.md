@@ -12,9 +12,8 @@ others. The split is permissive about the resulting state (managers shape it
 within bounds), but the system enforces conservation rules so that no demand
 or completed quantity is created or destroyed by the act of splitting.
 
-The split closes out the original WO at its current production state: the
-original ends up with Demand at or below its CompletedQty, effectively
-wrapping it up. The remaining demand transfers to the new WO, which starts
+The original WO continues with reduced demand and its existing production
+state intact. The remaining demand transfers to the new WO, which starts
 fresh and proceeds through normal execution.
 
 ---
@@ -75,29 +74,25 @@ is unsatisfied.
 | WS-1 | New WO Demand > 0 | Split must carve off at least one unit |
 | WS-2 | New WO Demand + Adjusted Demand on Original = Original pre-split Demand | Demand is conserved — the split does not create or destroy demand |
 | WS-3 | Adjusted Demand on Original > 0 | Split must leave demand on the original; otherwise it's effectively a deletion, which uses the Cancel primitive |
-| WS-4 | Adjusted Demand on Original ≤ Adjusted CompletedQty on Original (or Original CompletedQty is null) | Protects the original from being put into under-production Blocker state by the split. The split closes out the original at its current production |
-| WS-5 | New WO CompletedQty + Adjusted CompletedQty on Original = Original pre-split CompletedQty | CompletedQty is conserved — the split does not create or destroy completed work |
+| ~~WS-4~~ | ~~Adjusted Demand on Original ≤ Adjusted CompletedQty on Original~~ | **Superseded (Entry 37 / DECISION_LOG):** original is no longer "closed out" at split time; original continues with reduced demand and its existing state. This rule is not enforced. |
+| ~~WS-5~~ | ~~New WO CompletedQty + Adjusted CompletedQty on Original = Original pre-split CompletedQty~~ | **Superseded (Entry 37 / DECISION_LOG):** new WO records no completed qty at creation; original completedQty is not modified during the split. Conservation of completedQty across the split is not enforced. |
 | WS-6 | Both WOs: Planned Quantity ≥ Demand | Standard PQ rule; PQ is independently set per WO with no conservation requirement across the split |
 | WS-7 | Note has been entered | Required for all primitives — captures the rationale for the split |
 
-**Note on WS-4:** The rule allows `Adjusted Demand = Adjusted CompletedQty`
-(perfect close-out) and `Adjusted Demand < Adjusted CompletedQty` (over-
-production on original, handled at Distribution as overage). The rule
-prevents `Adjusted Demand > Adjusted CompletedQty` on the original because
-that would mean the original WO needs MORE production than it currently
-has — which is the under-production condition that triggers a Blocker. The
-split's purpose is to enable forward progress, not to manufacture new
-problems on the original.
+**Note on WS-4 / WS-5 (superseded):** These rules were written when the original
+design called for "closing out" the original WO at split time — distributing
+CompletedQty between both WOs so the original ended up at or below its
+completed work. That design was superseded by Entry 37: the split is now a
+demand-carve operation only. The original retains its completedQty and
+continues executing. The new WO starts with completedQty = 0 and fresh
+routing progress. Under-production conditions on either WO are handled by
+the existing Blocker system post-split.
 
-**Note on the New WO:** the new WO has no validation against under-production
-at split commit. The new WO defaults to CompletedQty = 0 with all routing
-fresh, so by default new WO Demand > 0 and CompletedQty = 0 — under-production
-condition exists but is the natural state for a new WO that hasn't started
-production yet. The new WO progresses normally through execution; no Blocker
-is auto-created at split commit. If the manager manually adjusts the new
-WO's CompletedQty during the draft to a non-zero value that creates an
-inconsistency (e.g., entering CompletedQty without updating step states),
-the existing under-production Blocker rule applies after split commit.
+**Note on the New WO:** the new WO starts with completedQty = 0 and all
+routing steps fresh (or Skipped/Ready per the manager-chosen start step rule).
+No Blocker is auto-created at split commit. If the original had an open
+Blocker and the split was initiated as a Blocker resolution, that Blocker is
+resolved as part of the split (see "Blocker Auto-Resolution" section).
 
 ---
 
@@ -161,90 +156,62 @@ explains why and offers no further action.
 
 If eligible, the system enters Draft View Mode.
 
-### Draft View Mode
+### Modal Dialog (Rev 1)
 
-The current management view (Project View, Operations Lens, or other) enters
-a special draft state:
+> **Rev 1 simplification (DECISION_LOG Entry 36 / BUILD_ALIGNMENT.md):**
+> The full Draft View Mode (inline grid editing with greyed-out rows, bright
+> blue signaling, live validation) is deferred to Rev 2. Rev 1 uses a modal
+> dialog from the side panel.
 
-- **All other rows grey out** and become non-interactive
-- **The original WO row remains fully emphasized**
-- **A new draft row is inserted directly below the original** representing
-  the new WO being created — also fully emphasized
-- The two emphasized rows display alongside each other as a paired unit
+The Rev 1 Split modal collects three inputs:
 
-The new draft row inherits display from the original (same Part, same Project,
-etc.) with the following editable fields:
-
-| Field | Default | Editable | Validation |
+| Field | Default | Required | Validation |
 |-------|---------|----------|-----------|
-| Demand | (empty — manager enters) | Yes | Per WS-1 and WS-2 |
-| CompletedQty | 0 | Yes | Per WS-5 |
-| Planned Quantity | Equal to Demand once entered | Yes | Per WS-6 |
+| **Split quantity** (demand for the new WO) | — when from Primitives; `demand − partial` when from Blocker resolution | Yes | Per WS-1 and WS-2: must be > 0 and < original demand |
+| **New WO start step** | First non-Complete, non-Skipped step on the original | Yes | Must be a step belonging to this WO's routing template |
+| **Note** | — | Yes | WS-7: rationale for split |
 
-The original WO row's editable fields (in draft):
+Computed live and shown in the dialog:
+- **Remaining demand** on original = original demand − split quantity
+- **Steps to be inferred-skipped** = count of steps before chosen start step
+- When in Blocker resolution context: "Also resolves the open blocker via WO Split" indicator; if partial recorded: displays the partial qty the held step will complete with
 
-| Field | Default | Editable | Validation |
-|-------|---------|----------|-----------|
-| Adjusted Demand | (computed live as Original Demand minus New WO Demand) | Read-only — derived from new WO Demand input | Per WS-2, WS-3, WS-4 |
-| Adjusted CompletedQty | (computed live as Original CompletedQty minus New WO CompletedQty) | Read-only — derived from new WO CompletedQty input | Per WS-5 |
-| Planned Quantity | Original PQ | Yes | Per WS-6 (PQ ≥ Adjusted Demand) |
+Validation feedback:
+- Confirm ("Split WO") button is disabled when any constraint is violated
+- Inline error text below the offending field
 
-The Note field is always visible and required.
+### Draft View Mode (Rev 2 Backlog)
 
-### Live Validation
-
-As the manager types in editable fields, the system recomputes:
-- Adjusted Demand on original (= Original Demand − New WO Demand)
-- Adjusted CompletedQty on original (= Original CompletedQty − New WO CompletedQty)
-- Whether all hard constraints (WS-1 through WS-7) are satisfied
-
-If any constraint is violated, the Confirm button is disabled. An explanation
-is visible (e.g., "Original Adjusted Demand (8) cannot exceed Adjusted
-CompletedQty (5)" or "Note required").
-
-When all constraints are satisfied, the Confirm button is enabled.
-
-### Bright Blue Signaling
-
-Following the Batching Lens convention, fields whose values would change as
-a result of the split display in **bright blue**:
-- Original WO's Adjusted Demand (was Original Demand, now lower)
-- Original WO's Adjusted CompletedQty (if changed)
-- Original WO's Adjusted Planned Quantity (if changed)
-- All editable fields on the new WO row
-
-This makes the impact of the draft immediately scannable.
+The full inline draft view — greyed-out rows, bright blue signaling, two
+emphasized rows as a paired unit, live re-computation of Adjusted Demand —
+is deferred. See Rev 2 Backlog section below.
 
 ### Confirm
 
 Clicking Confirm initiates an atomic transaction:
 
-1. Original WO's `quantity` field updated to Adjusted Demand
-2. Original WO's `completedQty` field updated to Adjusted CompletedQty (if
-   manager adjusted it during draft)
-3. Original WO's `plannedQuantity` field updated (if manager adjusted)
-4. New WO record created with all inherited fields + Demand, CompletedQty,
-   PlannedQuantity from draft
-5. New WO's WorkOrderStep records generated fresh from the routing template,
+1. Original WO's `quantity` field reduced by `splitQty`
+2. New WO record created with all inherited fields + `quantity = splitQty`,
+   `completedQty = 0`, `batchId = null`, `stockFulfillmentReviewedAt = now`
+3. New WO's WorkOrderStep records generated fresh from the routing template,
    starting at the manager-chosen start step (DECISION_LOG Entry 37):
    - Steps before chosen start step → Skipped (inferred), each with an auto-note
      "Not performed on this WO — created via split from WO-{id} at step {N}";
      one `InferredStepSkip` AuditLog entry per skipped step.
    - Chosen start step → Ready.
    - Steps after chosen start step → Waiting.
-6. New WO's `stockFulfillmentReviewedAt` set to current timestamp
-7. Definition Change Flags on original WO copied to new WO (per BATCH-7)
-8. AuditLog entries written:
-   - `WOSplit` action on original WO (records: split-off quantity, new WO
-     ID, note, before/after Demand and CompletedQty values)
+4. New WO's `topLevelIndex` atomically allocated from the project counter if
+   the original is top-level; `null` if the original is a child component.
+5. Definition Change Flags on original WO copied to new WO (per BATCH-7)
+6. AuditLog entries written:
+   - `WOSplit` action on original WO
    - `WOQuantityAdjusted` on original WO
-   - `WOCreatedViaSplit` for new WO (records: source WO ID, inherited
-     fields, initial state)
-   - `DefinitionChangeFlagInheritedViaWOSplit` for any flags copied to
-     new WO
-9. If split was initiated as Blocker resolution: Blocker on original WO
-   resolved with `resolutionType = WOSplit`, `resolutionNote = [user's
-   split note]`, AuditLog entry for Blocker resolution
+   - `WOCreatedViaSplit` for new WO
+   - `DefinitionChangeFlagInheritedViaWOSplit` for any flags copied to new WO
+7. If `resolvesBlockerId` is set (split initiated as Blocker resolution):
+   Blocker resolved per "Blocker Auto-Resolution" section above, including
+   held-step handling (partial complete or preBlockerState restore) and
+   `BlockerResolved` AuditLog entry.
 
 After commit:
 - Draft View Mode exits
@@ -328,22 +295,44 @@ component creates a new dependency on the parent.
 
 ## Blocker Auto-Resolution When Split Initiated as Resolution
 
-When the split is initiated from a Blocker resolution context (Resolution
-Type = WO Split per `blocker_spec.md`):
+Split auto-resolves a Blocker **only** when it is explicitly invoked as a
+Blocker resolution (the UI passes `resolvesBlockerId` to the primitive). A
+plain split from the Primitives section — with no `resolvesBlockerId` — never
+touches any Blocker on the WO, even if one is open.
 
-- The Blocker on the original WO is auto-resolved as part of the split commit
-  transaction
-- `resolutionType = WOSplit`
-- `resolutionNote` = the user's split note
-- `resolvedAt` = split commit timestamp
-- `resolvedByUserId` = the user who confirmed the split
+### When resolvesBlockerId is passed
 
-The new WO does NOT inherit the Blocker. New blockers on the new WO (if any)
-fire via existing triggers based on the new WO's state.
+The API validates that `resolvesBlockerId` matches the WO's actual open
+Blocker (409 Conflict if mismatched or no open Blocker exists).
 
-If the original WO had multiple open Blockers, only the Blocker that triggered
-the split resolution is resolved by this action. Other Blockers on the original
-remain open and require separate resolution.
+The held step's outcome depends on whether the Blocker recorded a partial
+CompletedQty:
+
+**Partial recorded (`completedQty` is non-null on the Blocked step):**
+- The held step is restored to `Ready` state.
+- `completeStepAndAdvance` is called with the recorded partial qty.
+- If the Blocked step was the WO's last step, the original WO transitions to
+  `Complete` as part of the split commit.
+- The parent Assembly's first step readiness is recomputed (child completion
+  may promote it from Waiting → Ready per the standard cascade).
+
+**No partial (`completedQty` is null on the Blocked step):**
+- The held step is restored to `preBlockerState` (the state it held before
+  the Blocker was raised, e.g. `Ready` or `Started`).
+- No step completion fires; original WO status is unchanged.
+
+In both cases:
+- The Blocker is resolved with `resolutionType = WOSplit`, `resolutionNote` =
+  the split note, `resolvedAt` = commit timestamp, `resolvedByUserId` = acting user.
+- One `BlockerResolved` AuditLog entry is written (entity-scoped to the
+  Blocker's entity, same as all Blocker resolutions).
+- The new WO does **not** inherit the Blocker.
+
+### Unrelated Blockers
+
+If the original WO has other open Blockers beyond the one identified by
+`resolvesBlockerId`, they remain open and require separate resolution. Split
+never auto-resolves more than the one Blocker explicitly named.
 
 ---
 
@@ -368,8 +357,8 @@ situation requiring split, they escalate to a Manager.
 | WS-1 | New WO Demand > 0 |
 | WS-2 | New WO Demand + Adjusted Demand on Original = Original pre-split Demand (Demand conservation) |
 | WS-3 | Adjusted Demand on Original > 0 (split must leave demand on original) |
-| WS-4 | Adjusted Demand on Original ≤ Adjusted CompletedQty on Original (or CompletedQty is null) — protects original from split-induced under-production Blocker |
-| WS-5 | New WO CompletedQty + Adjusted CompletedQty on Original = Original pre-split CompletedQty (CompletedQty conservation) |
+| ~~WS-4~~ | ~~Adjusted Demand on Original ≤ Adjusted CompletedQty on Original~~ — **superseded (Entry 37)**: split is demand-carve only; original retains its completedQty |
+| ~~WS-5~~ | ~~New WO CompletedQty + Adjusted CompletedQty on Original = Original pre-split CompletedQty~~ — **superseded (Entry 37)**: new WO starts with completedQty = 0; no conservation rule enforced |
 | WS-6 | Both WOs: Planned Quantity ≥ Demand (no conservation rule for PQ across split) |
 | WS-7 | Note required for split commit |
 | WS-8 | Split is blocked on Unreleased, Complete, Cancelled, Assembly, and Batched WOs |
@@ -454,6 +443,9 @@ These should be added to `schema.md` AuditAction seed table.
 
 ## Rev 2 Backlog
 
+- **Draft View Mode** — Inline grid editing with greyed-out rows, bright blue
+  signaling for changed values, live Adjusted Demand / Adjusted CompletedQty
+  computation. Rev 1 uses the modal dialog. See DECISION_LOG Entry 36.
 - **Assembly WO Split** — Splitting an Assembly mid-flight requires handling
   child WO implications (re-allocation? auto-generation of child WOs for the
   new Assembly?). Out of scope for Rev 1

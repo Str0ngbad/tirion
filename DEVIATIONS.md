@@ -3829,43 +3829,15 @@ Also noted: Draft View Mode for WO Split deferred to Rev 2; Rev 1 uses a modal d
 
 - `lib/primitives/split.ts`
 - `lib/errors/split-errors.ts`
-- `spec/wo_split_spec.md`
-- `DECISION_LOG.md`
-
----
-
-## 2026-12-08 — WS-10 superseded — manager chooses start step; prior steps inferred-skipped
-
-**Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
-**Spec section:** spec/wo_split_spec.md
-**Discovered by:** consultant / owner decision 2026-12-08
-**Status:** Resolved-Spec-Updated
-**Commit:** 0386ccf7b0d4c116dafca8d4004be1b6a06a311a
-
-### What was discovered
-
-WS-10 assumed the new WO always starts at step 1 (first step Ready, all others
-Waiting). Owner decision: manager chooses the start step. Steps before the chosen
-start step are set to Skipped (inferred) with one `InferredStepSkip` audit entry each.
-See the hand-authored entry above (2026-12-08 — WO Split manager-chosen start step)
-for full rationale.
-
-### Resolution
-
-Owner decision (2026-12-08). `spec/wo_split_spec.md` §WS-10 amended.
-DECISION_LOG Entry 37 written. Primitive (`lib/primitives/split.ts`) implements
-the manager-chosen start step.
-
-### Files affected
-
-- `lib/primitives/split.ts`
-- `lib/errors/split-errors.ts`
 - `app/api/v1/work-orders/[id]/split/route.ts`
 - `spec/wo_split_spec.md`
 - `DECISION_LOG.md`
+- `tests/integration/split.int.test.ts`
 
-### Tests reconciled?
-
-12 integration tests in `tests/integration/split.int.test.ts`. All 838 pass.
+(Hook-generated stub commit 0386ccf merged into this entry.)
 
 ---
+
+<!-- Duplicate entry removed 2026-12-08: hook-generated stub merged into the
+hand-authored entry above "2026-12-08 — WO Split manager-chosen start step".
+Commit 0386ccf is captured in the hand-authored entry's additional files list. -->
