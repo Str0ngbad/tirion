@@ -70,6 +70,20 @@ export class SplitStartStepNotFoundError extends DomainError {
   }
 }
 
+export class SplitBlockerMismatchError extends DomainError {
+  readonly statusCode = 409;
+  readonly errorCode = "CONFLICT";
+  readonly details: Record<string, unknown>;
+
+  constructor(workOrderId: number, resolvesBlockerId: number, actualBlockerId: number | null) {
+    super(
+      `resolvesBlockerId ${resolvesBlockerId} does not match the open blocker on WO ${workOrderId}` +
+        (actualBlockerId ? ` (open blocker: ${actualBlockerId})` : " (no open blocker)"),
+    );
+    this.details = { workOrderId, resolvesBlockerId, actualBlockerId };
+  }
+}
+
 export class SplitQuantityError extends DomainError {
   readonly statusCode = 422;
   readonly errorCode = "BUSINESS_RULE_VIOLATION";

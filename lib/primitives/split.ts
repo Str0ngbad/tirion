@@ -36,7 +36,10 @@ import {
   SplitAssemblyError,
   SplitStartStepNotFoundError,
   SplitQuantityError,
+  SplitBlockerMismatchError,
 } from "@/lib/errors/split-errors";
+import { resolveBlockerRecordInTx } from "@/lib/blockers/service";
+import { allocateTopLevelIndex } from "@/lib/projects/top-level-index";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -46,6 +49,11 @@ export type SplitWorkOrderInput = {
   startStepId: number;
   note: string;
   userId: number;
+  /**
+   * When present, the split also resolves this blocker (must be the WO's open blocker).
+   * Absent → no blocker is touched; a Blocked step on the original stays Blocked.
+   */
+  resolvesBlockerId?: number;
 };
 
 export type SplitWorkOrderResult = {
@@ -62,14 +70,14 @@ export type SplitWorkOrderResult = {
 // ─── splitWorkOrder ───────────────────────────────────────────────────────────
 
 export async function splitWorkOrder(input: SplitWorkOrderInput): Promise<SplitWorkOrderResult> {
-  const { workOrderId, splitQty, startStepId, note, userId } = input;
+  const { workOrderId, splitQty, startStepId, note, userId, resolvesBlockerId } = input;
 
   // 1. Load the WO with steps, part type, project, blocker.
   const wo = await prisma.workOrder.findUnique({
     where: { workOrderId },
     include: {
       part: { select: { partType: true } },
-      project: { select: { projectId: true, nextTopLevelIndex: true } },
+      project: { select: { projectId: true } },
       steps: { orderBy: { stepIndex: "asc" } },
     },
   });
@@ -108,11 +116,18 @@ export async function splitWorkOrder(input: SplitWorkOrderInput): Promise<SplitW
     );
   }
 
-  // 5. Shortfall resolution: check for open blocker with partial on current step.
-  //    The blocker holds the step — if present, we complete the held step and resolve the blocker.
-  const openBlocker = await prisma.blocker.findFirst({
-    where: { entityType: "WorkOrder", entityId: workOrderId, resolvedAt: null },
-  });
+  // 5. Shortfall resolution: only when the caller opts in via resolvesBlockerId.
+  //    Validate that it matches this WO's open blocker (409 if mismatched).
+  let openBlocker: Awaited<ReturnType<typeof prisma.blocker.findFirst>> = null;
+  if (resolvesBlockerId !== undefined) {
+    openBlocker = await prisma.blocker.findFirst({
+      where: { entityType: "WorkOrder", entityId: workOrderId, resolvedAt: null },
+    });
+    const actualBlockerId = openBlocker?.blockerId ?? null;
+    if (actualBlockerId !== resolvesBlockerId) {
+      throw new SplitBlockerMismatchError(workOrderId, resolvesBlockerId, actualBlockerId);
+    }
+  }
   const hasShortfallResolution = openBlocker !== null;
 
   // 6. Load routing template steps (fresh from snapshot).
@@ -127,16 +142,12 @@ export async function splitWorkOrder(input: SplitWorkOrderInput): Promise<SplitW
     woCreatedViaSplitAction,
     woQuantityAdjustedAction,
     inferredStepSkipAction,
-    blockerResolvedAction,
     dcfInheritedAction,
   ] = await Promise.all([
     prisma.auditAction.findUniqueOrThrow({ where: { actionName: "WOSplit" } }),
     prisma.auditAction.findUniqueOrThrow({ where: { actionName: "WOCreatedViaSplit" } }),
     prisma.auditAction.findUniqueOrThrow({ where: { actionName: "WOQuantityAdjusted" } }),
     prisma.auditAction.findUniqueOrThrow({ where: { actionName: "InferredStepSkip" } }),
-    hasShortfallResolution
-      ? prisma.auditAction.findUniqueOrThrow({ where: { actionName: "BlockerResolved" } })
-      : Promise.resolve(null),
     prisma.auditAction.findUniqueOrThrow({ where: { actionName: "DefinitionChangeFlagInheritedViaWOSplit" } }),
   ]);
 
@@ -151,18 +162,10 @@ export async function splitWorkOrder(input: SplitWorkOrderInput): Promise<SplitW
       throw new StateConcurrentlyChangedError(workOrderId, "Open");
     }
 
-    // 8b. Assign topLevelIndex for new top-level WO.
+    // 8b. Assign topLevelIndex for new top-level WO (atomic allocation).
     let newTopLevelIndex: number | null = null;
     if (wo.parentWoId === null) {
-      const project = await tx.project.findUniqueOrThrow({
-        where: { projectId: wo.project.projectId },
-        select: { nextTopLevelIndex: true },
-      });
-      newTopLevelIndex = project.nextTopLevelIndex;
-      await tx.project.update({
-        where: { projectId: wo.project.projectId },
-        data: { nextTopLevelIndex: { increment: 1 } },
-      });
+      newTopLevelIndex = await allocateTopLevelIndex(tx, wo.project.projectId);
     }
 
     // 8c. Create the new WO (Rule 8: BEFORE recomputeAssemblyFirstStepReadiness).
@@ -231,52 +234,44 @@ export async function splitWorkOrder(input: SplitWorkOrderInput): Promise<SplitW
       }
     }
 
-    // 8e. Adjust original WO demand (CAS).
+    // 8e. Adjust original WO demand (CAS: include original quantity so a concurrent
+    //     split that already reduced demand misses this update).
     const adjusted = await tx.workOrder.updateMany({
-      where: { workOrderId, status: "Open" },
+      where: { workOrderId, status: "Open", quantity: wo.quantity },
       data: { quantity: newOriginalDemand },
     });
     if (adjusted.count === 0) throw new StateConcurrentlyChangedError(workOrderId, "Open");
 
-    // 8f. Shortfall resolution path: complete the held step on original, resolve blocker.
+    // 8f. Shortfall resolution path (only when resolvesBlockerId was provided).
     let blockerResolved = false;
     let originalCompleted = false;
     if (hasShortfallResolution && openBlocker) {
-      // The held step is the original's current blocked step (leadStep on the blocker).
       const blockedStep = wo.steps.find((s) => s.state === "Blocked");
       if (blockedStep) {
-        // Un-block the step before completing (completeStepAndAdvance requires Ready/Started).
-        await tx.workOrderStep.update({
-          where: { workOrderStepId: blockedStep.workOrderStepId },
-          data: { state: "Ready" },
-        });
-        const { woCompleted } = await completeStepAndAdvance(tx, {
-          workOrderStepId: blockedStep.workOrderStepId,
-          completedQty: blockedStep.completedQty,
-          actingUserId: userId,
-        });
-        originalCompleted = woCompleted;
+        if (blockedStep.completedQty !== null) {
+          // Partial recorded: complete the held step with the partial, then advance.
+          // Un-block to Ready so completeStepAndAdvance can proceed.
+          await tx.workOrderStep.update({
+            where: { workOrderStepId: blockedStep.workOrderStepId },
+            data: { state: "Ready" },
+          });
+          const { woCompleted } = await completeStepAndAdvance(tx, {
+            workOrderStepId: blockedStep.workOrderStepId,
+            completedQty: blockedStep.completedQty,
+            actingUserId: userId,
+          });
+          originalCompleted = woCompleted;
+        } else {
+          // No partial: restore step to preBlockerState (Entry 15).
+          await tx.workOrderStep.update({
+            where: { workOrderStepId: blockedStep.workOrderStepId },
+            data: { state: openBlocker.preBlockerState as import("@prisma/client").StepState },
+          });
+        }
       }
 
-      // Resolve the blocker.
-      await tx.blocker.update({
-        where: { blockerId: openBlocker.blockerId },
-        data: {
-          resolvedAt: new Date(),
-          resolvedByUserId: userId,
-          resolutionType: "WOSplit",
-          resolutionNote: note,
-        },
-      });
-      await tx.auditLog.create({
-        data: {
-          auditActionId: blockerResolvedAction!.auditActionId,
-          entityType: "WorkOrder",
-          entityId: workOrderId,
-          changedByUserId: userId,
-          note,
-        },
-      });
+      // Resolve the blocker via the shared tx-aware path (same audit as every resolution).
+      await resolveBlockerRecordInTx(tx, openBlocker, "WOSplit", note, userId);
       blockerResolved = true;
     }
 

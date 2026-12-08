@@ -275,6 +275,7 @@ function WOPanel({
               batchId={wo.batchId ?? undefined}
               isBatchedMember={false}
               routingSteps={wo.routingSteps}
+              demandQty={wo.quantity}
               activeStepState={
                 wo.routingSteps.find(
                   (s) => s.state === "Ready" || s.state === "Started"
@@ -446,6 +447,7 @@ function BatchPanel({
             )?.state
           }
         />
+        {/* demandQty intentionally omitted for batch — split is ineligible for batched WOs */}
 
         {/* Part Context tier: read-only cross-cutting part reference */}
         {layers.part && (

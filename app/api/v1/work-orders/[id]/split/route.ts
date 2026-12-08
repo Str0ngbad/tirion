@@ -11,6 +11,7 @@ const SplitSchema = z.object({
   splitQty: z.number().positive("splitQty must be greater than 0"),
   startStepId: z.number().int().positive("startStepId must be a positive integer"),
   note: z.string().min(1, "Note is required"),
+  resolvesBlockerId: z.number().int().positive().optional(),
 });
 
 export async function POST(
@@ -40,6 +41,7 @@ export async function POST(
       startStepId: parsed.data.startStepId,
       note: parsed.data.note,
       userId,
+      resolvesBlockerId: parsed.data.resolvesBlockerId,
     });
 
     return NextResponse.json(result, {

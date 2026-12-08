@@ -550,4 +550,25 @@ These are spec-first gates, not code blockers for Prompts 1–5.
 - `spec/wo_split_spec.md` — WS-10 amended, new WS-10a/b added
 - `lib/primitives/split.ts` — `startStepId` parameter; inferred-skip loop
 
+**Addendum (2026-12-08):** WO Split resolves a Blocker **only** when explicitly
+invoked as a Blocker resolution (i.e., the caller passes `resolvesBlockerId`
+identifying the specific open Blocker to resolve). A plain split from the
+Primitives section with no `resolvesBlockerId` never touches any Blocker on the
+WO, even if one is open. When `resolvesBlockerId` is set:
+- If the held step recorded a partial (`completedQty` non-null): step is promoted
+  to Ready then `completeStepAndAdvance` is called — original may become Complete
+  if it was the last step.
+- If no partial (`completedQty` null): step is restored to `preBlockerState`.
+- Blocker resolved with `resolutionType = WOSplit` via shared `resolveBlockerRecordInTx`.
+
+Receipt (addendum):
+- `lib/primitives/split.ts` — `resolvesBlockerId?: number` on `SplitWorkOrderInput`; §8f rewrite
+- `lib/blockers/service.ts` — extracted `resolveBlockerRecordInTx` shared primitive
+- `lib/errors/split-errors.ts` — `SplitBlockerMismatchError` (409)
+- `app/api/v1/work-orders/[id]/split/route.ts` — optional `resolvesBlockerId` field
+- `spec/wo_split_spec.md` — Blocker Auto-Resolution section rewritten; WS-4/WS-5 superseded
+- `components/detail-panel/sections/split-dialog.tsx` — SplitDialog component
+- `components/detail-panel/sections/panel-primitives.tsx` — eligibility-gated Split button
+- `components/detail-panel/sections/panel-blocker.tsx` — WO Split wired in ResolveDialog
+
 ---

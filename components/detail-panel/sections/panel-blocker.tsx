@@ -29,6 +29,7 @@ import {
 import { apiFetch } from "@/lib/api/client";
 import { formatBlockerStatus } from "@/lib/blockers/status";
 import { invalidateAfterBlockerMutation } from "@/lib/api/invalidate-lens";
+import { SplitDialog } from "./split-dialog";
 import type { DetailBlocker, DetailRoutingStep } from "@/lib/detail/types";
 
 type Props = {
@@ -41,6 +42,8 @@ type Props = {
   activeStepState?: string;
   /** routing steps — used to populate the RoutingRollback target step picker */
   routingSteps?: DetailRoutingStep[];
+  /** WO demand quantity — used for WO Split default qty in ResolveDialog */
+  demandQty?: string;
 };
 
 // ─── Note dialog (for Mark Pending / Revert to Open) ─────────────────────────
@@ -122,20 +125,25 @@ function ResolveDialog({
   onOpenChange,
   blocker,
   routingSteps,
+  workOrderId,
+  demandQty,
   onSuccess,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   blocker: DetailBlocker;
   routingSteps?: import("@/lib/detail/types").DetailRoutingStep[];
+  workOrderId?: number;
+  demandQty?: string;
   onSuccess: () => void;
 }) {
-  const [resolutionType, setResolutionType] = useState<"Cleared" | "RoutingRollback">("Cleared");
+  const [resolutionType, setResolutionType] = useState<"Cleared" | "RoutingRollback" | "WOSplit">("Cleared");
   const [outcomeState, setOutcomeState] = useState<string>(blocker.preBlockerState);
   const [targetStepId, setTargetStepId] = useState<string>("__none__");
   const [note, setNote] = useState("");
   const [noteError, setNoteError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [splitDialogOpen, setSplitDialogOpen] = useState(false);
 
   // Steps eligible as rollback targets: Complete or currently Blocked (not Skipped)
   const rollbackTargets = (routingSteps ?? []).filter(
@@ -148,6 +156,9 @@ function ResolveDialog({
     setTargetStepId("__none__");
     onOpenChange(false);
   }
+
+  // The blocked step (if any) for partial qty default in WO Split path
+  const blockedStep = (routingSteps ?? []).find((s) => s.state === "Blocked");
 
   async function handleSubmit() {
     if (!note.trim()) { setNoteError("Note is required"); return; }
@@ -193,7 +204,7 @@ function ResolveDialog({
     }
   }
 
-  const DEFERRED_TYPES = ["BatchAdjustment", "WOSplit"];
+  const DEFERRED_TYPES = ["BatchAdjustment"];
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) handleClose(); }}>
@@ -228,6 +239,19 @@ function ResolveDialog({
                 />
                 <span className="text-xs">Routing Rollback</span>
               </label>
+              {workOrderId !== undefined && (
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="resolutionType"
+                    value="WOSplit"
+                    checked={resolutionType === "WOSplit"}
+                    onChange={() => setResolutionType("WOSplit")}
+                    className="h-3.5 w-3.5"
+                  />
+                  <span className="text-xs">WO Split</span>
+                </label>
+              )}
               {DEFERRED_TYPES.map((t) => (
                 <Tooltip key={t}>
                   <TooltipTrigger asChild>
@@ -271,6 +295,16 @@ function ResolveDialog({
             </div>
           )}
 
+          {/* WO Split: delegates to SplitDialog — instructions shown here */}
+          {resolutionType === "WOSplit" && (
+            <div className="rounded border border-violet-200 bg-violet-50/50 dark:border-violet-800 dark:bg-violet-950/20 px-3 py-2 text-xs space-y-1 text-violet-800 dark:text-violet-300">
+              <p className="font-medium">WO Split resolution</p>
+              <p className="text-muted-foreground">
+                Click <strong>Open Split Dialog</strong> below to configure the split and resolve the blocker in one operation.
+              </p>
+            </div>
+          )}
+
           {/* Target step (RoutingRollback only) */}
           {resolutionType === "RoutingRollback" && (
             <div className="space-y-1.5">
@@ -303,33 +337,64 @@ function ResolveDialog({
             </div>
           )}
 
-          {/* Resolution note */}
-          <div className="space-y-1.5">
-            <Label htmlFor="resolve-note" className="text-xs">
-              Note <span className="text-destructive">*</span>
-            </Label>
-            <Textarea
-              id="resolve-note"
-              value={note}
-              onChange={(e) => { setNote(e.target.value); if (noteError) setNoteError(null); }}
-              rows={3}
-              className="text-sm resize-none"
-              placeholder="Describe how the issue was resolved…"
-            />
-            {noteError && <p className="text-xs text-destructive">{noteError}</p>}
-          </div>
+          {/* Resolution note (not shown for WO Split — SplitDialog has its own note) */}
+          {resolutionType !== "WOSplit" && (
+            <div className="space-y-1.5">
+              <Label htmlFor="resolve-note" className="text-xs">
+                Note <span className="text-destructive">*</span>
+              </Label>
+              <Textarea
+                id="resolve-note"
+                value={note}
+                onChange={(e) => { setNote(e.target.value); if (noteError) setNoteError(null); }}
+                rows={3}
+                className="text-sm resize-none"
+                placeholder="Describe how the issue was resolved…"
+              />
+              {noteError && <p className="text-xs text-destructive">{noteError}</p>}
+            </div>
+          )}
         </div>
         <DialogFooter>
           <Button variant="outline" size="sm" onClick={handleClose} disabled={submitting}>Cancel</Button>
-          <Button
-            size="sm"
-            onClick={handleSubmit}
-            disabled={submitting || (resolutionType === "RoutingRollback" && rollbackTargets.length === 0)}
-          >
-            {submitting ? "Resolving…" : "Resolve"}
-          </Button>
+          {resolutionType === "WOSplit" ? (
+            <Button
+              size="sm"
+              variant="outline"
+              className="border-violet-300 text-violet-700 hover:bg-violet-50 dark:border-violet-700 dark:text-violet-400"
+              onClick={() => setSplitDialogOpen(true)}
+              disabled={workOrderId === undefined}
+            >
+              Open Split Dialog…
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              onClick={handleSubmit}
+              disabled={submitting || (resolutionType === "RoutingRollback" && rollbackTargets.length === 0)}
+            >
+              {submitting ? "Resolving…" : "Resolve"}
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
+      {/* SplitDialog nested inside ResolveDialog — resolves blocker + splits in one operation */}
+      {workOrderId !== undefined && (
+        <SplitDialog
+          open={splitDialogOpen}
+          onOpenChange={setSplitDialogOpen}
+          workOrderId={workOrderId}
+          routingSteps={routingSteps ?? []}
+          demandQty={demandQty}
+          resolvesBlockerId={blocker.blockerId}
+          partialQty={blockedStep?.completedQty ?? null}
+          onSuccess={() => {
+            setSplitDialogOpen(false);
+            handleClose();
+            onSuccess();
+          }}
+        />
+      )}
     </Dialog>
   );
 }
@@ -361,6 +426,7 @@ export function PanelBlocker({
   isBatchedMember = false,
   activeStepState,
   routingSteps,
+  demandQty,
 }: Props) {
   const qc = useQueryClient();
   const [createOpen, setCreateOpen] = useState(false);
@@ -514,6 +580,8 @@ export function PanelBlocker({
           onOpenChange={setResolveOpen}
           blocker={blocker}
           routingSteps={routingSteps}
+          workOrderId={workOrderId}
+          demandQty={demandQty}
           onSuccess={() => { setResolveOpen(false); refresh(); }}
         />
       )}

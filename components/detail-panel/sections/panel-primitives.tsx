@@ -23,6 +23,7 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 import { apiFetch } from "@/lib/api/client";
 import { invalidateAfterBlockerMutation } from "@/lib/api/invalidate-lens";
+import { SplitDialog } from "./split-dialog";
 import type { DetailRoutingStep } from "@/lib/detail/types";
 
 type Props = {
@@ -792,10 +793,21 @@ export function PanelPrimitives({ workOrderId, batchId, routingSteps, woStatus, 
   const [cancelOpen, setCancelOpen] = useState(false);
   const [returnToStockOpen, setReturnToStockOpen] = useState(false);
   const [skipAndFulfillOpen, setSkipAndFulfillOpen] = useState(false);
+  const [splitOpen, setSplitOpen] = useState(false);
 
   function refresh() {
     invalidateAfterBlockerMutation(qc, { workOrderId, batchId });
   }
+
+  // Split eligibility (ineligible → muted button with reason on hover)
+  const splitIneligibleReason =
+    woStatus !== "Open"
+      ? `Split requires an Open WO (this WO is ${woStatus ?? "unknown"})`
+      : batchId
+      ? `Remove from Batch ${batchId} first to split`
+      : partType === "Assembly"
+      ? "Assembly WOs cannot be split"
+      : null;
 
   return (
     <CollapsibleSection title="Primitives" id="section-primitives" defaultExpanded={false}>
@@ -842,6 +854,23 @@ export function PanelPrimitives({ workOrderId, batchId, routingSteps, woStatus, 
             onClick={() => setSkipAndFulfillOpen(true)}
           >
             Skip-and-Fulfill…
+          </Button>
+        )}
+        {splitIneligibleReason ? (
+          <span
+            className="w-full text-xs h-7 flex items-center justify-center rounded-md border border-border text-muted-foreground cursor-not-allowed select-none"
+            title={splitIneligibleReason}
+          >
+            WO Split…
+          </span>
+        ) : (
+          <Button
+            size="sm"
+            variant="outline"
+            className="w-full text-xs h-7 border-violet-300 text-violet-700 hover:bg-violet-50 dark:border-violet-700 dark:text-violet-400 dark:hover:bg-violet-950/20"
+            onClick={() => setSplitOpen(true)}
+          >
+            WO Split…
           </Button>
         )}
       </div>
@@ -893,6 +922,14 @@ export function PanelPrimitives({ workOrderId, batchId, routingSteps, woStatus, 
         partStockCount={partStockCount}
         hasParentWO={hasParentWO}
         onSuccess={() => { setSkipAndFulfillOpen(false); refresh(); }}
+      />
+      <SplitDialog
+        open={splitOpen}
+        onOpenChange={setSplitOpen}
+        workOrderId={workOrderId}
+        routingSteps={routingSteps}
+        demandQty={quantity}
+        onSuccess={() => { setSplitOpen(false); refresh(); }}
       />
     </CollapsibleSection>
   );
