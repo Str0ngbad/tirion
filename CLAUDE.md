@@ -754,6 +754,48 @@ If you (Claude Code) need to make a project-level change that conflicts
 with how the hooks operate, raise it explicitly with the developer rather
 than working around the hook.
 
+**Prompt capture and checklist gate:**
+
+A `UserPromptSubmit` hook (`capture_prompt.sh`) fires on every prompt
+submission. When the prompt contains `"merge-branch.sh start"`, the hook
+writes two files to `.git/`:
+
+- `.git/PROMPT.md` — the full prompt verbatim
+- `.git/PROMPT_CHECKLIST.md` — the CHECKLIST block extracted from the prompt
+
+A `SessionStart` hook (`reinject_prompt.sh`, matcher: `compact|resume`) fires
+after context compaction or session resume. It prints `.git/PROMPT.md` and
+`.git/PROMPT_CHECKLIST.md` to stdout, which Claude Code injects into context
+automatically.
+
+**Checklist rules (Claude must follow these):**
+
+1. **Never edit checklist item text.** Only change the status marker:
+   `- [ ]` → `- [x]` (done) or `- [~] deferred: <reason>` (deferred).
+   Never delete an item, never rephrase it.
+
+2. **Re-read `.git/PROMPT.md` before writing the report and after any
+   compaction.** If the file is missing, say so explicitly and ask the
+   developer to restore it from `.git/prompt-archive/`.
+
+3. **Reviewer findings are appended as new checklist items** in the form
+   `- [ ] R<n> <finding verbatim>`. They never replace or modify existing
+   prompt items. The `<n>` counter starts at 1 and increments per branch.
+
+4. **Run the full integration test suite before marking any test-related
+   checklist item `[x]`.** `npm test` with `TIRION_TEST_DB=1` (the full
+   suite, not just unit tests).
+
+5. **Report format.** Every report's first section is the checklist
+   verbatim with current status markers, followed by any deferred items
+   with their reasons. The existing 8-section report (commit hashes,
+   files touched, source material, grounding, flags, invariants, STOP
+   triggers, re-attach list) follows immediately after.
+
+`merge-branch.sh prep` refuses if `.git/PROMPT_CHECKLIST.md` is missing
+or contains any `- [ ]` line. `merge-branch.sh finish` archives both files
+to `.git/prompt-archive/<branch>-<date>/` and removes the active copies.
+
 ---
 
 ## Local Development
