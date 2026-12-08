@@ -263,6 +263,47 @@ export async function holdStepWithShortfall(
   return createBlockerInTx(tx, { entityType, entityId, note, category, userId });
 }
 
+// — resolveBlockerRecordInTx —————————————————————————————————————————————————
+
+/**
+ * Transaction-aware primitive: updates the Blocker row to resolved and writes
+ * ONE BlockerResolved audit entry. Step logic is the caller's responsibility.
+ * This is the single path for blocker row + audit so all resolution types
+ * (Cleared, RoutingRollback, WOSplit) share identical audit structure.
+ */
+export async function resolveBlockerRecordInTx(
+  tx: Prisma.TransactionClient,
+  blocker: Blocker,
+  resolutionType: "Cleared" | "RoutingRollback" | "WOSplit",
+  note: string,
+  userId: number,
+): Promise<Blocker> {
+  const updated = await tx.blocker.update({
+    where: { blockerId: blocker.blockerId },
+    data: {
+      resolvedAt: new Date(),
+      resolvedByUserId: userId,
+      resolutionType,
+      resolutionNote: note,
+    },
+  });
+
+  const auditAction = await tx.auditAction.findUniqueOrThrow({
+    where: { actionName: "BlockerResolved" },
+  });
+  await tx.auditLog.create({
+    data: {
+      auditActionId: auditAction.auditActionId,
+      entityType: blocker.entityType,
+      entityId: blocker.entityId,
+      changedByUserId: userId,
+      note,
+    },
+  });
+
+  return updated;
+}
+
 // — resolveCleared ————————————————————————————————————————————————————————————
 
 type ResolveInput = {
@@ -287,21 +328,7 @@ export async function resolveCleared(blockerId: number, input: ResolveInput): Pr
   if (!blocker) throw new BlockerNotFoundError(blockerId);
   if (blocker.resolvedAt !== null) throw new BlockerResolvedError(blockerId);
 
-  const auditAction = await prisma.auditAction.findUniqueOrThrow({
-    where: { actionName: "BlockerResolved" },
-  });
-
   return prisma.$transaction(async (tx) => {
-    const updated = await tx.blocker.update({
-      where: { blockerId },
-      data: {
-        resolvedAt: new Date(),
-        resolvedByUserId: userId,
-        resolutionType: "Cleared",
-        resolutionNote: note,
-      },
-    });
-
     if (blocker.entityType === "Batch") {
       // Fan out: restore all non-cancelled member target steps to outcomeState
       const members = await tx.workOrder.findMany({
@@ -350,18 +377,7 @@ export async function resolveCleared(blockerId: number, input: ResolveInput): Pr
       }
     }
 
-    // ONE audit entry scoped to entity (UR6)
-    await tx.auditLog.create({
-      data: {
-        auditActionId: auditAction.auditActionId,
-        entityType: blocker.entityType,
-        entityId: blocker.entityId,
-        changedByUserId: userId,
-        note,
-      },
-    });
-
-    return updated;
+    return resolveBlockerRecordInTx(tx, blocker, "Cleared", note, userId);
   });
 }
 
