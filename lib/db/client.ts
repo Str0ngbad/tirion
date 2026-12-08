@@ -1,32 +1,29 @@
 import "server-only";
 import { PrismaClient } from "@prisma/client";
-import { PrismaPg } from "@prisma/adapter-pg";
+import { createPrismaClient } from "@/lib/db/create-client";
 
 /**
- * Shared Prisma client for the Tirion application.
+ * Shared Prisma client singleton for the Tirion Next.js application.
  *
- * Prisma 7 requires an explicit driver adapter. We use @prisma/adapter-pg
- * with the standard `pg` Postgres driver.
+ * "server-only" ensures Next.js's bundler throws at build time if any client
+ * component or page accidentally imports this module.
  *
  * In development, the client is stashed on globalThis to survive Next.js
  * hot reloads (which otherwise would create a new instance per file save
  * and exhaust the database's connection limit). In production, no
  * hot-reloading happens, so we instantiate normally.
+ *
+ * Node scripts (seed, verify-*) must import createPrismaClient from
+ * lib/db/create-client directly — they cannot import this module.
  */
 
 let _databaseUrlInUse: string | undefined;
 
-function createPrismaClient() {
+function makeSingleton() {
   const connectionString = process.env.DATABASE_URL;
-
-  if (!connectionString) {
-    throw new Error("DATABASE_URL is not set");
-  }
-
+  if (!connectionString) throw new Error("DATABASE_URL is not set");
   _databaseUrlInUse = connectionString;
-  const adapter = new PrismaPg({ connectionString });
-
-  return new PrismaClient({ adapter });
+  return createPrismaClient(connectionString);
 }
 
 const globalForPrisma = globalThis as unknown as {
@@ -34,7 +31,7 @@ const globalForPrisma = globalThis as unknown as {
   databaseUrlInUse: string | undefined;
 };
 
-export const prisma = globalForPrisma.prisma ?? createPrismaClient();
+export const prisma = globalForPrisma.prisma ?? makeSingleton();
 
 // The connection string the Prisma client was actually constructed with.
 // Used by the integration-test guard to verify the client bound to the test DB,

@@ -360,3 +360,9 @@ situation from recurring, but does not backfill audit history for prior promotio
 
 - **[PROCESS] tsc/tests cannot enforce client/server boundary** — The Next.js client/server boundary is a runtime constraint, not a TypeScript type constraint. Static analysis and unit tests both run in Node and will pass even when a client component imports a server-only module. The only reliable enforcement is `import "server-only"` in `lib/db/client.ts` (now added), which makes Next.js's bundler throw at build time if a client bundle reaches it. `prep` now runs `NEXT_DIST_DIR=.next-verify npm run build` to catch these violations before merge. — Fixed-this-session
 
+## 2026-12-07 — server-only broke prisma/seed.ts; prep didn't mirror Vercel build sequence
+
+- **[BUG] `import "server-only"` in lib/db/client.ts broke prisma/seed.ts** — The `server-only` package throws unconditionally outside Next.js's bundler. `npx prisma db seed` runs `prisma/seed.ts` directly via `tsx`; it imported `lib/db/client`, which now carries the guard. Vercel runs `prisma db seed` as part of its pre-deployment build, so deployments failed at the seed step. Fix: extracted the PrismaClient factory into `lib/db/create-client.ts` (no server-only); `lib/db/client.ts` keeps the guard and uses the factory for its singleton; `prisma/seed.ts` and all tracked non-Next scripts use `createPrismaClient()` directly. — Fixed-this-session
+
+- **[PROCESS] prep didn't mirror Vercel's migrate → seed → build sequence** — The previous prep only ran tsc + tests + build; it did not seed, so the seed failure would not have been caught before merge. Added `npm run test:db:prepare` (migrate deploy + seed against test DB) as Step 3b before the verification build. — Fixed-this-session
+

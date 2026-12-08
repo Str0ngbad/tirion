@@ -9,7 +9,8 @@
 
 import path from "path";
 import fs from "fs";
-import { prisma } from "@/lib/db/client";
+import { createPrismaClient } from "@/lib/db/create-client";
+const prisma = createPrismaClient();
 import { createVendor } from "@/lib/vendors/service";
 import { createMaterialSpec } from "@/lib/material-specs/service";
 import { createRoutingTemplate } from "@/lib/routing-templates/service";

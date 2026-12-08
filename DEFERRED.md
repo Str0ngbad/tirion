@@ -211,3 +211,16 @@ right time to build this.
 - Server-side dispatch table mapping stepProcessCode → service function
 - Unified response shape for all process types
 
+
+---
+
+## Vercel build ordering: migrate + seed runs before next build
+
+**Problem:** Vercel's build command is `prisma migrate deploy && prisma db seed && next build`. This means a failed `next build` (e.g., a TypeScript error or a client/server boundary violation) has already mutated the production database. While migrations are additive and seeds are idempotent (upsert-only), the ordering creates a window where the DB is ahead of the deployed app.
+
+**Current state:** Safe for Rev 1 — all migrations are additive and the seed is fully idempotent. A failed build leaves the DB with the new schema but the old app serving requests; the schema change doesn't break the old app because it only adds.
+
+**What's needed in Rev 2:**
+- Revisit build ordering: consider running `next build` first, and only running `prisma migrate deploy` as a separate release/deploy step (Vercel's "Release Command" feature or a separate CI pipeline phase).
+- Alternatively: a separate database release step that runs after build passes, decoupled from the app deployment.
+- Not needed until migrations become non-additive (column drops, renames, type changes) or seed data becomes non-idempotent.

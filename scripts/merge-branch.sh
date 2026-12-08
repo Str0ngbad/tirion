@@ -126,9 +126,16 @@ cmd_prep() {
   run npx tsc --noEmit
   run npm test
 
-  # 3b. verification build — catches client/server boundary violations that tsc/tests miss
+  # 3b. seed + verification build — mirrors Vercel's pre-deployment sequence:
+  #     migrate deploy → db seed → next build.
+  #     FINDINGS_LOG: server-only broke prisma/seed.ts (runs outside Next.js);
+  #     prep didn't mirror Vercel's build command before this was added.
   echo ""
-  echo "── Step 3b: verification build (NEXT_DIST_DIR=.next-verify) ──"
+  echo "── Step 3b: seed test DB (mirrors Vercel migrate+seed) ──"
+  run npm run test:db:prepare
+
+  echo ""
+  echo "── Step 3c: verification build (NEXT_DIST_DIR=.next-verify) ──"
   run env NEXT_DIST_DIR=.next-verify npm run build
 
   # 4. migration check — verify test Neon branch is current when migrations exist
