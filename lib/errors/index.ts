@@ -1,5 +1,5 @@
 export { DomainError } from "@/lib/errors/base";
-export { StateConcurrentlyChangedError } from "@/lib/errors/concurrent-errors";
+export { StateConcurrentlyChangedError, StepStateConcurrentlyChangedError } from "@/lib/errors/concurrent-errors";
 export {
   VendorNotFoundError,
   VendorAlreadyActiveError,
@@ -140,3 +140,11 @@ export {
   LossOnCompleteWOError,
   LossNoActionableStepError,
 } from "@/lib/errors/loss-errors";
+export {
+  CorrectQtyWorkOrderNotFoundError,
+  CorrectQtyStepNotFoundError,
+  CorrectQtyStepNoRecordedQtyError,
+  CorrectQtyNegativeError,
+  CorrectQtyCompleteWOBelowDemandError,
+  CorrectQtyNoActionableStepError,
+} from "@/lib/errors/correct-quantity-errors";

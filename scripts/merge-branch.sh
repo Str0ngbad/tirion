@@ -206,15 +206,20 @@ then re-run prep$([ "$test_db_migrated" -eq 1 ] && echo " (--test-db-migrated is
     stop "squash merge had conflicts — resolve or abort with: git reset --merge"
   fi
 
-  # 7. write MERGE_BODY.txt
+  # 7. write MERGE_BODY.txt and record squash fingerprint
   echo ""
-  echo "── Step 7: write .git/MERGE_BODY.txt ──"
+  echo "── Step 7: write .git/MERGE_BODY.txt and squash fingerprint ──"
   {
     echo "Squash of $branch:"
     git log --reverse --format='%h %s' "main..$branch"
   } > .git/MERGE_BODY.txt
   echo "Wrote .git/MERGE_BODY.txt:"
   cat .git/MERGE_BODY.txt
+  # Record the tree hash of the staged squash. The main-commit gate checks
+  # that nothing has been staged (or unstaged) after prep; a mismatch means
+  # re-run prep before committing.
+  git write-tree > .git/MERGE_TREE
+  echo "Squash fingerprint: $(cat .git/MERGE_TREE)"
 
   # 8. print commit command
   echo ""

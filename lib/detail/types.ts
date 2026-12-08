@@ -13,6 +13,7 @@ export type DetailRoutingStep = {
   state: StepState;
   subStatusName: string | null;
   completedQty: Decimal | null;
+  scrapQty: Decimal | null;
   startedAt: Date | null;
 };
 

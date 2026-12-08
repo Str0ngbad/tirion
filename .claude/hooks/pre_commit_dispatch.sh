@@ -83,6 +83,19 @@ gate_main_commit() {
   # The hook sees the raw unexpanded command string, so we detect by the literal
   # file reference — not the expanded content.
   if echo "$COMMAND" | grep -qF ".git/MERGE_BODY.txt"; then
+    # Squash fingerprint check (0c): prep records git write-tree into .git/MERGE_TREE.
+    # If the staged index has changed since prep (anything staged after prep), the
+    # current write-tree will differ from the saved fingerprint — block and require
+    # re-running prep.
+    if [ -f "${REPO_ROOT}/.git/MERGE_TREE" ]; then
+      local saved_tree current_tree
+      saved_tree=$(cat "${REPO_ROOT}/.git/MERGE_TREE" | tr -d '[:space:]')
+      current_tree=$(git write-tree 2>/dev/null | tr -d '[:space:]' || echo "")
+      if [ -n "$current_tree" ] && [ "$saved_tree" != "$current_tree" ]; then
+        BLOCK_REASONS="${BLOCK_REASONS}[Gate 0b] Squash fingerprint mismatch: staged index changed since prep ran.\n  prep recorded: $saved_tree\n  current:       $current_tree\nRe-run: bash scripts/merge-branch.sh prep <branch>\n"
+        return 0
+      fi
+    fi
     return 0
   fi
 

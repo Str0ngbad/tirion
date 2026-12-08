@@ -20,6 +20,7 @@ import { prisma } from "@/lib/db/client";
 import type { Blocker, StepState } from "@prisma/client";
 import { rollbackToStep, type RollbackResult } from "@/lib/primitives/rollback";
 import { createBlockerInTx, type CreateBlockerInTxInput } from "@/lib/blockers/create-blocker";
+import { correctCompletedQtyInTx } from "@/lib/primitives/correct-quantity";
 import {
   BlockerWorkOrderNotFoundError,
   NoBlockableStepError,
@@ -446,4 +447,108 @@ export async function resolveWithRollback(
   }
 
   return rollbackToStep({ workOrderId, targetStepId, note, userId, blockerId });
+}
+
+// — blockWithShortage ─────────────────────────────────────────────────────────
+
+type BlockWithShortageInput = {
+  workOrderId: number;
+  /** The completed step being corrected (shortage source). */
+  stepId: number;
+  /** Good units actually on hand — must be < step's current goodQty. */
+  goodOnHand: number;
+  /** Units scrapped out of the difference (remainder = never existed). */
+  scrapped: number;
+  note: string;
+  userId: number;
+};
+
+type BlockWithShortageResult = {
+  blockerId: number;
+  correctionAuditLogId: number;
+  shortfall: boolean;
+  blockerCreated: boolean;
+};
+
+/**
+ * Combined: correct the most-recent completed step AND create a blocker on the
+ * current step in ONE transaction (DECISION_LOG Entry 35). Category defaults to
+ * Escalated when Shortage is used. ONE blocker, not two.
+ */
+export async function blockWithShortage(input: BlockWithShortageInput): Promise<BlockWithShortageResult> {
+  const { workOrderId, stepId, goodOnHand, scrapped, note, userId } = input;
+
+  return prisma.$transaction(async (tx) => {
+    // 1. Correct the step — this also creates the shortfall blocker if goodOnHand < demand.
+    //    We pass the full scrap including the shortage delta.
+    const correction = await correctCompletedQtyInTx(tx, {
+      workOrderId,
+      stepId,
+      goodQty: goodOnHand,
+      scrapQty: scrapped,
+      note,
+      userId,
+    });
+
+    // 2. If correctCompletedQtyInTx did not create a blocker (no shortfall, or existing
+    //    Blocked), create one explicitly on the current step — the shortage always blocks.
+    //    Use Escalated category per Entry 35.
+    if (!correction.blockerCreated) {
+      // Check if a blocker was just created by correction (Blocked path: WO note instead).
+      // Load current WO state to find the current step and create the blocker.
+      const wo = await tx.workOrder.findUniqueOrThrow({
+        where: { workOrderId },
+        include: {
+          steps: { orderBy: { stepIndex: "asc" } },
+          batch: { select: { batchId: true } },
+        },
+      });
+      const isBatch = wo.batchId !== null;
+      const entityType = isBatch ? ("Batch" as const) : ("WorkOrder" as const);
+      const entityId = isBatch ? wo.batchId! : workOrderId;
+
+      const currentStep = wo.steps.find(
+        (s) => s.state !== "Complete" && s.state !== "Skipped",
+      );
+
+      if (currentStep && currentStep.state !== "Blocked") {
+        // Fan out all non-cancelled member step IDs for a batch blocker
+        let allCurrentStepIds: number[] = [currentStep.workOrderStepId];
+        if (isBatch) {
+          const members = await tx.workOrder.findMany({
+            where: { batchId: wo.batchId!, status: { not: "Cancelled" } },
+            include: { steps: { orderBy: { stepIndex: "asc" } } },
+          });
+          allCurrentStepIds = members
+            .map((m) => m.steps.find((s) => s.state !== "Complete" && s.state !== "Skipped"))
+            .filter((s): s is NonNullable<typeof s> => !!s)
+            .map((s) => s.workOrderStepId);
+        }
+
+        const blocker = await createBlockerInTx(tx, {
+          entityType,
+          entityId,
+          processTypeId: currentStep.processTypeId,
+          stepsToBlock: allCurrentStepIds,
+          preBlockerState: currentStep.state,
+          note: `Shortage: good qty corrected to ${goodOnHand} on step ${stepId}. ${note}`,
+          category: "Escalated",
+          userId,
+        });
+        return {
+          blockerId: blocker.blockerId,
+          correctionAuditLogId: correction.auditLogId,
+          shortfall: correction.shortfall,
+          blockerCreated: true,
+        };
+      }
+    }
+
+    return {
+      blockerId: 0, // correction created the blocker internally or current step was already Blocked
+      correctionAuditLogId: correction.auditLogId,
+      shortfall: correction.shortfall,
+      blockerCreated: correction.blockerCreated,
+    };
+  });
 }

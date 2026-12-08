@@ -191,36 +191,75 @@ function RollbackDialog({
   );
 }
 
-// ─── Loss dialog ─────────────────────────────────────────────────────────────
+// ─── Correct Completed Qty dialog ────────────────────────────────────────────
+// Replaces Loss dialog (DECISION_LOG Entry 34). Bidirectional correction of
+// good and scrap quantities on any step with a recorded completedQty.
 
-function LossDialog({
+function CorrectQtyDialog({
   open,
   onOpenChange,
   workOrderId,
+  woStatus,
+  demandQty,
   routingSteps,
   onSuccess,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   workOrderId: number;
+  woStatus?: string;
+  demandQty?: string;
   routingSteps: DetailRoutingStep[];
   onSuccess: () => void;
 }) {
   const [stepId, setStepId] = useState<string>("__none__");
-  const [lossQty, setLossQty] = useState("");
+  const [goodQty, setGoodQty] = useState("");
+  const [scrapQty, setScrapQty] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // Valid loss targets: steps with completedQty > 0
+  // Valid targets: steps with a recorded completedQty (Complete or Blocked partial)
   const targets = routingSteps.filter(
     (s) => s.completedQty !== null && Number(s.completedQty) > 0,
   );
   const selectedStep = targets.find((s) => String(s.workOrderStepId) === stepId);
 
+  // Pre-fill good/scrap when step is selected
+  function handleStepChange(v: string) {
+    setStepId(v);
+    if (error) setError(null);
+    const step = targets.find((s) => String(s.workOrderStepId) === v);
+    if (step) {
+      setGoodQty(step.completedQty?.toString() ?? "");
+      setScrapQty(step.scrapQty?.toString() ?? "0");
+    } else {
+      setGoodQty("");
+      setScrapQty("");
+    }
+  }
+
+  // Live effect text
+  function effectText(): string | null {
+    if (!selectedStep || goodQty === "") return null;
+    const good = parseInt(goodQty, 10);
+    const scrap = parseInt(scrapQty, 10);
+    if (isNaN(good) || isNaN(scrap) || good < 0 || scrap < 0) return null;
+    const demand = demandQty ? parseInt(demandQty, 10) : null;
+    const woComplete = woStatus === "Complete";
+    if (woComplete && demand !== null && good < demand) {
+      return `⚠ WO is Complete — good qty ${good} < demand ${demand}: roll back first to correct below demand.`;
+    }
+    if (demand !== null && good < demand) {
+      return `${selectedStep.processName} good ${selectedStep.completedQty} → ${good}; WO held at current step with a shortfall blocker.`;
+    }
+    return `${selectedStep.processName} good ${selectedStep.completedQty} → ${good}; no blocker.`;
+  }
+
   function handleClose() {
     setStepId("__none__");
-    setLossQty("");
+    setGoodQty("");
+    setScrapQty("");
     setNote("");
     setError(null);
     onOpenChange(false);
@@ -228,92 +267,107 @@ function LossDialog({
 
   async function handleSubmit() {
     if (stepId === "__none__") { setError("Select a step"); return; }
-    const qty = parseInt(lossQty, 10);
-    if (!lossQty.trim() || isNaN(qty) || qty <= 0) { setError("Loss qty must be a positive integer"); return; }
+    const good = parseInt(goodQty, 10);
+    const scrap = parseInt(scrapQty, 10);
+    if (goodQty === "" || isNaN(good) || good < 0) { setError("Good qty must be ≥ 0"); return; }
+    if (scrapQty === "" || isNaN(scrap) || scrap < 0) { setError("Scrap qty must be ≥ 0"); return; }
     if (!note.trim()) { setError("Note is required"); return; }
     setError(null);
     setSubmitting(true);
     try {
-      await apiFetch(`/api/v1/work-orders/${workOrderId}/steps/${stepId}/loss`, {
+      await apiFetch(`/api/v1/work-orders/${workOrderId}/steps/${stepId}/correct-quantity`, {
         method: "POST",
-        body: JSON.stringify({ lossQty: qty, note: note.trim() }),
+        body: JSON.stringify({ goodQty: good, scrapQty: scrap, note: note.trim() }),
       });
       handleClose();
       onSuccess();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Loss failed");
+      setError(err instanceof Error ? err.message : "Correction failed");
     } finally {
       setSubmitting(false);
     }
   }
 
+  const effect = effectText();
+
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) handleClose(); }}>
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
-          <DialogTitle>Record Loss</DialogTitle>
+          <DialogTitle>Correct Completed Qty</DialogTitle>
         </DialogHeader>
         <div className="space-y-4 py-2">
           {targets.length === 0 ? (
             <p className="text-xs text-muted-foreground">
-              No completed steps with recorded quantities available for loss.
+              No steps with a recorded quantity available to correct.
             </p>
           ) : (
             <>
               <div className="space-y-1.5">
-                <Label htmlFor="loss-step" className="text-xs">
+                <Label htmlFor="cq-step" className="text-xs">
                   Step <span className="text-destructive">*</span>
                 </Label>
-                <Select
-                  value={stepId}
-                  onValueChange={(v) => { setStepId(v); if (error) setError(null); }}
-                >
-                  <SelectTrigger id="loss-step" className="h-8 text-xs">
+                <Select value={stepId} onValueChange={handleStepChange}>
+                  <SelectTrigger id="cq-step" className="h-8 text-xs">
                     <SelectValue placeholder="Select step…" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="__none__">Select step…</SelectItem>
                     {targets.map((s) => (
                       <SelectItem key={s.workOrderStepId} value={String(s.workOrderStepId)}>
-                        {s.stepIndex}. {s.processName} (qty: {s.completedQty?.toString()})
+                        {s.stepIndex}. {s.processName} (good: {s.completedQty})
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </div>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="loss-qty" className="text-xs">
-                  Loss qty <span className="text-destructive">*</span>
-                  {selectedStep && (
-                    <span className="ml-1 text-muted-foreground font-normal">
-                      (max {selectedStep.completedQty?.toString()})
-                    </span>
-                  )}
-                </Label>
-                <input
-                  id="loss-qty"
-                  type="number"
-                  min={1}
-                  max={selectedStep ? Number(selectedStep.completedQty) : undefined}
-                  value={lossQty}
-                  onChange={(e) => { setLossQty(e.target.value); if (error) setError(null); }}
-                  className="flex h-8 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                  placeholder="e.g. 2"
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="cq-good" className="text-xs">
+                    Good qty <span className="text-destructive">*</span>
+                  </Label>
+                  <input
+                    id="cq-good"
+                    type="number"
+                    min={0}
+                    value={goodQty}
+                    onChange={(e) => { setGoodQty(e.target.value); if (error) setError(null); }}
+                    className="flex h-8 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    placeholder="0"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="cq-scrap" className="text-xs">Scrap qty</Label>
+                  <input
+                    id="cq-scrap"
+                    type="number"
+                    min={0}
+                    value={scrapQty}
+                    onChange={(e) => { setScrapQty(e.target.value); if (error) setError(null); }}
+                    className="flex h-8 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    placeholder="0"
+                  />
+                </div>
               </div>
 
+              {effect && (
+                <p className="text-xs text-muted-foreground rounded border border-border bg-muted/40 px-2 py-1.5">
+                  {effect}
+                </p>
+              )}
+
               <div className="space-y-1.5">
-                <Label htmlFor="loss-note" className="text-xs">
+                <Label htmlFor="cq-note" className="text-xs">
                   Note <span className="text-destructive">*</span>
                 </Label>
                 <Textarea
-                  id="loss-note"
+                  id="cq-note"
                   value={note}
                   onChange={(e) => { setNote(e.target.value); if (error) setError(null); }}
                   rows={3}
                   className="text-sm resize-none"
-                  placeholder="Explain the reason for this loss…"
+                  placeholder="Explain the reason for this correction…"
                 />
               </div>
             </>
@@ -326,11 +380,10 @@ function LossDialog({
           </Button>
           <Button
             size="sm"
-            variant="destructive"
             onClick={handleSubmit}
             disabled={submitting || targets.length === 0}
           >
-            {submitting ? "Recording…" : "Record loss"}
+            {submitting ? "Saving…" : "Save correction"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -735,7 +788,7 @@ function SkipAndFulfillDialog({
 export function PanelPrimitives({ workOrderId, batchId, routingSteps, woStatus, activeDescendants, hasParentWO, parentWO, partType, quantity, partStockCount }: Props) {
   const qc = useQueryClient();
   const [rollbackOpen, setRollbackOpen] = useState(false);
-  const [lossOpen, setLossOpen] = useState(false);
+  const [correctQtyOpen, setCorrectQtyOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [returnToStockOpen, setReturnToStockOpen] = useState(false);
   const [skipAndFulfillOpen, setSkipAndFulfillOpen] = useState(false);
@@ -759,9 +812,9 @@ export function PanelPrimitives({ workOrderId, batchId, routingSteps, woStatus, 
           size="sm"
           variant="outline"
           className="w-full text-xs h-7 border-orange-300 text-orange-700 hover:bg-orange-50 dark:border-orange-700 dark:text-orange-400 dark:hover:bg-orange-950/20"
-          onClick={() => setLossOpen(true)}
+          onClick={() => setCorrectQtyOpen(true)}
         >
-          Record Loss…
+          Correct Completed Qty…
         </Button>
         <Button
           size="sm"
@@ -799,12 +852,14 @@ export function PanelPrimitives({ workOrderId, batchId, routingSteps, woStatus, 
         routingSteps={routingSteps}
         onSuccess={() => { setRollbackOpen(false); refresh(); }}
       />
-      <LossDialog
-        open={lossOpen}
-        onOpenChange={setLossOpen}
+      <CorrectQtyDialog
+        open={correctQtyOpen}
+        onOpenChange={setCorrectQtyOpen}
         workOrderId={workOrderId}
+        woStatus={woStatus}
+        demandQty={quantity}
         routingSteps={routingSteps}
-        onSuccess={() => { setLossOpen(false); refresh(); }}
+        onSuccess={() => { setCorrectQtyOpen(false); refresh(); }}
       />
       <CancelDialog
         open={cancelOpen}

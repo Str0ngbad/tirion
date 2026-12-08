@@ -440,6 +440,9 @@ export async function markReceived(
 
   await prisma.$transaction(
     async (tx) => {
+      // Cascade: complete each member's RECEIVE step via completeStepAndAdvance.
+      // CAS inside completeStepAndAdvance guards against concurrent completion
+      // of the same step (throws StepStateConcurrentlyChangedError on count=0).
       for (const member of targetWOs) {
         const memberStep = member.steps.find((s) => s.processType.processCode === RECEIVE_CODE);
         if (!memberStep || TERMINAL_STEP_STATES.has(memberStep.state)) continue;

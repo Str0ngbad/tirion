@@ -103,7 +103,9 @@ export async function getWorkOrderDetail(
       parentWO: {
         include: {
           part: { select: { partNumber: true, partName: true } },
-          childWOs: { select: { status: true } },
+          // Exclude Cancelled children so componentsTotal/componentsComplete
+          // match the parent's real readiness math (carry-over 0a).
+          childWOs: { where: { status: { not: "Cancelled" } }, select: { status: true } },
         },
       },
       childWOs: {
@@ -136,6 +138,7 @@ export async function getWorkOrderDetail(
     state: s.state,
     subStatusName: s.subStatus?.subStatusName ?? null,
     completedQty: s.completedQty?.toString() ?? null,
+    scrapQty: s.scrapQty?.toString() ?? null,
     startedAt: s.startedAt,
   }));
 
