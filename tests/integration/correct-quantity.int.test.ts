@@ -420,12 +420,14 @@ describe.skipIf(SKIP)("correctCompletedQty + Shortage (real DB)", () => {
 
   // ─── Item 3: Shortage via blockWithShortage ──────────────────────────────────
 
-  test("Shortage (10 on hand, 2 scrapped of 12 recorded): Machine corrected, ONE Escalated blocker on DISTRIBUTION", async () => {
+  // quantity: 12, recorded: 12, goodOnHand: 10 → actual shortfall (10 < 12)
+  // This exercises the below-demand path where correctCompletedQtyInTx creates the
+  // Escalated blocker (not the fallback branch in blockWithShortage).
+  test("Shortage below demand (10 on hand, 2 scrapped of 12 recorded, demand 12): Escalated blocker on DISTRIBUTION via shortfall path", async () => {
     const project = await createProject(adminUserId);
-    // 2-step: MACHINE → DISTRIBUTION
     const part = await createPart({ partType: "Part", processCodes: ["MACHINE", "DISTRIBUTION"] });
     const wo = await createWorkOrder({
-      part, project, quantity: 10, status: "Open",
+      part, project, quantity: 12, status: "Open",
       stepStates: {
         MACHINE: { state: "Complete", completedQty: 12 },
         DISTRIBUTION: { state: "Ready" },
@@ -452,13 +454,12 @@ describe.skipIf(SKIP)("correctCompletedQty + Shortage (real DB)", () => {
     expect(machUpdated.completedQty?.toString()).toBe("10");
     expect(machUpdated.scrapQty?.toString()).toBe("2");
 
-    // Shortfall (10 < demand 10 is NOT a shortfall; 10 == demand → no shortfall, but
-    // blockWithShortage always creates a blocker)
-    // goodOnHand (10) == demand (10) → shortfall = false, but blockWithShortage
-    // explicitly creates an Escalated blocker regardless
+    // shortfall = true (10 < 12), blocker created by correctCompletedQtyInTx (shortfall path)
+    expect(result.shortfall).toBe(true);
     expect(result.blockerCreated).toBe(true);
+    expect(result.blockerId).toBeGreaterThan(0);
 
-    // ONE blocker on DISTRIBUTION (Escalated)
+    // ONE blocker on DISTRIBUTION, Escalated (not Local — Entry 35)
     const blockers = await prisma.blocker.findMany({
       where: { entityType: "WorkOrder", entityId: wo.workOrderId, resolvedAt: null },
       include: { processType: { select: { processCode: true } } },
@@ -479,7 +480,9 @@ describe.skipIf(SKIP)("correctCompletedQty + Shortage (real DB)", () => {
     expect(corrAudits[0]!.auditLogId).toBe(result.correctionAuditLogId);
   });
 
-  test("Shortage (10 on hand, 1 scrapped, 1 unaccounted): Machine good 10 scrap 1, blocker on DISTRIBUTION", async () => {
+  // quantity: 10, recorded: 12, goodOnHand: 10 → no shortfall (10 == demand 10)
+  // blockWithShortage explicit Escalated branch (since correction has no shortfall).
+  test("Shortage no-shortfall (10 on hand, 1 scrapped of 12 recorded, demand 10): Escalated blocker via explicit blockWithShortage branch", async () => {
     const project = await createProject(adminUserId);
     const part = await createPart({ partType: "Part", processCodes: ["MACHINE", "DISTRIBUTION"] });
     const wo = await createWorkOrder({
@@ -494,7 +497,7 @@ describe.skipIf(SKIP)("correctCompletedQty + Shortage (real DB)", () => {
       where: { workOrderId: wo.workOrderId, processType: { processCode: "MACHINE" } },
     });
 
-    await blockWithShortage({
+    const result = await blockWithShortage({
       workOrderId: wo.workOrderId,
       stepId: machStep.workOrderStepId,
       goodOnHand: 10,
@@ -508,6 +511,11 @@ describe.skipIf(SKIP)("correctCompletedQty + Shortage (real DB)", () => {
     });
     expect(machUpdated.completedQty?.toString()).toBe("10");
     expect(machUpdated.scrapQty?.toString()).toBe("1");
+
+    // No shortfall (10 == demand 10), but blockWithShortage's explicit Escalated branch fires
+    expect(result.shortfall).toBe(false);
+    expect(result.blockerCreated).toBe(true);
+    expect(result.blockerId).toBeGreaterThan(0);
 
     const blocker = await prisma.blocker.findFirst({
       where: { entityType: "WorkOrder", entityId: wo.workOrderId, resolvedAt: null },

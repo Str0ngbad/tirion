@@ -488,6 +488,7 @@ export async function blockWithShortage(input: BlockWithShortageInput): Promise<
       scrapQty: scrapped,
       note,
       userId,
+      blockerCategory: "Escalated",
     });
 
     // 2. If correctCompletedQtyInTx did not create a blocker (no shortfall, or existing
@@ -544,8 +545,24 @@ export async function blockWithShortage(input: BlockWithShortageInput): Promise<
       }
     }
 
+    // Correction created the blocker internally (shortfall < demand).
+    // Look up the persisted blocker to return its real id.
+    const isBatch = (await tx.workOrder.findUniqueOrThrow({
+      where: { workOrderId },
+      select: { batchId: true },
+    })).batchId !== null;
+    const openBlocker = await tx.blocker.findFirst({
+      where: {
+        entityType: isBatch ? "Batch" : "WorkOrder",
+        entityId: isBatch
+          ? (await tx.workOrder.findUniqueOrThrow({ where: { workOrderId }, select: { batchId: true } })).batchId!
+          : workOrderId,
+        resolvedAt: null,
+      },
+      orderBy: { createdAt: "desc" },
+    });
     return {
-      blockerId: 0, // correction created the blocker internally or current step was already Blocked
+      blockerId: openBlocker?.blockerId ?? 0,
       correctionAuditLogId: correction.auditLogId,
       shortfall: correction.shortfall,
       blockerCreated: correction.blockerCreated,

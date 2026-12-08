@@ -39,6 +39,8 @@ export type CorrectCompletedQtyInput = {
   scrapQty: number;
   note: string;
   userId: number;
+  /** Override blocker category for the shortfall blocker; defaults to "Local". */
+  blockerCategory?: "Local" | "Escalated";
 };
 
 export type CorrectCompletedQtyResult = {
@@ -70,7 +72,7 @@ export async function correctCompletedQtyInTx(
   tx: Prisma.TransactionClient,
   input: CorrectCompletedQtyInput,
 ): Promise<CorrectCompletedQtyResult> {
-  const { workOrderId, stepId, goodQty: rawGoodQty, scrapQty: rawScrapQty, note, userId } = input;
+  const { workOrderId, stepId, goodQty: rawGoodQty, scrapQty: rawScrapQty, note, userId, blockerCategory = "Local" } = input;
   const goodQty = new Prisma.Decimal(rawGoodQty);
   const scrapQty = new Prisma.Decimal(rawScrapQty);
 
@@ -242,7 +244,7 @@ export async function correctCompletedQtyInTx(
         stepsToBlock: allCurrentStepIds,
         preBlockerState: currentStep.state,
         note: systemNote,
-        category: "Local",
+        category: blockerCategory,
         userId,
       });
       blockerCreated = true;
