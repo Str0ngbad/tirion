@@ -109,6 +109,7 @@ export async function getWorkOrderDetail(
         },
       },
       childWOs: {
+        where: { status: { not: "Cancelled" } },
         include: {
           part: { select: { partNumber: true } },
           steps: {

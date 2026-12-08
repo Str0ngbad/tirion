@@ -524,4 +524,30 @@ describe.skipIf(SKIP)("correctCompletedQty + Shortage (real DB)", () => {
     expect(blocker!.processType.processCode).toBe("DISTRIBUTION");
     expect(blocker!.category).toBe("Escalated");
   });
+
+  // ─── Item 4: assembly readiness excludes Cancelled children ──────────────────
+  // wo-detail-service.ts assembly process layer: wo.childWOs is now filtered to
+  // exclude Cancelled before componentsTotal/componentsComplete are derived.
+
+  test("Item 4: assembly process layer excludes Cancelled children from componentsTotal/Complete", async () => {
+    const project = await createProject(adminUserId);
+    const { assemblyWo, childWos } = await createAssemblyWithChildren({
+      adminUserId, project, childCount: 3, childStatus: "Complete",
+    });
+
+    // Cancel the third child
+    await prisma.workOrder.update({
+      where: { workOrderId: childWos[2]!.workOrderId },
+      data: { status: "Cancelled" },
+    });
+
+    // Fetch detail for the assembly WO (not a child)
+    const detail = await getWorkOrderDetail(assemblyWo.workOrderId);
+
+    const assembly = detail.process.ASSEMBLY;
+    expect(assembly).toBeDefined();
+    // 2 non-Cancelled children, both Complete
+    expect(assembly!.componentsTotal).toBe(2);
+    expect(assembly!.componentsComplete).toBe(2);
+  });
 });
