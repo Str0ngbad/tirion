@@ -380,6 +380,11 @@ is allowed. Override: `MAIN_COMMIT_OK=1`.
 branch exists and the ship is on fire).** Never request it as a workaround for
 routine fixups — use a feature branch instead.
 
+**`GIT_STASH_OK` and `MAIN_COMMIT_OK` are both owner-only overrides. Claude Code
+must never use either.** If a gate blocks you, find the route that doesn't need
+the override (e.g. commit uncommitted work first, or use a feature branch) or stop
+and report. Never stash to work around a hook; commit the work first.
+
 ### README.md
 
 The repo's `README.md` should contain:

@@ -30,6 +30,7 @@ import { apiFetch } from "@/lib/api/client";
 import { formatBlockerStatus } from "@/lib/blockers/status";
 import { invalidateAfterBlockerMutation } from "@/lib/api/invalidate-lens";
 import { SplitDialog } from "./split-dialog";
+import { woSplitIneligibleReason } from "@/lib/primitives/split-eligibility";
 import type { DetailBlocker, DetailRoutingStep } from "@/lib/detail/types";
 
 type Props = {
@@ -44,6 +45,10 @@ type Props = {
   routingSteps?: DetailRoutingStep[];
   /** WO demand quantity — used for WO Split default qty in ResolveDialog */
   demandQty?: string;
+  /** WO status — used to gate WO Split option eligibility */
+  woStatus?: string;
+  /** Part type — used to gate WO Split option eligibility */
+  partType?: string;
 };
 
 // ─── Note dialog (for Mark Pending / Revert to Open) ─────────────────────────
@@ -127,6 +132,9 @@ function ResolveDialog({
   routingSteps,
   workOrderId,
   demandQty,
+  woStatus,
+  batchId,
+  partType,
   onSuccess,
 }: {
   open: boolean;
@@ -135,6 +143,9 @@ function ResolveDialog({
   routingSteps?: import("@/lib/detail/types").DetailRoutingStep[];
   workOrderId?: number;
   demandQty?: string;
+  woStatus?: string;
+  batchId?: number;
+  partType?: string;
   onSuccess: () => void;
 }) {
   const [resolutionType, setResolutionType] = useState<"Cleared" | "RoutingRollback" | "WOSplit">("Cleared");
@@ -204,6 +215,8 @@ function ResolveDialog({
     }
   }
 
+  const splitIneligibleReason = woSplitIneligibleReason({ woStatus, batchId, partType });
+
   const DEFERRED_TYPES = ["BatchAdjustment"];
 
   return (
@@ -240,17 +253,37 @@ function ResolveDialog({
                 <span className="text-xs">Routing Rollback</span>
               </label>
               {workOrderId !== undefined && (
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="radio"
-                    name="resolutionType"
-                    value="WOSplit"
-                    checked={resolutionType === "WOSplit"}
-                    onChange={() => setResolutionType("WOSplit")}
-                    className="h-3.5 w-3.5"
-                  />
-                  <span className="text-xs">WO Split</span>
-                </label>
+                splitIneligibleReason ? (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <label className="flex items-center gap-2 opacity-40 cursor-not-allowed">
+                        <input
+                          type="radio"
+                          name="resolutionType"
+                          value="WOSplit"
+                          disabled
+                          className="h-3.5 w-3.5"
+                        />
+                        <span className="text-xs text-muted-foreground">WO Split</span>
+                      </label>
+                    </TooltipTrigger>
+                    <TooltipContent side="right" className="text-xs">
+                      {splitIneligibleReason}
+                    </TooltipContent>
+                  </Tooltip>
+                ) : (
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="resolutionType"
+                      value="WOSplit"
+                      checked={resolutionType === "WOSplit"}
+                      onChange={() => setResolutionType("WOSplit")}
+                      className="h-3.5 w-3.5"
+                    />
+                    <span className="text-xs">WO Split</span>
+                  </label>
+                )
               )}
               {DEFERRED_TYPES.map((t) => (
                 <Tooltip key={t}>
@@ -427,6 +460,8 @@ export function PanelBlocker({
   activeStepState,
   routingSteps,
   demandQty,
+  woStatus,
+  partType,
 }: Props) {
   const qc = useQueryClient();
   const [createOpen, setCreateOpen] = useState(false);
@@ -582,6 +617,9 @@ export function PanelBlocker({
           routingSteps={routingSteps}
           workOrderId={workOrderId}
           demandQty={demandQty}
+          woStatus={woStatus}
+          batchId={batchId}
+          partType={partType}
           onSuccess={() => { setResolveOpen(false); refresh(); }}
         />
       )}

@@ -15,6 +15,7 @@ export type WOForBomOrder = {
   projectId: number;
   parentWoId: number | null;
   topLevelIndex: number | null;
+  partId: number;
   project: { projectNumber: string; dueDate: Date | null; createdAt: Date };
 };
 
@@ -60,7 +61,9 @@ export function deriveBomOrder(wos: WOForBomOrder[]): Map<number, BomOrderEntry>
   const woById = new Map<number, WOForBomOrder>();
   for (const wo of wos) woById.set(wo.workOrderId, wo);
 
-  // children sorted by workOrderId ascending
+  // children grouped by partId, groups ordered by min workOrderId within group.
+  // Split WOs share their source WO's partId, so they cluster directly after it
+  // regardless of their (higher) workOrderId.
   const childrenByParent = new Map<number, number[]>();
   for (const wo of wos) {
     if (wo.parentWoId != null) {
@@ -69,8 +72,22 @@ export function deriveBomOrder(wos: WOForBomOrder[]): Map<number, BomOrderEntry>
       childrenByParent.set(wo.parentWoId, siblings);
     }
   }
-  for (const siblings of childrenByParent.values()) {
-    siblings.sort((a, b) => a - b);
+  for (const [, siblings] of childrenByParent) {
+    // Find the minimum workOrderId per partId group, then sort:
+    // primary = min workOrderId of the group (keeps original part order)
+    // secondary = workOrderId within the group (source WO before split child)
+    const minByPart = new Map<number, number>();
+    for (const woId of siblings) {
+      const pid = woById.get(woId)!.partId;
+      const cur = minByPart.get(pid) ?? Infinity;
+      if (woId < cur) minByPart.set(pid, woId);
+    }
+    siblings.sort((a, b) => {
+      const pa = woById.get(a)!.partId;
+      const pb = woById.get(b)!.partId;
+      const groupDiff = (minByPart.get(pa) ?? 0) - (minByPart.get(pb) ?? 0);
+      return groupDiff !== 0 ? groupDiff : a - b;
+    });
   }
 
   // top-level WOs per project, sorted by topLevelIndex

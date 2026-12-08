@@ -147,6 +147,7 @@ function buildProjectViewDerivedData(
       projectId: w.projectId,
       parentWoId: w.parentWoId,
       topLevelIndex: w.topLevelIndex,
+      partId: w.part.partId,
       project: {
         projectNumber: w.project.projectNumber,
         dueDate: w.project.dueDate,
