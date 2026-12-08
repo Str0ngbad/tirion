@@ -63,11 +63,11 @@ describe.skipIf(SKIP)("derived demand and CAS transitions (real DB)", () => {
     const batchRow = rows.find((r) => r.batchId === batch.batchId);
     expect(batchRow).toBeDefined();
     // quantity on batch row is effectivePlanned(first member, batch)
-    expect(batchRow!.quantity.equals(10)).toBe(true);
+    expect(Number(batchRow!.quantity)).toBe(10);
 
     // Batch panel: totalQuantity is now deriveBatchDemand (10)
     const detail = await getBatchDetail(batch.batchId);
-    expect(detail.batch.totalQuantity.equals(10)).toBe(true);
+    expect(Number(detail.batch.totalQuantity)).toBe(10);
 
     // updatePlannedQty with exactly the active demand (10) must succeed
     await expect(

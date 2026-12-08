@@ -90,7 +90,7 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
     processName: s.processType.processName,
     state: s.state,
     subStatusName: s.subStatus?.subStatusName ?? null,
-    completedQty: s.completedQty,
+    completedQty: s.completedQty?.toString() ?? null,
     startedAt: s.startedAt,
   }));
 
@@ -317,8 +317,8 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
       partId: batch.partId,
       partNumber: batch.part.partNumber,
       partName: batch.part.partName,
-      totalQuantity: deriveBatchDemand(batch.memberWOs),
-      plannedQuantity: batch.plannedQuantity,
+      totalQuantity: deriveBatchDemand(batch.memberWOs).toString(),
+      plannedQuantity: batch.plannedQuantity?.toString() ?? null,
       // ProductionBatch.priority and .dueDate are stored columns that are never
       // written — batch priority/dueDate are always derived from members (DECISION_LOG Entry 14).
       priority: deriveBatchPriority(batch.memberWOs),
@@ -326,7 +326,7 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
       lastActivityAt,
       memberWOs: batch.memberWOs.map((m) => ({
         workOrderId: m.workOrderId,
-        quantity: m.quantity,
+        quantity: m.quantity.toString(),
         projectNumber: m.project.projectNumber,
         projectColor: m.project.color,
         dueDate: m.dueDate,

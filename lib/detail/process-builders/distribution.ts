@@ -30,9 +30,9 @@ export function buildDistributionProcess(ctx: DistributionProcessCtx): Distribut
   return {
     distributionStepId: distributionStep.workOrderStepId,
     distributionStepState: distributionStep.state,
-    totalProduced: producingStep?.completedQty ?? null,
-    demandQty,
-    inStockQty,
+    totalProduced: producingStep?.completedQty?.toString() ?? null,
+    demandQty: demandQty.toString(),
+    inStockQty: inStockQty.toString(),
     inventoryLocation,
     completedAt: distributionStep.completedAt,
     producingStepName: producingStep?.processType.processName ?? null,

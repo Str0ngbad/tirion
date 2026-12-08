@@ -243,11 +243,13 @@ function AssemblyStateCell({
   onStart,
   onOpenComplete,
   onBlock,
+  onOpenAtBlocker,
 }: {
   row: AssemblyRowWire;
   onStart: (row: AssemblyRowWire) => void;
   onOpenComplete: (row: AssemblyRowWire) => void;
   onBlock: (row: AssemblyRowWire) => void;
+  onOpenAtBlocker?: (row: AssemblyRowWire) => void;
 }) {
   const state = row.assembleStepState;
 
@@ -290,6 +292,19 @@ function AssemblyStateCell({
           Block
         </Button>
       </div>
+    );
+  }
+
+  if (state === "Blocked") {
+    return (
+      <Button
+        size="sm"
+        variant="outline"
+        className="h-6 text-xs px-2 border-red-300 text-red-700 hover:bg-red-50 dark:border-red-700 dark:text-red-400 dark:hover:bg-red-950/20"
+        onClick={(e) => { e.stopPropagation(); onOpenAtBlocker?.(row); }}
+      >
+        Resolve…
+      </Button>
     );
   }
 
@@ -385,6 +400,7 @@ type AssemblyCardProps = {
   onStart: (row: AssemblyRowWire) => void;
   onOpenComplete: (row: AssemblyRowWire) => void;
   onSubStatus: (row: AssemblyRowWire, id: number | null) => void;
+  onOpenAtBlocker?: (row: AssemblyRowWire) => void;
 };
 
 function AssemblyCard({
@@ -401,6 +417,7 @@ function AssemblyCard({
   onStart,
   onOpenComplete,
   onSubStatus,
+  onOpenAtBlocker,
 }: AssemblyCardProps) {
   const hasChildren = row.children.length > 0;
   const visibleChildren = showAllChildren
@@ -500,7 +517,7 @@ function AssemblyCard({
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex flex-col gap-1 items-start">
-            <AssemblyStateCell row={row} onStart={onStart} onOpenComplete={onOpenComplete} onBlock={onBlock} />
+            <AssemblyStateCell row={row} onStart={onStart} onOpenComplete={onOpenComplete} onBlock={onBlock} onOpenAtBlocker={onOpenAtBlocker} />
             {row.subStatus && (
               <SubStatusPopover row={row} subStatuses={subStatuses} onSelect={(id) => onSubStatus(row, id)} />
             )}
@@ -535,6 +552,7 @@ export default function AssemblyPage() {
 
   const [search, setSearch] = useState("");
   const [panelWoId, setPanelWoId] = useState<number | null>(null);
+  const [openEntityInitialSection, setOpenEntityInitialSection] = useState<string | undefined>(undefined);
   const [completeTarget, setCompleteTarget] = useState<AssemblyRowWire | null>(null);
   const [blockTarget, setBlockTarget] = useState<AssemblyRowWire | null>(null);
   const [includeWaiting, setIncludeWaiting] = useState(true);
@@ -611,6 +629,11 @@ export default function AssemblyPage() {
       }
     );
   }, [updateSubStatus]);
+
+  const handleOpenAtBlocker = useCallback((row: AssemblyRowWire) => {
+    setPanelWoId(row.workOrderId);
+    setOpenEntityInitialSection("section-blocker");
+  }, []);
 
   const toggleExpand = useCallback((rowId: string) => {
     setExpandedRowIds((prev) => {
@@ -705,6 +728,7 @@ export default function AssemblyPage() {
                   onOpenComplete={(r) => setCompleteTarget(r)}
                   onBlock={(r) => setBlockTarget(r)}
                   onSubStatus={handleSubStatus}
+                  onOpenAtBlocker={handleOpenAtBlocker}
                 />
               ))}
             </div>
@@ -738,6 +762,7 @@ export default function AssemblyPage() {
           <DetailPanel
             entity={panelEntity}
             surface="assembly"
+            initialSectionId={openEntityInitialSection}
           />
         </div>
       )}

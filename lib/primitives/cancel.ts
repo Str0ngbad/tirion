@@ -327,9 +327,16 @@ async function _cancelOne(
     flagsDismissed = openFlags.length;
   }
 
-  // 11. Parent assembly readiness recompute
+  // 11. Parent assembly readiness recompute + WO note
   if (wo.parentWoId !== null) {
     await recomputeAssemblyFirstStepReadiness(tx, wo.parentWoId);
+    await tx.workOrderNote.create({
+      data: {
+        workOrderId: wo.parentWoId,
+        note: `Child WO-${workOrderId} cancelled. Assembly will proceed without that component.`,
+        createdByUserId: userId,
+      },
+    });
   }
 
   return {

@@ -196,11 +196,13 @@ function WeldStateCell({
   onStart,
   onOpenComplete,
   onBlock,
+  onOpenAtBlocker,
 }: {
   row: WeldRowWire;
   onStart: (row: WeldRowWire) => void;
   onOpenComplete: (row: WeldRowWire) => void;
   onBlock: (row: WeldRowWire) => void;
+  onOpenAtBlocker?: (row: WeldRowWire) => void;
 }) {
   const state = row.weldStepState;
 
@@ -243,6 +245,19 @@ function WeldStateCell({
           Block
         </Button>
       </div>
+    );
+  }
+
+  if (state === "Blocked") {
+    return (
+      <Button
+        size="sm"
+        variant="outline"
+        className="h-6 text-xs px-2 border-red-300 text-red-700 hover:bg-red-50 dark:border-red-700 dark:text-red-400 dark:hover:bg-red-950/20"
+        onClick={(e) => { e.stopPropagation(); onOpenAtBlocker?.(row); }}
+      >
+        Resolve…
+      </Button>
     );
   }
 
@@ -335,6 +350,7 @@ type WeldCardProps = {
   onToggleExpand: (rowId: string) => void;
   onStart: (row: WeldRowWire) => void;
   onOpenComplete: (row: WeldRowWire) => void;
+  onOpenAtBlocker?: (row: WeldRowWire) => void;
 };
 
 function WeldCard({
@@ -349,6 +365,7 @@ function WeldCard({
   onStart,
   onOpenComplete,
   onBlock,
+  onOpenAtBlocker,
 }: WeldCardProps) {
   const hasChildren = row.isAssembly && row.children.length > 0;
   const visibleChildren = showAllChildren
@@ -447,7 +464,7 @@ function WeldCard({
           style={{ width: COL_ACTION_W }}
           onClick={(e) => e.stopPropagation()}
         >
-          <WeldStateCell row={row} onStart={onStart} onOpenComplete={onOpenComplete} onBlock={onBlock} />
+          <WeldStateCell row={row} onStart={onStart} onOpenComplete={onOpenComplete} onBlock={onBlock} onOpenAtBlocker={onOpenAtBlocker} />
         </div>
       </div>
 
@@ -477,6 +494,7 @@ export default function WeldPage() {
 
   const [search, setSearch] = useState("");
   const [panelWoId, setPanelWoId] = useState<number | null>(null);
+  const [openEntityInitialSection, setOpenEntityInitialSection] = useState<string | undefined>(undefined);
   const [completeTarget, setCompleteTarget] = useState<WeldRowWire | null>(null);
   const [blockTarget, setBlockTarget] = useState<WeldRowWire | null>(null);
   const [includeWaiting, setIncludeWaiting] = useState(true);
@@ -517,10 +535,17 @@ export default function WeldPage() {
 
   const handleCardClick = useCallback((woId: number) => {
     setPanelWoId(woId);
+    setOpenEntityInitialSection(undefined);
   }, []);
 
   const handleChildClick = useCallback((woId: number) => {
     setPanelWoId(woId);
+    setOpenEntityInitialSection(undefined);
+  }, []);
+
+  const handleOpenAtBlocker = useCallback((row: WeldRowWire) => {
+    setPanelWoId(row.workOrderId);
+    setOpenEntityInitialSection("section-blocker");
   }, []);
 
   const handleStart = useCallback((row: WeldRowWire) => {
@@ -634,6 +659,7 @@ export default function WeldPage() {
                   onStart={handleStart}
                   onOpenComplete={(r) => setCompleteTarget(r)}
                   onBlock={(r) => setBlockTarget(r)}
+                  onOpenAtBlocker={handleOpenAtBlocker}
                 />
               ))}
             </div>
@@ -667,6 +693,7 @@ export default function WeldPage() {
           <DetailPanel
             entity={panelEntity}
             surface="weld"
+            initialSectionId={openEntityInitialSection}
           />
         </div>
       )}

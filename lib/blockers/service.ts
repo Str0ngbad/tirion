@@ -31,6 +31,7 @@ import {
   BlockerNotPendingError,
   BatchMembersDivergedError,
 } from "@/lib/errors/blocker-errors";
+import { RollbackStepNotFoundError } from "@/lib/errors/rollback-errors";
 
 // — Types / status helpers (re-exported from status.ts for server callers) ——
 
@@ -433,13 +434,15 @@ export async function resolveWithRollback(
   if (blockerRecord.entityType === "WorkOrder") {
     workOrderId = blockerRecord.entityId;
   } else {
-    const member = await prisma.workOrder.findFirst({
-      where: { batchId: blockerRecord.entityId, status: { not: "Cancelled" } },
+    // For a batch blocker, find the specific member WO that owns targetStepId.
+    // rollbackToStep uses targetStep.stepIndex for fan-out, so it needs the WO
+    // that actually owns the target step — not necessarily the lowest-id member.
+    const owningStep = await prisma.workOrderStep.findUnique({
+      where: { workOrderStepId: targetStepId },
       select: { workOrderId: true },
-      orderBy: { workOrderId: "asc" },
     });
-    if (!member) throw new BlockerWorkOrderNotFoundError(blockerRecord.entityId);
-    workOrderId = member.workOrderId;
+    if (!owningStep) throw new RollbackStepNotFoundError(targetStepId);
+    workOrderId = owningStep.workOrderId;
   }
 
   return rollbackToStep({ workOrderId, targetStepId, note, userId, blockerId });

@@ -481,6 +481,9 @@ function ProjectViewContent() {
     [rawRows, shapingState, anchorCode, anchorFilter]
   );
 
+  const pvBlockedCount = useMemo(() => visibleRows.filter((r) => r.isBlocked).length, [visibleRows]);
+  const pvFlaggedCount = useMemo(() => visibleRows.filter((r) => r.hasOpenDcf).length, [visibleRows]);
+
   // ─── Pinned blockers ──────────────────────────────────────────────────────
   const pinnedBanners = useMemo(() => {
     const visibleIds = new Set(visibleRows.map((r) => r.workOrderId));
@@ -930,6 +933,17 @@ function ProjectViewContent() {
             </div>
 
             <div className="flex-1" />
+
+            {pvBlockedCount > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium bg-destructive/10 text-destructive border border-destructive/20 shrink-0">
+                {pvBlockedCount} blocked
+              </span>
+            )}
+            {pvFlaggedCount > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium bg-yellow-50 text-yellow-700 border border-yellow-200 dark:bg-yellow-950/20 dark:text-yellow-400 dark:border-yellow-800/40 shrink-0">
+                {pvFlaggedCount} flagged
+              </span>
+            )}
 
             {hiddenCount > 0 && (
               <span className="text-xs text-muted-foreground shrink-0">

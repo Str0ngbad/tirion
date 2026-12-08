@@ -247,11 +247,13 @@ function ProcessStateCell({
   onOpenSend,
   onOpenReceive,
   onBlock,
+  onOpenAtBlocker,
 }: {
   row: BlackenRowWire;
   onOpenSend: (row: BlackenRowWire) => void;
   onOpenReceive: (row: BlackenRowWire) => void;
   onBlock: (row: BlackenRowWire) => void;
+  onOpenAtBlocker?: (row: BlackenRowWire) => void;
 }) {
   if (row.processState === "Waiting") {
     return (
@@ -297,6 +299,19 @@ function ProcessStateCell({
           Block
         </Button>
       </div>
+    );
+  }
+
+  if (row.processState === "Blocked") {
+    return (
+      <Button
+        size="sm"
+        variant="outline"
+        className="h-6 text-xs px-2 border-red-300 text-red-700 hover:bg-red-50 dark:border-red-700 dark:text-red-400 dark:hover:bg-red-950/20"
+        onClick={(e) => { e.stopPropagation(); onOpenAtBlocker?.(row); }}
+      >
+        Resolve…
+      </Button>
     );
   }
 
@@ -357,6 +372,7 @@ function BlackenCard({
   onRowClick,
   onOpenSend,
   onOpenReceive,
+  onOpenAtBlocker,
 }: {
   row: BlackenRowWire;
   isOpen: boolean;
@@ -364,6 +380,7 @@ function BlackenCard({
   onOpenSend: (row: BlackenRowWire) => void;
   onOpenReceive: (row: BlackenRowWire) => void;
   onBlock: (row: BlackenRowWire) => void;
+  onOpenAtBlocker?: (row: BlackenRowWire) => void;
 }) {
   const matParts = [row.stockSize, row.materialSpecName].filter(Boolean);
   const matLine1Parts = matParts.length > 0 ? matParts.join(" ") : null;
@@ -430,7 +447,7 @@ function BlackenCard({
         style={{ width: 200 }}
         onClick={(e) => e.stopPropagation()}
       >
-        <ProcessStateCell row={row} onOpenSend={onOpenSend} onOpenReceive={onOpenReceive} onBlock={onBlock} />
+        <ProcessStateCell row={row} onOpenSend={onOpenSend} onOpenReceive={onOpenReceive} onBlock={onBlock} onOpenAtBlocker={onOpenAtBlocker} />
       </div>
 
       {/* Indicators */}
@@ -455,6 +472,7 @@ export default function BlackenPage() {
   const [viewMode, setViewMode] = useState<ViewMode>("Card");
   const [search, setSearch] = useState("");
   const [openRowId, setOpenRowId] = useState<string | null>(null);
+  const [openEntityInitialSection, setOpenEntityInitialSection] = useState<string | undefined>(undefined);
   const [sendTarget, setSendTarget] = useState<BlackenRowWire | null>(null);
   const [receiveTarget, setReceiveTarget] = useState<BlackenRowWire | null>(null);
   const [blockTarget, setBlockTarget] = useState<BlackenRowWire | null>(null);
@@ -494,6 +512,11 @@ export default function BlackenPage() {
 
   const handleRowClick = useCallback((row: BlackenRowWire) => {
     setOpenRowId((prev) => (prev === row.rowId ? null : row.rowId));
+  }, []);
+
+  const handleOpenAtBlocker = useCallback((row: BlackenRowWire) => {
+    setOpenRowId(row.rowId);
+    setOpenEntityInitialSection("section-blocker");
   }, []);
 
   const handleSend = useCallback((row: BlackenRowWire, sentQty: number) => {
@@ -592,6 +615,7 @@ export default function BlackenPage() {
             onOpenSend={() => setSendTarget(row)}
             onOpenReceive={() => setReceiveTarget(row)}
             onBlock={() => setBlockTarget(row)}
+            onOpenAtBlocker={handleOpenAtBlocker}
           />
         );
       case "indicators":
@@ -684,6 +708,7 @@ export default function BlackenPage() {
                   onOpenSend={(r) => setSendTarget(r)}
                   onOpenReceive={(r) => setReceiveTarget(r)}
                   onBlock={(r) => setBlockTarget(r)}
+                  onOpenAtBlocker={handleOpenAtBlocker}
                 />
               )}
             />
@@ -712,6 +737,7 @@ export default function BlackenPage() {
           entity={panelEntity}
           surface="blacken"
           onClose={() => setOpenRowId(null)}
+          initialSectionId={openEntityInitialSection}
         />
       )}
 

@@ -37,8 +37,8 @@ export function buildAssemblyProcess(ctx: AssemblyProcessCtx): AssemblyProcessDa
     componentsTotal,
     startedAt: assembleStep.startedAt,
     completedAt: assembleStep.completedAt,
-    completedQty: assembleStep.completedQty,
-    scrapQty: assembleStep.scrapQty,
+    completedQty: assembleStep.completedQty?.toString() ?? null,
+    scrapQty: assembleStep.scrapQty?.toString() ?? null,
     engineeringNotes: assembleStep.notes,
     openAssemblerReviewFlag,
   };

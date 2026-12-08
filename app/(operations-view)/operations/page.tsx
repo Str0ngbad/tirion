@@ -794,6 +794,17 @@ function OperationsContent() {
 
   const hiddenCount = shaped.hiddenCount;
 
+  const { totalBlocked, totalFlagged } = useMemo(() => {
+    const allRows: OperationsShapedRow[] =
+      shaped.groupBy === "None"
+        ? shaped.flatRows
+        : shaped.groups.flatMap((g) => g.rows);
+    return {
+      totalBlocked: allRows.filter((r) => r.isBlocked).length,
+      totalFlagged: allRows.filter((r) => r.hasOpenDcf).length,
+    };
+  }, [shaped]);
+
   // ── Column definitions with dynamic routing width ─────────────────────────
   const visibleColumns = useMemo<LensColumnMeta[]>(() => {
     const anchorName = anchorCode
@@ -1439,6 +1450,16 @@ function OperationsContent() {
 
         {/* Hidden count + Clear */}
         <div className="ml-auto flex items-center gap-2">
+          {totalBlocked > 0 && (
+            <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium bg-destructive/10 text-destructive border border-destructive/20">
+              {totalBlocked} blocked
+            </span>
+          )}
+          {totalFlagged > 0 && (
+            <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium bg-yellow-50 text-yellow-700 border border-yellow-200 dark:bg-yellow-950/20 dark:text-yellow-400 dark:border-yellow-800/40">
+              {totalFlagged} flagged
+            </span>
+          )}
           {hiddenCount > 0 && (
             <span className="text-xs text-muted-foreground">{hiddenCount} hidden</span>
           )}

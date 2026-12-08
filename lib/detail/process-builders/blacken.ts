@@ -19,8 +19,8 @@ export function buildBlackenProcess(ctx: BlackenProcessCtx): BlackenProcessData 
   return {
     blackenStepId: blackenStep.workOrderStepId,
     blackenStepState: blackenStep.state,
-    sentQty: blackenStep.sentQty,
-    completedQty: blackenStep.completedQty,
+    sentQty: blackenStep.sentQty?.toString() ?? null,
+    completedQty: blackenStep.completedQty?.toString() ?? null,
     startedAt: blackenStep.startedAt,
     completedAt: blackenStep.completedAt,
   };

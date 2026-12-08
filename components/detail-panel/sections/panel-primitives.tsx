@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { apiFetch } from "@/lib/api/client";
+import { invalidateAfterBlockerMutation } from "@/lib/api/invalidate-lens";
 import type { DetailRoutingStep } from "@/lib/detail/types";
 
 type Props = {
@@ -32,6 +33,7 @@ type Props = {
   /** Non-Cancelled child WOs — used to show Cancel eligibility. */
   activeDescendants?: Array<{ workOrderId: number; partNumber: string }>;
   hasParentWO?: boolean;
+  parentWO?: { workOrderId: number; partNumber: string; partName: string; componentsComplete: number; componentsTotal: number } | null;
   partType?: "Part" | "Assembly";
   /** WO quantity (demand) as a string — used in effects summaries. */
   quantity?: string;
@@ -212,7 +214,7 @@ function LossDialog({
 
   // Valid loss targets: steps with completedQty > 0
   const targets = routingSteps.filter(
-    (s) => s.completedQty !== null && s.completedQty.gt(0),
+    (s) => s.completedQty !== null && Number(s.completedQty) > 0,
   );
   const selectedStep = targets.find((s) => String(s.workOrderStepId) === stepId);
 
@@ -346,6 +348,7 @@ function CancelDialog({
   woStatus,
   activeDescendants,
   hasParentWO,
+  parentWO,
   onSuccess,
 }: {
   open: boolean;
@@ -355,6 +358,7 @@ function CancelDialog({
   woStatus?: string;
   activeDescendants?: Array<{ workOrderId: number; partNumber: string }>;
   hasParentWO?: boolean;
+  parentWO?: { workOrderId: number; partNumber: string; partName: string; componentsComplete: number; componentsTotal: number } | null;
   onSuccess: () => void;
 }) {
   const [note, setNote] = useState("");
@@ -423,6 +427,17 @@ function CancelDialog({
                   <li>Active supply-order allocations released (if any)</li>
                 </ul>
               </div>
+
+              {parentWO && (
+                <div className="rounded border border-amber-300/50 bg-amber-50/50 dark:bg-amber-950/20 dark:border-amber-700/50 px-3 py-2 text-xs space-y-0.5">
+                  <p className="font-medium text-amber-800 dark:text-amber-400">Parent Assembly impact:</p>
+                  <p className="text-muted-foreground">
+                    WO-{parentWO.workOrderId} ({parentWO.partNumber}) will proceed without this component
+                    (readiness {parentWO.componentsComplete}/{parentWO.componentsTotal} → {parentWO.componentsComplete}/{parentWO.componentsTotal - 1}).
+                    Cancel only if the component is no longer required.
+                  </p>
+                </div>
+              )}
 
               <div className="space-y-1.5">
                 <Label htmlFor="cancel-note" className="text-xs">
@@ -717,7 +732,7 @@ function SkipAndFulfillDialog({
 
 // ─── Main component ───────────────────────────────────────────────────────────
 
-export function PanelPrimitives({ workOrderId, batchId, routingSteps, woStatus, activeDescendants, hasParentWO, partType, quantity, partStockCount }: Props) {
+export function PanelPrimitives({ workOrderId, batchId, routingSteps, woStatus, activeDescendants, hasParentWO, parentWO, partType, quantity, partStockCount }: Props) {
   const qc = useQueryClient();
   const [rollbackOpen, setRollbackOpen] = useState(false);
   const [lossOpen, setLossOpen] = useState(false);
@@ -726,10 +741,7 @@ export function PanelPrimitives({ workOrderId, batchId, routingSteps, woStatus, 
   const [skipAndFulfillOpen, setSkipAndFulfillOpen] = useState(false);
 
   function refresh() {
-    qc.invalidateQueries({ queryKey: ["workOrderDetail", workOrderId] });
-    if (batchId) qc.invalidateQueries({ queryKey: ["batchDetail", batchId] });
-    qc.invalidateQueries({ queryKey: ["projectViewData"] });
-    qc.invalidateQueries({ queryKey: ["operationsViewData"] });
+    invalidateAfterBlockerMutation(qc, { workOrderId, batchId });
   }
 
   return (
@@ -802,6 +814,7 @@ export function PanelPrimitives({ workOrderId, batchId, routingSteps, woStatus, 
         woStatus={woStatus}
         activeDescendants={activeDescendants}
         hasParentWO={hasParentWO}
+        parentWO={parentWO}
         onSuccess={() => { setCancelOpen(false); refresh(); }}
       />
       <ReturnToStockDialog

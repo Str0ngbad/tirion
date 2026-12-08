@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/tooltip";
 import { apiFetch } from "@/lib/api/client";
 import { formatBlockerStatus } from "@/lib/blockers/status";
+import { invalidateAfterBlockerMutation } from "@/lib/api/invalidate-lens";
 import type { DetailBlocker, DetailRoutingStep } from "@/lib/detail/types";
 
 type Props = {
@@ -368,11 +369,7 @@ export function PanelBlocker({
   const [resolveOpen, setResolveOpen] = useState(false);
 
   function refresh() {
-    if (workOrderId) qc.invalidateQueries({ queryKey: ["workOrderDetail", workOrderId] });
-    if (batchId) qc.invalidateQueries({ queryKey: ["batchDetail", batchId] });
-    // Also refresh views so pinned area and ops lens reflect the change
-    qc.invalidateQueries({ queryKey: ["projectViewData"] });
-    qc.invalidateQueries({ queryKey: ["operationsViewData"] });
+    invalidateAfterBlockerMutation(qc, { workOrderId, batchId });
   }
 
   async function handleMarkPending(note: string) {

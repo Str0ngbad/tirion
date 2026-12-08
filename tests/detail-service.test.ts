@@ -414,8 +414,8 @@ describe("getWorkOrderDetail", () => {
     );
 
     const result = await getWorkOrderDetail(1001);
-    expect(result.wo.demandQty.toNumber()).toBe(50);
-    expect(result.wo.plannedQty.toNumber()).toBe(50);
+    expect(Number(result.wo.demandQty)).toBe(50);
+    expect(Number(result.wo.plannedQty)).toBe(50);
   });
 
   it("WO layer plannedQty shows overage when WO.plannedQuantity is set", async () => {
@@ -425,8 +425,8 @@ describe("getWorkOrderDetail", () => {
     );
 
     const result = await getWorkOrderDetail(1001);
-    expect(result.wo.demandQty.toNumber()).toBe(50);
-    expect(result.wo.plannedQty.toNumber()).toBe(60);
+    expect(Number(result.wo.demandQty)).toBe(50);
+    expect(Number(result.wo.plannedQty)).toBe(60);
   });
 
   it("PURCHASE plannedQty for standalone WO uses wo.plannedQuantity when set", async () => {
@@ -436,8 +436,8 @@ describe("getWorkOrderDetail", () => {
     );
 
     const result = await getWorkOrderDetail(1001);
-    expect(result.process.PURCHASE?.demandQty.toNumber()).toBe(50);
-    expect(result.process.PURCHASE?.plannedQty.toNumber()).toBe(60);
+    expect(Number(result.process.PURCHASE?.demandQty)).toBe(50);
+    expect(Number(result.process.PURCHASE?.plannedQty)).toBe(60);
   });
 });
 
@@ -549,9 +549,9 @@ describe("getBatchDetail", () => {
     const result = await getBatchDetail(42);
 
     // plannedQty from batch.plannedQuantity = 110
-    expect(result.process.PURCHASE?.plannedQty.toNumber()).toBe(110);
+    expect(Number(result.process.PURCHASE?.plannedQty)).toBe(110);
     // demandQty from batch.totalQuantity = 100
-    expect(result.process.PURCHASE?.demandQty.toNumber()).toBe(100);
+    expect(Number(result.process.PURCHASE?.demandQty)).toBe(100);
   });
 
   it("uses totalDemand as plannedQty when batch.plannedQuantity is null", async () => {
@@ -563,7 +563,7 @@ describe("getBatchDetail", () => {
     const result = await getBatchDetail(42);
 
     // plannedQty falls back to totalQuantity (100)
-    expect(result.process.PURCHASE?.plannedQty.toNumber()).toBe(100);
+    expect(Number(result.process.PURCHASE?.plannedQty)).toBe(100);
   });
 });
 
