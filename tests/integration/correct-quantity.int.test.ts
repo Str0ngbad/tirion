@@ -15,6 +15,7 @@
  *     - Distribution step in Ready; Machine has 12 recorded; 10 on hand, 2 scrapped
  *       → Machine good 10 scrap 2, ONE Escalated blocker on DISTRIBUTION, one CompletedQtyCorrected audit
  *     - scrap 1 instead (1 unaccounted) → good 10, scrap 1
+ *     - Distribution step already Blocked (pre-existing blocker): returns existing blockerId, no second blocker
  *
  * See: lib/primitives/correct-quantity.ts, lib/blockers/service.ts blockWithShortage,
  *      DECISION_LOG Entries 34, 35
@@ -534,6 +535,74 @@ describe.skipIf(SKIP)("correctCompletedQty + Shortage (real DB)", () => {
     expect(blocker).not.toBeNull();
     expect(blocker!.processType.processCode).toBe("DISTRIBUTION");
     expect(blocker!.category).toBe("Escalated");
+  });
+
+  // quantity: 12, recorded: 12, goodOnHand: 10 → shortfall (10 < 12)
+  // Current step is ALREADY Blocked → correctCompletedQtyInTx adds WO note, blockerCreated=false.
+  // blockWithShortage must return the existing blocker id, not throw or return 0.
+  test("Shortage with current step already Blocked: returns existing blocker id (no sentinel 0)", async () => {
+    const project = await createProject(adminUserId);
+    const part = await createPart({ partType: "Part", processCodes: ["MACHINE", "DISTRIBUTION"] });
+    const wo = await createWorkOrder({
+      part, project, quantity: 12, status: "Open",
+      stepStates: { MACHINE: { state: "Complete" }, DISTRIBUTION: { state: "Ready" } },
+    });
+
+    // Record completedQty on the MACHINE step
+    const machStep = await prisma.workOrderStep.findFirstOrThrow({
+      where: { workOrderId: wo.workOrderId, processType: { processCode: "MACHINE" } },
+    });
+    await prisma.workOrderStep.update({
+      where: { workOrderStepId: machStep.workOrderStepId },
+      data: { completedQty: 12 },
+    });
+
+    // Block the DISTRIBUTION step (creates the existing blocker)
+    const distStep = await prisma.workOrderStep.findFirstOrThrow({
+      where: { workOrderId: wo.workOrderId, processType: { processCode: "DISTRIBUTION" } },
+    });
+    const existingBlocker = await prisma.blocker.create({
+      data: {
+        entityType: "WorkOrder",
+        entityId: wo.workOrderId,
+        processTypeId: distStep.processTypeId,
+        preBlockerState: "Ready",
+        note: "pre-existing blocker",
+        category: "Local",
+        createdByUserId: adminUserId,
+      },
+    });
+    await prisma.workOrderStep.update({
+      where: { workOrderStepId: distStep.workOrderStepId },
+      data: { state: "Blocked" },
+    });
+
+    // Now call blockWithShortage — DISTRIBUTION is Blocked, correction adds WO note only.
+    const result = await blockWithShortage({
+      workOrderId: wo.workOrderId,
+      stepId: machStep.workOrderStepId,
+      goodOnHand: 10,
+      scrapped: 2,
+      note: "found shortage after blocking",
+      userId: adminUserId,
+    });
+
+    // Must return the EXISTING blocker id, not 0 and not throw.
+    expect(result.blockerId).toBe(existingBlocker.blockerId);
+    expect(result.blockerCreated).toBe(false);
+    expect(result.shortfall).toBe(true);
+
+    // MACHINE step corrected
+    const machUpdated = await prisma.workOrderStep.findUniqueOrThrow({
+      where: { workOrderStepId: machStep.workOrderStepId },
+    });
+    expect(machUpdated.completedQty?.toString()).toBe("10");
+
+    // No second blocker created
+    const blockers = await prisma.blocker.findMany({
+      where: { entityType: "WorkOrder", entityId: wo.workOrderId, resolvedAt: null },
+    });
+    expect(blockers).toHaveLength(1);
   });
 
   // ─── Item 4: assembly readiness excludes Cancelled children ──────────────────
