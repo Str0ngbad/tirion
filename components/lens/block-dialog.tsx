@@ -117,22 +117,23 @@ export function BlockDialog({ open, onOpenChange, workOrderId, shortageSource, o
     setNoteError(null);
     setSubmitting(true);
     try {
-      if (shortageEnabled && shortageSource) {
-        await apiFetch(`/api/v1/work-orders/${workOrderId}/block-with-shortage`, {
-          method: "POST",
-          body: JSON.stringify({
-            stepId: shortageSource.stepId,
-            goodOnHand: parseInt(goodOnHand, 10),
-            scrapped: parseInt(scrapped, 10),
-            note: note.trim(),
-          }),
-        });
-      } else {
-        await apiFetch("/api/v1/blockers", {
-          method: "POST",
-          body: JSON.stringify({ workOrderId, note: note.trim(), category }),
-        });
-      }
+      await apiFetch("/api/v1/blockers", {
+        method: "POST",
+        body: JSON.stringify({
+          workOrderId,
+          note: note.trim(),
+          category,
+          ...(shortageEnabled && shortageSource
+            ? {
+                shortage: {
+                  stepId: shortageSource.stepId,
+                  goodOnHand: parseInt(goodOnHand, 10),
+                  scrapped: parseInt(scrapped, 10),
+                },
+              }
+            : {}),
+        }),
+      });
       handleOpenChange(false);
       onSuccess();
     } catch (err: unknown) {

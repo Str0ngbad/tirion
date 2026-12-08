@@ -4,6 +4,18 @@ export const CreateBlockerSchema = z.object({
   workOrderId: z.number().int().positive(),
   note: z.string().min(1, "Note is required"),
   category: z.enum(["Local", "Escalated"]).optional(),
+  /**
+   * Optional shortage payload (ADR-018). When present the request combines
+   * a completed-qty correction with blocker creation in one transaction
+   * and forces category to Escalated.
+   */
+  shortage: z
+    .object({
+      stepId: z.number().int().positive(),
+      goodOnHand: z.number().int().min(0),
+      scrapped: z.number().int().min(0),
+    })
+    .optional(),
 });
 
 export const MarkPendingSchema = z.object({
