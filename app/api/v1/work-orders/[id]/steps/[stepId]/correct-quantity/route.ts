@@ -3,13 +3,14 @@ import { z } from "zod";
 import { requireUser } from "@/lib/api/auth";
 import { handleApiError } from "@/lib/api/errors";
 import { validationError } from "@/lib/api/validation-error";
-import { recordLoss } from "@/lib/primitives/loss";
+import { correctCompletedQty } from "@/lib/primitives/correct-quantity";
 
-// POST /api/v1/work-orders/{id}/steps/{stepId}/loss
-// Records a loss on a completed step — subtracts lossQty from completedQty,
-// adds to scrapQty; if post-loss completedQty < demand, holds at current step.
-const LossSchema = z.object({
-  lossQty: z.number().int().positive("lossQty must be a positive integer"),
+// POST /api/v1/work-orders/{id}/steps/{stepId}/correct-quantity
+// Bidirectional correction of a completed step's good and scrap quantities.
+// Replaces /loss (DECISION_LOG Entry 34).
+const CorrectQuantitySchema = z.object({
+  goodQty: z.number().int().min(0, "goodQty must be ≥ 0"),
+  scrapQty: z.number().int().min(0, "scrapQty must be ≥ 0"),
   note: z.string().min(1, "Note is required"),
 });
 
@@ -31,15 +32,16 @@ export async function POST(
     }
 
     const body = await request.json();
-    const parsed = LossSchema.safeParse(body);
+    const parsed = CorrectQuantitySchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(validationError(parsed.error), { status: 400 });
     }
 
-    const result = await recordLoss({
+    const result = await correctCompletedQty({
       workOrderId,
       stepId,
-      lossQty: parsed.data.lossQty,
+      goodQty: parsed.data.goodQty,
+      scrapQty: parsed.data.scrapQty,
       note: parsed.data.note,
       userId,
     });

@@ -493,3 +493,47 @@ These are spec-first gates, not code blockers for Prompts 1–5.
 - `prisma/schema.prisma` — UNUSED doc comment on `totalQuantity`
 
 ---
+
+## Entry 33 — Blockers on the held unit of work; Complete WO is Rolled Back, not Blocked (2026-12-08)
+
+**Decision (owner, 2026-12-08):** Blockers go on the unit of work the person is holding. The reporter need not know the causing step. Cascading the fix (e.g., Pending on the Assembly blocker + Rollback of a leaf WO) is a manager action. No WO-level (stepless) blocker in Rev 1. A problem on a Complete WO is handled by Rollback directly — a blocker on a complete top-level item is not operationally meaningful. WS-9 (Loss on Complete WOs) is superseded by this: a Complete WO is rolled back first, then corrected. Assembly Split stays excluded (WS-8, owner reaffirmed); component problems are blocked on the Assembly and the manager fixes the children.
+
+**BUILD_ALIGNMENT close:** Closes the "Loss on Complete WOs" owed item and the "problem after completion" edge case per this entry.
+
+**Receipt:**
+- DECISION_LOG.md — this entry
+- `lib/primitives/correct-quantity.ts` — USE_ROLLBACK_FOR_COMPLETE_WO error replaces deferred LossOnCompleteWOError
+
+---
+
+## Entry 34 — Loss superseded by Correct Completed Qty (bidirectional correction) (2026-12-08)
+
+**Decision (owner, 2026-12-08):** Loss is superseded by Correct Completed Qty — bidirectional; supersedes Entries 21/26 naming. StepLoss audit action is retired; CompletedQtyCorrected is the new action. Lead-member convention for batches (Entry 21/27) is unchanged. A correction below demand holds at the current step (Entry 26 behavior preserved). Owner call: correction takes TOTAL good + TOTAL scrap (pre-filled); Shortage defaults the difference to scrap (editable; remainder = never existed, e.g. miscount).
+
+**Receipt:**
+- DECISION_LOG.md — this entry
+- `lib/primitives/correct-quantity.ts` — renamed from loss.ts; bidirectional semantics
+- `prisma/seed.ts` — CompletedQtyCorrected audit action added; StepLoss retired
+
+---
+
+## Entry 35 — Shortage recorded in Block dialog by the person holding the work (2026-12-08)
+
+**Decision (owner, 2026-12-08):** Shortage is recorded in the Block dialog by the person holding the work, for the blocked WO's own parts. Component shortages on an Assembly are a note; the manager cascades. One transaction: correct the most-recent completed step AND create the blocker on the current step (Escalated category default). One blocker, not two. Audit cites both.
+
+**Receipt:**
+- DECISION_LOG.md — this entry
+- `components/lens/block-dialog.tsx` — optional Shortage section
+- `lib/primitives/correct-quantity.ts` — internals shared with shortage path
+
+---
+
+## Entry 36 — WO Split deferred; Rev 1 uses a modal (2026-12-08)
+
+**Decision (owner, 2026-12-08):** WO Split Draft View Mode (grid draft rows) is deferred for scope; Rev 1 uses a modal. Owner prefers the Draft View mode; deferred explicitly.
+
+**Receipt:**
+- DECISION_LOG.md — this entry
+- `BUILD_ALIGNMENT.md` — deferred item recorded
+
+---

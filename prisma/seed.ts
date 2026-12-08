@@ -147,6 +147,7 @@ async function seedAuditActions() {
     { actionName: "RoutingRollback", category: "WO", description: "WO (or batch) rolled back to a prior step; downstream steps set Waiting and quantities cleared" },
     { actionName: "AllocationReleased", category: "SupplyOrder", description: "SupplyOrderLineAllocation soft-released when a Purchase-reopening rollback occurs; SO itself is untouched" },
     { actionName: "StepLoss", category: "WO", description: "Loss recorded on a completed step — completedQty reduced, scrapQty increased; shortfall may trigger a blocker at the current step" },
+    { actionName: "CompletedQtyCorrected", category: "WO", description: "Completed step good and scrap quantities corrected (bidirectional); replaces StepLoss; shortfall may hold WO at current step" },
 
     // Project (10)
     { actionName: "ProjectCreated", category: "Project", description: "Draft Project created" },
@@ -285,7 +286,7 @@ async function seedAuditActions() {
     });
   }
 
-  console.log(`  AuditActions: ${auditActions.length} records`); // expected 112
+  console.log(`  AuditActions: ${auditActions.length} records`); // expected 113
 }
 
 // ─── Views ────────────────────────────────────────────────────────────────────
@@ -414,7 +415,7 @@ async function verify() {
   console.log("\nVerification:");
   console.log(`  ProcessTypes:           ${processTypeCount} (expected = 9)`);
   console.log(`  ProcessTypeSubStatuses: ${subStatusCount} (expected = 16)`);
-  console.log(`  AuditActions:           ${auditActionCount} (expected = 112)`);
+  console.log(`  AuditActions:           ${auditActionCount} (expected = 113)`);
   console.log(`  ProcurementCategories:  ${procurementCategoryCount} (expected = 4)`);
   console.log(`  Views:                  ${viewCount} (expected = 5)`);
   console.log(`  Admin user present:     ${userCount === 1 ? "yes" : "NO — check seed"}`);

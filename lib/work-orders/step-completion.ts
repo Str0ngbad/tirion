@@ -3,6 +3,7 @@ import {
   StepStateNotActionableError,
   StepOrderViolationError,
 } from "@/lib/errors/step-completion-errors";
+import { StepStateConcurrentlyChangedError } from "@/lib/errors/concurrent-errors";
 
 export type StepSnapshot = {
   workOrderStepId: number;
@@ -250,9 +251,9 @@ export async function completeStepAndAdvance(
     throw new StepOrderViolationError(step.workOrderStepId, blockingLower.workOrderStepId);
   }
 
-  // 2. Complete the step.
-  await tx.workOrderStep.update({
-    where: { workOrderStepId: opts.workOrderStepId },
+  // 2. Complete the step (CAS: guard against concurrent state change).
+  const updated = await tx.workOrderStep.updateMany({
+    where: { workOrderStepId: opts.workOrderStepId, state: { in: ["Ready", "Started"] } },
     data: {
       state: "Complete",
       completedAt: now,
@@ -261,6 +262,9 @@ export async function completeStepAndAdvance(
       ...(opts.clearSubStatus ? { subStatusId: null } : {}),
     },
   });
+  if (updated.count === 0) {
+    throw new StepStateConcurrentlyChangedError(opts.workOrderStepId);
+  }
 
   // 3. Build in-memory post-completion snapshot and derive Ready.
   //    Assembly WOs' first step is handled by standard derivation here — after

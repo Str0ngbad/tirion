@@ -310,8 +310,11 @@ export async function distribute(
       });
     }
 
-    // Complete each member's DISTRIBUTION step via completeStepAndAdvance.
+    // Cascade: complete each member's DISTRIBUTION step via completeStepAndAdvance.
     // DISTRIBUTION is the last step → completing it triggers WOStatus → Complete.
+    // completeStepAndAdvance uses a CAS (state IN [Ready, Started]) so a concurrent
+    // second distribute() call will throw StepStateConcurrentlyChangedError on the
+    // step that was already completed by the first call, leaving stock moved exactly once.
     for (const member of members) {
       const memberDistStep = member.steps.find((s) => s.processType.processCode === DISTRIBUTION_CODE);
       if (!memberDistStep || TERMINAL_STEP_STATES.has(memberDistStep.state)) continue;

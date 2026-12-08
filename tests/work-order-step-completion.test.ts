@@ -140,20 +140,22 @@ function makeTx(opts: {
 }
 
 describe("completeStepAndAdvance — step completion and Ready derivation", () => {
-  it("completes the target step", async () => {
+  it("completes the target step via CAS updateMany (state IN [Ready, Started])", async () => {
     const tx = makeTx({
       step: makeStep(10, 2, "Ready"),
       steps: [makeStep(1, 1, "Complete"), makeStep(10, 2, "Ready"), makeStep(20, 3, "Waiting")],
     });
-    const txMock = tx as unknown as typeof tx & {
-      workOrderStep: { update: ReturnType<typeof vi.fn> };
-    };
+    // CAS: mock returns count=1 so the guard doesn't throw
+    (tx as any).workOrderStep.updateMany.mockResolvedValueOnce({ count: 1 });
 
     await completeStepAndAdvance(tx, { workOrderStepId: 10, actingUserId: 1 });
 
-    expect((txMock as any).workOrderStep.update).toHaveBeenCalledWith(
+    expect((tx as any).workOrderStep.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { workOrderStepId: 10 },
+        where: expect.objectContaining({
+          workOrderStepId: 10,
+          state: { in: ["Ready", "Started"] },
+        }),
         data: expect.objectContaining({ state: "Complete" }),
       })
     );
@@ -200,17 +202,27 @@ describe("completeStepAndAdvance — step completion and Ready derivation", () =
     );
   });
 
-  it("does not call updateMany when no steps need to become Ready", async () => {
-    // Last step on a two-step WO — nothing to derive after it
+  it("does not call updateMany for Ready derivation when no Waiting steps remain", async () => {
+    // Last step on a two-step WO — nothing to derive after it.
+    // updateMany IS called once for the CAS step-completion write; a second
+    // updateMany call for Ready derivation must NOT happen.
     const tx = makeTx({
       step: makeStep(10, 2, "Ready"),
       steps: [makeStep(1, 1, "Complete"), makeStep(10, 2, "Ready")],
     });
     const txMock = tx as any;
+    // CAS mock: return count=1 for the step-completion call
+    txMock.workOrderStep.updateMany.mockResolvedValueOnce({ count: 1 });
 
     await completeStepAndAdvance(tx, { workOrderStepId: 10, actingUserId: 1 });
 
-    expect(txMock.workOrderStep.updateMany).not.toHaveBeenCalled();
+    // Exactly one call: the CAS step completion. No second call for Ready derivation.
+    expect(txMock.workOrderStep.updateMany).toHaveBeenCalledTimes(1);
+    expect(txMock.workOrderStep.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ workOrderStepId: 10 }),
+      })
+    );
   });
 });
 

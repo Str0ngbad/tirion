@@ -42,3 +42,29 @@ Option B (action sub-resources) was chosen, consistent with the action-oriented 
 - Five route files instead of two, but each is thin (validate → call service → return).
 - Future resolution-type variants get new endpoints under `/resolve` (e.g., `/resolve-batch-adjustment`) without changing `/resolve`.
 - Integrators targeting a specific transition call a named endpoint, making API intent explicit.
+
+## Amendment — Shortage payload folded into POST /blockers (3a decision, 2026-12-08)
+
+`POST /api/v1/work-orders/{id}/block-with-shortage` was removed.
+
+Shortage creation is now an optional extension of the existing `POST /api/v1/blockers` create:
+
+```json
+{
+  "workOrderId": 123,
+  "note": "Short-shipped from supplier",
+  "shortage": {
+    "stepId": 456,
+    "goodOnHand": 10,
+    "scrapped": 1
+  }
+}
+```
+
+When `shortage` is present the endpoint combines a completed-qty correction with Escalated blocker
+creation in one transaction (same behaviour as the former `/block-with-shortage`). Category is
+forced to `Escalated` and cannot be overridden when `shortage` is supplied.
+
+This avoids a second action endpoint for what is mechanically one operation (block + correct),
+keeps the create surface at one URL, and is consistent with the established pattern of optional
+payload fields extending a resource operation without a new route.

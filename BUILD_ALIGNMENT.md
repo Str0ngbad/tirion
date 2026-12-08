@@ -273,3 +273,12 @@ sort by Priority. Decimal priority gets its first end-to-end exercise in Operati
 - **Provenance:** BUILD_ALIGNMENT note in DECISION_LOG appended 2026-12-06.
 - **Status:** Spec not yet written. Gate: do not start WS3 Prompt 6 until spec exists
   and is reviewed.
+
+---
+
+## WO Split Draft View Mode — deferred (DECISION_LOG Entry 36)
+
+- **Owed:** WO Split as a grid draft-row view mode (owner preference). Rev 1 ships a modal instead.
+- **Provenance:** DECISION_LOG Entry 36 (2026-12-08 owner call).
+- **Status:** Deferred. Implement Draft View mode in a future prompt when scope allows.
+

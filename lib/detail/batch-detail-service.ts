@@ -91,6 +91,7 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
     state: s.state,
     subStatusName: s.subStatus?.subStatusName ?? null,
     completedQty: s.completedQty?.toString() ?? null,
+    scrapQty: s.scrapQty?.toString() ?? null,
     startedAt: s.startedAt,
   }));
 

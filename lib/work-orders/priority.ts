@@ -60,7 +60,7 @@ export function deriveBatchDueDate(
 /**
  * Returns the batch demand: sum of non-Cancelled member quantities.
  * Analogous to deriveBatchPriority / deriveBatchDueDate — derived on-read so
- * callers (loss.ts) are immune to stale ProductionBatch.totalQuantity when a
+ * callers are immune to stale ProductionBatch.totalQuantity when a
  * member is cancelled without decrementing the stored column.
  * DECISION_LOG Entry 30.
  */
