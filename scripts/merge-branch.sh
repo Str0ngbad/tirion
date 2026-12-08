@@ -123,12 +123,7 @@ cmd_prep() {
   local REPO_ROOT
   REPO_ROOT="$(git rev-parse --show-toplevel)"
 
-  # FINDINGS_LOG: prompts lost to context compaction / checklist items silently dropped;
-  # reports were per-commit rather than per-prompt-item, so completed items had no
-  # durable record and items dropped during compaction were never recovered.
-  # Fixed by: UserPromptSubmit hook writes prompt + checklist to .git/ on branch start;
-  # SessionStart (compact|resume) re-injects them into context; this gate enforces
-  # all items are resolved before merge.
+  # FINDINGS_LOG.md 2026-12-08: prompts lost to compaction; checklist items silently dropped.
 
   # 2b. checklist gate — refuse if .git/PROMPT_CHECKLIST.md has any unchecked "- [ ]" items.
   # "- [x]" = done; "- [~] deferred: <reason>" = allowed (listed in report).

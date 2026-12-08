@@ -2,12 +2,17 @@
 # capture_prompt.sh — UserPromptSubmit hook
 #
 # Fires on every prompt submission (no matcher available for UserPromptSubmit).
-# If the prompt contains "merge-branch.sh start", writes two files to .git/:
+# Trigger: a line in the prompt that BEGINS with optional whitespace followed by
+#   "bash scripts/merge-branch.sh start"
+# This anchored match prevents follow-up prompts that merely mention the command
+# (e.g. "re-run merge-branch.sh start ...") from overwriting an in-flight checklist.
+#
+# When triggered, writes two files to .git/:
 #   PROMPT.md            — the full prompt verbatim
 #   PROMPT_CHECKLIST.md  — the CHECKLIST block extracted from the prompt
 #
-# The CHECKLIST block is defined as: lines beginning with "- [ ]" or "- [x]"
-# or "- [~]" that follow a line exactly matching "CHECKLIST:".
+# The CHECKLIST block is defined as: lines beginning with "- [ ]", "- [x]", or
+# "- [~]" that follow a line exactly matching "CHECKLIST:".
 # If no CHECKLIST block is found, writes a fallback single-item checklist.
 #
 # This hook MUST NEVER block or error (always exits 0).
@@ -36,8 +41,9 @@ if [[ -z "$PROMPT_TEXT" ]]; then
   exit 0
 fi
 
-# Only act when this prompt starts a branch
-if ! echo "$PROMPT_TEXT" | grep -qF "merge-branch.sh start"; then
+# Only act when a line BEGINS with "bash scripts/merge-branch.sh start"
+# (leading whitespace allowed). Anchored so mid-sentence mentions don't trigger.
+if ! echo "$PROMPT_TEXT" | grep -qE '^[[:space:]]*bash scripts/merge-branch\.sh start'; then
   exit 0
 fi
 
@@ -54,7 +60,7 @@ while IFS= read -r line; do
   fi
   if [[ "$in_checklist" == "1" ]]; then
     # Accept checklist items in any state; stop on blank line or non-item
-    if [[ "$line" =~ ^"- ["(\[|\]|x|~) ]] || [[ "$line" =~ ^"- [" ]]; then
+    if [[ "$line" =~ ^"- [" ]]; then
       CHECKLIST_LINES="${CHECKLIST_LINES}${line}"$'\n'
     elif [[ -z "$line" ]]; then
       # blank line ends the checklist block
