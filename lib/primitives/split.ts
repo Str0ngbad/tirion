@@ -39,6 +39,7 @@ import {
   SplitBlockerMismatchError,
 } from "@/lib/errors/split-errors";
 import { resolveBlockerRecordInTx } from "@/lib/blockers/service";
+import { allocateTopLevelIndex } from "@/lib/projects/top-level-index";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -76,7 +77,7 @@ export async function splitWorkOrder(input: SplitWorkOrderInput): Promise<SplitW
     where: { workOrderId },
     include: {
       part: { select: { partType: true } },
-      project: { select: { projectId: true, nextTopLevelIndex: true } },
+      project: { select: { projectId: true } },
       steps: { orderBy: { stepIndex: "asc" } },
     },
   });
@@ -161,18 +162,10 @@ export async function splitWorkOrder(input: SplitWorkOrderInput): Promise<SplitW
       throw new StateConcurrentlyChangedError(workOrderId, "Open");
     }
 
-    // 8b. Assign topLevelIndex for new top-level WO.
+    // 8b. Assign topLevelIndex for new top-level WO (atomic allocation).
     let newTopLevelIndex: number | null = null;
     if (wo.parentWoId === null) {
-      const project = await tx.project.findUniqueOrThrow({
-        where: { projectId: wo.project.projectId },
-        select: { nextTopLevelIndex: true },
-      });
-      newTopLevelIndex = project.nextTopLevelIndex;
-      await tx.project.update({
-        where: { projectId: wo.project.projectId },
-        data: { nextTopLevelIndex: { increment: 1 } },
-      });
+      newTopLevelIndex = await allocateTopLevelIndex(tx, wo.project.projectId);
     }
 
     // 8c. Create the new WO (Rule 8: BEFORE recomputeAssemblyFirstStepReadiness).

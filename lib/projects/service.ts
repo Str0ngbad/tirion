@@ -18,6 +18,7 @@ import type {
   UpdateTopLevelItemInput,
   ListProjectsQuery,
 } from "@/lib/projects/schemas";
+import { allocateTopLevelIndex } from "@/lib/projects/top-level-index";
 
 function isP2002(err: unknown): boolean {
   return err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002";
@@ -239,8 +240,8 @@ export async function addTopLevelItem(
         throw new TopLevelItemPartInactiveError(data.partId, part?.partNumber ?? String(data.partId));
       }
 
-      // Use Project.nextTopLevelIndex as the monotonic counter (PC-21 — indices are never reused)
-      const nextIndex = project.nextTopLevelIndex;
+      // PC-21: allocate atomically to prevent concurrent callers from getting the same index.
+      const nextIndex = await allocateTopLevelIndex(tx, projectId);
 
       const item = await tx.projectTopLevelItem.create({
         data: {
@@ -254,7 +255,6 @@ export async function addTopLevelItem(
       await tx.project.update({
         where: { projectId },
         data: {
-          nextTopLevelIndex: { increment: 1 },
           lastEditedAt: new Date(),
           lastEditedUserId: actingUserId,
         },
