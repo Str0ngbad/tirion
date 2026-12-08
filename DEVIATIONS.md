@@ -3788,3 +3788,48 @@ Two new `deriveBatchPriority` tests with `Prisma.Decimal` members added in
 `tests/work-order-priority.test.ts`. All 579 tests passing.
 
 ---
+
+## 2026-12-08 — WO Split manager-chosen start step (WS-10 superseded)
+
+**Phase:** WS3
+**Spec section:** `spec/wo_split_spec.md` §WS-10, Inheritance Table, Post-Split New WO
+**Discovered by:** consultant / owner decision 2026-12-08
+**Status:** Resolved-Spec-Updated
+**Commit:** (see feat(primitives) squash commit on main)
+
+### What the spec says
+
+WS-10: "The new WO's first step is set to Ready; all others are Waiting."
+
+The spec does not provide for starting the new WO at any step other than the first.
+
+### What was discovered
+
+When a WO has already completed early steps (e.g. WELD is Complete on the original),
+splitting it and forcing the new WO to restart at step 1 would require the manager to
+manually skip those steps afterward. The natural operation is to start the new WO at
+the same routing position where the original currently is — or any later step the
+manager chooses. Without manager-chosen start step, splits after partial completion
+are operationally awkward.
+
+### Resolution
+
+Owner decision (2026-12-08): Manager chooses the start step. Steps before the chosen
+start step on the new WO are set to Skipped (inferred), each with an auto-note:
+"Not performed on this WO — created via split from WO-{id} at step {N}".
+One `InferredStepSkip` AuditLog entry is written per skipped step.
+
+WS-10 amended in `spec/wo_split_spec.md` to reflect this. Recorded as DECISION_LOG
+Entry 37.
+
+Also noted: Draft View Mode for WO Split deferred to Rev 2; Rev 1 uses a modal dialog
+(DECISION_LOG Entry 36, `BUILD_ALIGNMENT.md`).
+
+### Files affected
+
+- `lib/primitives/split.ts`
+- `lib/errors/split-errors.ts`
+- `spec/wo_split_spec.md`
+- `DECISION_LOG.md`
+
+---
