@@ -120,6 +120,43 @@ cmd_prep() {
   fi
   require_clean_tracked
 
+  local REPO_ROOT
+  REPO_ROOT="$(git rev-parse --show-toplevel)"
+
+  # FINDINGS_LOG: prompts lost to context compaction / checklist items silently dropped;
+  # reports were per-commit rather than per-prompt-item, so completed items had no
+  # durable record and items dropped during compaction were never recovered.
+  # Fixed by: UserPromptSubmit hook writes prompt + checklist to .git/ on branch start;
+  # SessionStart (compact|resume) re-injects them into context; this gate enforces
+  # all items are resolved before merge.
+
+  # 2b. checklist gate — refuse if .git/PROMPT_CHECKLIST.md has any unchecked "- [ ]" items.
+  # "- [x]" = done; "- [~] deferred: <reason>" = allowed (listed in report).
+  echo ""
+  echo "── Step 2b: prompt checklist gate ──"
+  local checklist_file="${REPO_ROOT}/.git/PROMPT_CHECKLIST.md"
+  if [[ ! -f "$checklist_file" ]]; then
+    stop ".git/PROMPT_CHECKLIST.md not found.
+Start work with a prompt containing \"merge-branch.sh start\" so the hook can capture the checklist.
+If this branch was started before the hook was installed, create .git/PROMPT_CHECKLIST.md manually
+with all items marked [x] or [~] deferred: <reason>."
+  fi
+  local unchecked
+  unchecked=$(grep -E '^\- \[ \]' "$checklist_file" || true)
+  if [[ -n "$unchecked" ]]; then
+    echo "Unchecked checklist items:"
+    echo "$unchecked"
+    stop "Checklist has unchecked items — mark them [x] or [~] deferred: <reason> before prep."
+  fi
+  local deferred
+  deferred=$(grep -E '^\- \[~\]' "$checklist_file" || true)
+  if [[ -n "$deferred" ]]; then
+    echo "Deferred items (must appear in report):"
+    echo "$deferred"
+    echo ""
+  fi
+  echo "Checklist gate passed."
+
   # 3. tsc + test suite
   echo ""
   echo "── Step 3: type-check and test suite ──"
@@ -318,7 +355,24 @@ Then re-run: bash scripts/merge-branch.sh finish $branch"
     echo "Local branch '$branch' already deleted — skipping."
   fi
 
-  # 7. summary
+  # 7. archive prompt files and remove active copies
+  local finish_repo_root
+  finish_repo_root="$(git rev-parse --show-toplevel)"
+  local archive_date
+  archive_date=$(date +%Y-%m-%d)
+  local archive_dir="${finish_repo_root}/.git/prompt-archive/${branch}-${archive_date}"
+  mkdir -p "$archive_dir"
+  for f in PROMPT.md PROMPT_CHECKLIST.md; do
+    if [[ -f "${finish_repo_root}/.git/${f}" ]]; then
+      cp "${finish_repo_root}/.git/${f}" "${archive_dir}/${f}"
+      rm "${finish_repo_root}/.git/${f}"
+    fi
+  done
+  echo ""
+  echo "── Step 7: prompt archive ──"
+  echo "Archived prompt files to: .git/prompt-archive/${branch}-${archive_date}/"
+
+  # 8. summary
   echo ""
   echo "────────────────────────────────────────────────────────────────"
   echo "MERGE COMPLETE"
