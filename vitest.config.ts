@@ -29,6 +29,9 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": resolve(__dirname, "."),
+      // server-only throws at import time in browser/client bundles. Vitest
+      // runs in Node where there's no such restriction, so alias to a no-op.
+      "server-only": resolve(__dirname, "tests/_stubs/server-only.ts"),
     },
   },
 });

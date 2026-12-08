@@ -32,26 +32,13 @@ import {
   BatchMembersDivergedError,
 } from "@/lib/errors/blocker-errors";
 
-// — Types ———————————————————————————————————————————————————————————————————
+// — Types / status helpers (re-exported from status.ts for server callers) ——
 
-export type BlockerStatus = "Open" | "PendingResolution" | "Resolved";
+export type { BlockerStatus } from "@/lib/blockers/status";
+export { deriveBlockerStatus, formatBlockerStatus } from "@/lib/blockers/status";
+import type { BlockerStatus } from "@/lib/blockers/status";
 
 export type BlockerSummary = Blocker & { status: BlockerStatus };
-
-// — Helpers —————————————————————————————————————————————————————————————————
-
-/** Derives the lifecycle status from timestamp fields. */
-export function deriveBlockerStatus(blocker: Pick<Blocker, "resolvedAt" | "pendingAt">): BlockerStatus {
-  if (blocker.resolvedAt !== null) return "Resolved";
-  if (blocker.pendingAt !== null) return "PendingResolution";
-  return "Open";
-}
-
-/** Returns the user-facing display label for a BlockerStatus value. */
-export function formatBlockerStatus(status: BlockerStatus): string {
-  if (status === "PendingResolution") return "Pending Resolution";
-  return status; // "Open" | "Resolved" display as-is
-}
 
 /**
  * Returns the open (unresolved) blocker for a given entity, or null if none.

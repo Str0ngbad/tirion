@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ShieldAlert, ChevronDown, ChevronUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { formatBlockerStatus } from "@/lib/blockers/service";
+import { formatBlockerStatus } from "@/lib/blockers/status";
 import type { PinnedBlockerBanner } from "@/lib/project-view/pinned-blockers";
 
 type Props = {

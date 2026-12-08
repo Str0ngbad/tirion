@@ -773,6 +773,14 @@ npx prisma db seed
 npm run dev
 ```
 
+### Dev server and build rules
+
+**Never start a dev server or run `next build` against `.next` — the owner's
+dev server owns that directory. To view a running page, use the owner's already-
+running server.** Verification builds use `NEXT_DIST_DIR=.next-verify`; `prep`
+does this automatically. Never run a local build that would collide with the dev
+server's `.next` output directory.
+
 ### Environment variables
 
 - `DATABASE_URL` — Neon pooler connection string for runtime queries
