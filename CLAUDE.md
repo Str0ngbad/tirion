@@ -738,6 +738,10 @@ including the recovery procedure if a direct commit is unavoidable
 (manual run of `update_manifest.sh` and `update_tracker.sh`, with a note
 in the commit message that automated hooks did not fire).
 
+**Stage and commit in separate tool calls:**
+
+Never combine staging and committing in a single Bash tool call (e.g. `git add FILE && git commit`). `PreToolUse` hooks fire before the command runs, so a combined call means the hooks see the index without the files being staged in that same call — BOM, schema-comment, and deviation gates all miss those files. Stage in one Bash call, then commit in a separate Bash call. A `gate_combined_stage_commit` pre-commit gate enforces this and blocks any command that contains both a staging op (`git add`/`git rm`/`git mv`) and `git commit`.
+
 **Disabling a hook locally:**
 
 If a hook is producing problems during a specific phase of work, it can be

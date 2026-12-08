@@ -471,16 +471,21 @@ type BlockWithShortageResult = {
 };
 
 /**
- * Combined: correct the most-recent completed step AND create a blocker on the
- * current step in ONE transaction (DECISION_LOG Entry 35). Category defaults to
- * Escalated when Shortage is used. ONE blocker, not two.
+ * Combined: correct the most-recent completed step AND ensure a blocker exists on the
+ * current step in ONE transaction (DECISION_LOG Entry 35). Category is always Escalated.
+ *
+ * Code paths (all delegate to correctCompletedQtyInTx / createBlockerInTx):
+ *   shortfall + step not Blocked → correction creates blocker; we look it up
+ *   shortfall + step Blocked     → correction adds WO note; we return the existing blocker
+ *   no shortfall + step Blocked  → we return the existing blocker
+ *   no shortfall + step free     → we call createBlockerInTx for the new blocker
+ *
+ * Throws if a blocker is expected (by any path) but cannot be found.
  */
 export async function blockWithShortage(input: BlockWithShortageInput): Promise<BlockWithShortageResult> {
   const { workOrderId, stepId, goodOnHand, scrapped, note, userId } = input;
 
   return prisma.$transaction(async (tx) => {
-    // 1. Correct the step — this also creates the shortfall blocker if goodOnHand < demand.
-    //    We pass the full scrap including the shortage delta.
     const correction = await correctCompletedQtyInTx(tx, {
       workOrderId,
       stepId,
@@ -491,81 +496,88 @@ export async function blockWithShortage(input: BlockWithShortageInput): Promise<
       blockerCategory: "Escalated",
     });
 
-    // 2. If correctCompletedQtyInTx did not create a blocker (no shortfall, or existing
-    //    Blocked), create one explicitly on the current step — the shortage always blocks.
-    //    Use Escalated category per Entry 35.
-    if (!correction.blockerCreated) {
-      // Check if a blocker was just created by correction (Blocked path: WO note instead).
-      // Load current WO state to find the current step and create the blocker.
-      const wo = await tx.workOrder.findUniqueOrThrow({
-        where: { workOrderId },
-        include: {
-          steps: { orderBy: { stepIndex: "asc" } },
-          batch: { select: { batchId: true } },
-        },
-      });
-      const isBatch = wo.batchId !== null;
-      const entityType = isBatch ? ("Batch" as const) : ("WorkOrder" as const);
-      const entityId = isBatch ? wo.batchId! : workOrderId;
-
-      const currentStep = wo.steps.find(
-        (s) => s.state !== "Complete" && s.state !== "Skipped",
-      );
-
-      if (currentStep && currentStep.state !== "Blocked") {
-        // Fan out all non-cancelled member step IDs for a batch blocker
-        let allCurrentStepIds: number[] = [currentStep.workOrderStepId];
-        if (isBatch) {
-          const members = await tx.workOrder.findMany({
-            where: { batchId: wo.batchId!, status: { not: "Cancelled" } },
-            include: { steps: { orderBy: { stepIndex: "asc" } } },
-          });
-          allCurrentStepIds = members
-            .map((m) => m.steps.find((s) => s.state !== "Complete" && s.state !== "Skipped"))
-            .filter((s): s is NonNullable<typeof s> => !!s)
-            .map((s) => s.workOrderStepId);
-        }
-
-        const blocker = await createBlockerInTx(tx, {
-          entityType,
-          entityId,
-          processTypeId: currentStep.processTypeId,
-          stepsToBlock: allCurrentStepIds,
-          preBlockerState: currentStep.state,
-          note: `Shortage: good qty corrected to ${goodOnHand} on step ${stepId}. ${note}`,
-          category: "Escalated",
-          userId,
-        });
-        return {
-          blockerId: blocker.blockerId,
-          correctionAuditLogId: correction.auditLogId,
-          shortfall: correction.shortfall,
-          blockerCreated: true,
-        };
-      }
-    }
-
-    // Correction created the blocker internally (shortfall < demand).
-    // Look up the persisted blocker to return its real id.
-    const isBatch = (await tx.workOrder.findUniqueOrThrow({
+    // Helper: look up the entity scope once (used by multiple branches).
+    const { batchId } = await tx.workOrder.findUniqueOrThrow({
       where: { workOrderId },
       select: { batchId: true },
-    })).batchId !== null;
-    const openBlocker = await tx.blocker.findFirst({
-      where: {
-        entityType: isBatch ? "Batch" : "WorkOrder",
-        entityId: isBatch
-          ? (await tx.workOrder.findUniqueOrThrow({ where: { workOrderId }, select: { batchId: true } })).batchId!
-          : workOrderId,
-        resolvedAt: null,
+    });
+    const isBatch = batchId !== null;
+    const entityType = isBatch ? ("Batch" as const) : ("WorkOrder" as const);
+    const entityId = isBatch ? batchId! : workOrderId;
+
+    if (correction.blockerCreated) {
+      // correctCompletedQtyInTx created the blocker (shortfall, step was Ready/Started).
+      const openBlocker = await tx.blocker.findFirst({
+        where: { entityType, entityId, resolvedAt: null },
+        orderBy: { createdAt: "desc" },
+      });
+      if (!openBlocker) {
+        throw new Error(`blockWithShortage: expected blocker after shortfall correction on WO ${workOrderId}`);
+      }
+      return {
+        blockerId: openBlocker.blockerId,
+        correctionAuditLogId: correction.auditLogId,
+        shortfall: correction.shortfall,
+        blockerCreated: true,
+      };
+    }
+
+    // correction.blockerCreated === false: either no shortfall, or step was already Blocked.
+    // Load the current step to decide.
+    const wo = await tx.workOrder.findUniqueOrThrow({
+      where: { workOrderId },
+      include: {
+        steps: { orderBy: { stepIndex: "asc" } },
       },
-      orderBy: { createdAt: "desc" },
+    });
+    const currentStep = wo.steps.find((s) => s.state !== "Complete" && s.state !== "Skipped");
+
+    if (!currentStep || currentStep.state === "Blocked") {
+      // Step already Blocked — an open blocker must exist; return it.
+      const openBlocker = await tx.blocker.findFirst({
+        where: { entityType, entityId, resolvedAt: null },
+        orderBy: { createdAt: "desc" },
+      });
+      if (!openBlocker) {
+        throw new Error(`blockWithShortage: expected open blocker on ${entityType} ${entityId} (step was Blocked)`);
+      }
+      return {
+        blockerId: openBlocker.blockerId,
+        correctionAuditLogId: correction.auditLogId,
+        shortfall: correction.shortfall,
+        blockerCreated: false,
+      };
+    }
+
+    // No shortfall, step is Ready or Started — shortage always requires a blocker.
+    // Delegate fan-out + creation to createBlockerInTx.
+    let allCurrentStepIds: number[] = [currentStep.workOrderStepId];
+    if (isBatch) {
+      const members = await tx.workOrder.findMany({
+        where: { batchId: batchId!, status: { not: "Cancelled" } },
+        include: { steps: { orderBy: { stepIndex: "asc" } } },
+      });
+      allCurrentStepIds = members
+        .map((m) => m.steps.find((s) => s.state !== "Complete" && s.state !== "Skipped"))
+        .filter((s): s is NonNullable<typeof s> => !!s)
+        .map((s) => s.workOrderStepId);
+    }
+
+    const blocker = await createBlockerInTx(tx, {
+      entityType,
+      entityId,
+      processTypeId: currentStep.processTypeId,
+      stepsToBlock: allCurrentStepIds,
+      preBlockerState: currentStep.state,
+      note: `Shortage: good qty corrected to ${goodOnHand} on step ${stepId}. ${note}`,
+      category: "Escalated",
+      userId,
     });
     return {
-      blockerId: openBlocker?.blockerId ?? 0,
+      blockerId: blocker.blockerId,
       correctionAuditLogId: correction.auditLogId,
       shortfall: correction.shortfall,
-      blockerCreated: correction.blockerCreated,
+      blockerCreated: true,
     };
   });
 }

@@ -192,66 +192,35 @@ gate_schema_comments() {
   fi
 }
 
+# ---- Gate combined-stage-commit: block "git add … && git commit" in one call --
+# PreToolUse fires before the Bash command runs. When a command both stages and
+# commits, git diff --cached reflects the index as it was BEFORE the add — BOM,
+# schema-comment, and deviation gates all miss the files being staged in that
+# same command. Block the combined form so every gate sees a fully-staged index.
+# Override: none — this is a process invariant, not an optional policy.
+gate_combined_stage_commit() {
+  if echo "$COMMAND" | grep -qE '(^|[;&|[:space:]])git[[:space:]]+(add|rm|mv)[[:space:]]'; then
+    BLOCK_REASONS="${BLOCK_REASONS}[Gate stage-commit] Stage and commit in separate commands so pre-commit gates see the staged content.\n"
+  fi
+}
+
 # ---- Gate BOM: UTF-8 BOM guard -------------------------------------------
 # Blocks staged files that begin with a BOM (EF BB BF).
 # Override with: BOM_OK=1
 #
-# BUG HISTORY (commit 82ac724): when Claude uses "git add FILE && git commit"
-# in one Bash call, PreToolUse fires before the add runs, so git diff --cached
-# misses the files being staged in that same command. The working-tree fix below
-# parses git add arguments from the COMMAND string and checks those files directly
-# so that new untracked BOM files are caught regardless of how the commit is invoked.
+# NOTE: combined "git add FILE && git commit" in one Bash call is blocked by
+# gate_combined_stage_commit above, so this gate only needs to check the index.
 check_bom() {
   local bom_files=""
-  local checked_files=""
 
-  check_file_for_bom() {
-    local file="$1"
+  while IFS= read -r file; do
     [ -z "$file" ] && return
-    echo "$checked_files" | grep -qF "|${file}|" && return
-    checked_files="${checked_files}|${file}|"
     local hex
-    if git diff --cached --name-only 2>/dev/null | grep -qF "$file"; then
-      # Already staged: read from the index
-      hex=$(git show ":${file}" 2>/dev/null | head -c 3 | xxd -p 2>/dev/null | tr -d '\n' || true)
-    else
-      # Not yet staged (pre-add in combined command): read from working tree
-      hex=$(head -c 3 "${REPO_ROOT}/${file}" 2>/dev/null | xxd -p 2>/dev/null | tr -d '\n' || true)
-    fi
+    hex=$(git show ":${file}" 2>/dev/null | head -c 3 | xxd -p 2>/dev/null | tr -d '\n' || true)
     if [ "$hex" = "efbbbf" ]; then
       bom_files="${bom_files}    • ${file}\n"
     fi
-  }
-
-  # 1. Staged files (normal path: git add then git commit as separate calls)
-  while IFS= read -r file; do
-    check_file_for_bom "$file"
   done < <(git diff --cached --name-only --diff-filter=ACM 2>/dev/null)
-
-  # 2. Files referenced in a "git add" in the current COMMAND (pre-stage check).
-  #    Handles combined "git add FILE && git commit" in one Bash call where the hook
-  #    fires before the add runs — git diff --cached misses them entirely at that point.
-  if echo "$COMMAND" | grep -qE '(^|[;&|][[:space:]]*)git[[:space:]]+add[[:space:]]'; then
-    local add_portion
-    add_portion=$(echo "$COMMAND" | grep -oE 'git[[:space:]]+add[[:space:]]+[^;&|]+' | sed 's/git[[:space:]]*add[[:space:]]*//')
-    if echo "$add_portion" | grep -qE '^\s*(-A|\.)'; then
-      # git add -A or git add . — check all untracked/modified files in working tree
-      while IFS= read -r entry; do
-        [ -z "$entry" ] && continue
-        # git status --porcelain: "?? file", " M file", "M  file", etc.
-        local wt_file
-        wt_file=$(echo "$entry" | sed 's/^.\{3\}//')
-        check_file_for_bom "$wt_file"
-      done < <(git status --porcelain 2>/dev/null | grep -v '^!!')
-    else
-      # git add with explicit file paths — check each one from the working tree
-      for file in $add_portion; do
-        file=$(echo "$file" | tr -d '"'"'")
-        [[ "$file" == -* ]] && continue
-        check_file_for_bom "$file"
-      done
-    fi
-  fi
 
   if [ -z "$bom_files" ]; then
     return 0
@@ -266,6 +235,7 @@ check_bom() {
 }
 
 gate_main_commit
+gate_combined_stage_commit
 check_bom
 gate_deviation_stubs
 gate_phase_close
