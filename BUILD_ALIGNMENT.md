@@ -282,3 +282,50 @@ sort by Priority. Decimal priority gets its first end-to-end exercise in Operati
 - **Provenance:** DECISION_LOG Entry 36 (2026-12-08 owner call).
 - **Status:** Deferred. Implement Draft View mode in a future prompt when scope allows.
 
+---
+
+## Close-Gate Patch-Back List
+
+Items discovered during walkthroughs and reviewer findings that must be fixed
+before the phase-close gate passes. Each entry records the root cause, the
+fix pattern, and its provenance commit.
+
+### Blocker resolution `resolvedAt` race (concurrent double-resolve)
+
+- **Issue:** Two concurrent calls to `resolveCleared` / `resolveWithRollback`
+  on the same blocker can both succeed — the first writes `resolvedAt` and the
+  second reads the now-resolved blocker but does not check `resolvedAt IS NULL`
+  before writing. Result: a blocker can be "resolved" twice, writing two audit
+  entries and applying the outcome state transition twice.
+- **Fix pattern:** Replace the `findFirst` + `update` pair with a single
+  `updateMany({ where: { blockerId, resolvedAt: null } })` and assert
+  `count === 1`. Same CAS pattern used for WO Split's quantity guard
+  (commit 632c2a2).
+- **Provenance:** 2026-12-08 reviewer note on 86ce779; CAS pattern reference 632c2a2.
+- **Status:** Owed — fix before phase close.
+
+### Batch lead-member selection is unordered in six services
+
+- **Issue:** `distribute`, `completeAssembly`, `completeMachining`,
+  `completeWeld`, `receiveFromBlackener`, and `completePrint3D` all load batch
+  members via `findMany` / `include` with no `orderBy`. Postgres returns rows
+  in an unspecified order, so `members[0]` (the "lead" for audit and step
+  attribution) is non-deterministic across runs.
+- **Fix pattern:** Add `orderBy: { workOrderId: "asc" }` to each batch-member
+  fetch so lead attribution is stable and testable.
+- **Provenance:** 86ce779 (fix for Distribution `LeadStepNotCurrentError`);
+  identified as systemic across all six callers during that fix.
+- **Status:** Owed — fix before phase close.
+
+### `holdStepWithShortfall` error message reports `currentSteps[0]` as "current"
+
+- **Issue:** After the `.some()` fix (86ce779), `LeadStepNotCurrentError` still
+  reports `currentSteps[0].workOrderStepId` as the "actual current step". For
+  a batch, `currentSteps[0]` is now an arbitrary member (lowest `workOrderId`),
+  not the entity's representative current step. The message misleads debugging.
+- **Fix pattern:** Change the error constructor call to pass the full set of
+  current step IDs (or omit the "actual" field entirely), so the error message
+  reflects that no member matched rather than naming a spurious candidate.
+- **Provenance:** 86ce779 reviewer finding [Low]; 2026-12-08.
+- **Status:** Owed — fix before phase close.
+
