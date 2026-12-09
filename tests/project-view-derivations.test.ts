@@ -19,6 +19,9 @@ function makeWO(overrides: Partial<WOForBomOrder> & { workOrderId: number; proje
   return {
     parentWoId: null,
     topLevelIndex: 1,
+    // Each WO gets a unique partId by default (same as its workOrderId) so
+    // the split-child grouping logic doesn't accidentally cluster unrelated siblings.
+    partId: overrides.workOrderId,
     project: PROJECT_A,
     ...overrides,
   };
@@ -138,6 +141,32 @@ describe("deriveBomOrder", () => {
     expect(keys[0]! < keys[1]!).toBe(true);
     expect(keys[1]! < keys[2]!).toBe(true);
     expect(keys[2]! < keys[3]!).toBe(true);
+  });
+
+  it("split child (same partId, higher id) sorts directly after its source sibling", () => {
+    // Tree: parent(1) → [wo10(partId=99), wo20(partId=100), wo587(partId=99)]
+    // wo587 is a split child of wo10 (same partId=99), created after wo20.
+    // Expected order: parent → wo10 → wo587 → wo20
+    // (not: parent → wo10 → wo20 → wo587, which would be the old workOrderId-only sort)
+    const parentId = 1;
+    const wo10id = 10;
+    const wo20id = 20;
+    const wo587id = 587;
+    const PART_A = 99;
+    const PART_B = 100;
+    const wos: WOForBomOrder[] = [
+      makeWO({ workOrderId: parentId, projectId: 10, topLevelIndex: 1, project: PROJECT_A }),
+      makeWO({ workOrderId: wo10id, projectId: 10, parentWoId: parentId, topLevelIndex: null, partId: PART_A, project: PROJECT_A }),
+      makeWO({ workOrderId: wo20id, projectId: 10, parentWoId: parentId, topLevelIndex: null, partId: PART_B, project: PROJECT_A }),
+      // wo587 is a split of wo10 — same partId, higher id
+      makeWO({ workOrderId: wo587id, projectId: 10, parentWoId: parentId, topLevelIndex: null, partId: PART_A, project: PROJECT_A }),
+    ];
+    const result = deriveBomOrder(wos);
+    const keyOf = (id: number) => result.get(id)!.bomOrderKey;
+    // Order must be: parent(1) < wo10(10) < wo587(587) < wo20(20)
+    expect(keyOf(parentId) < keyOf(wo10id)).toBe(true);
+    expect(keyOf(wo10id) < keyOf(wo587id)).toBe(true);
+    expect(keyOf(wo587id) < keyOf(wo20id)).toBe(true);
   });
 });
 

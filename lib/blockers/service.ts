@@ -245,9 +245,12 @@ export async function holdStepWithShortfall(
   // per non-Cancelled member). In every real production flow the caller has already
   // arrived at this step via the lens candidacy filter, so this is a safety net.
   const currentSteps = await currentStepsForEntity(tx, entityType, entityId);
-  const currentLeadStep = currentSteps[0];
-  if (!currentLeadStep || currentLeadStep.workOrderStepId !== leadStepId) {
-    throw new LeadStepNotCurrentError(leadStepId, currentLeadStep?.workOrderStepId ?? null);
+  // For a batch, leadStepId must be ANY member's current step (not necessarily the
+  // lowest-id member's). Distribution and other callers pick members[0] without a
+  // stable orderBy, so the lead may differ from currentSteps[0].
+  const isLeadStepCurrent = currentSteps.some((s) => s.workOrderStepId === leadStepId);
+  if (!isLeadStepCurrent) {
+    throw new LeadStepNotCurrentError(leadStepId, currentSteps[0]?.workOrderStepId ?? null);
   }
 
   // Write partial quantities on lead step (state unchanged here —

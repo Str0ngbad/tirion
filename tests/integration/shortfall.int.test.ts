@@ -533,6 +533,77 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
 
     // ——— 3e: Distribution shortfall → DISTRIBUTION step held Blocked —————————
 
+    // ——— 3e-batch: batch Distribution shortfall where the lower-id WO is NOT
+    //     the one distribute() was called on (regression for LeadStepNotCurrentError).
+    //     Before the fix, holdStepWithShortfall asserted currentSteps[0] === leadStepId;
+    //     for a batch, currentSteps are ordered by workOrderId ASC, so if distribute()
+    //     happens to pick the HIGHER-id member as lead, the assertion would throw.
+
+    // This test calls holdStepWithShortfall directly with wo2's dist step as leadStepId.
+    // currentStepsForEntity returns steps ordered by workOrderId ASC, so currentSteps[0]
+    // is wo1's dist step. With the old assertion (`currentSteps[0].id !== leadStepId`),
+    // this deterministically throws LeadStepNotCurrentError. The fix uses .some() so any
+    // member's current step is accepted.
+    test("3e-batch Distribution batch shortfall: lead is higher-id member → no LeadStepNotCurrentError", async () => {
+      const project = await createProject(adminUserId);
+      const part = await createPart({ partType: "Part", processCodes: ["MACHINE", "DISTRIBUTION"] });
+
+      // Create two WOs; wo1 will have a lower id, wo2 higher.
+      const wo1 = await createWorkOrder({
+        part,
+        project,
+        quantity: 5,
+        status: "Open",
+        stepStates: { MACHINE: { state: "Complete" }, DISTRIBUTION: { state: "Started" } },
+      });
+      const wo2 = await createWorkOrder({
+        part,
+        project,
+        quantity: 5,
+        status: "Open",
+        stepStates: { MACHINE: { state: "Complete" }, DISTRIBUTION: { state: "Started" } },
+      });
+
+      const batch = await createBatch([wo1, wo2]);
+
+      // Fetch wo2's DISTRIBUTION step (higher workOrderId → NOT currentSteps[0])
+      const wo2DistStep = await prisma.workOrderStep.findFirstOrThrow({
+        where: { workOrderId: wo2.workOrderId, processType: { is: { processCode: "DISTRIBUTION" } } },
+      });
+
+      // With the old assertion: currentSteps[0] = wo1's dist step (ASC by workOrderId),
+      // but leadStepId = wo2's dist step → LeadStepNotCurrentError thrown.
+      // With the fix (.some()): wo2's dist step IS in currentSteps → no error.
+      await prisma.$transaction(async (tx) => {
+        await holdStepWithShortfall(tx, {
+          entityType: "Batch",
+          entityId: batch.batchId,
+          leadStepId: wo2DistStep.workOrderStepId,
+          goodQty: new Prisma.Decimal(3),
+          scrapQty: null,
+          note: "batch shortfall — lead is higher-id member",
+          userId: adminUserId,
+        });
+      });
+
+      // Both members' DISTRIBUTION steps must be Blocked
+      const steps = await prisma.workOrderStep.findMany({
+        where: {
+          workOrderId: { in: [wo1.workOrderId, wo2.workOrderId] },
+          processType: { is: { processCode: "DISTRIBUTION" } },
+        },
+      });
+      for (const s of steps) {
+        expect(s.state).toBe("Blocked");
+      }
+
+      // ONE Batch-scoped blocker
+      const blocker = await prisma.blocker.findFirst({
+        where: { entityType: "Batch", entityId: batch.batchId },
+      });
+      expect(blocker).not.toBeNull();
+    });
+
     test("3e Distribution shortfall: distribute() below demand holds step Blocked", async () => {
       const project = await createProject(adminUserId);
       const part = await createPart({ partType: "Part", processCodes: ["MACHINE", "DISTRIBUTION"] });

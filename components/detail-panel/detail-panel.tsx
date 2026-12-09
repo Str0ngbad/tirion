@@ -276,6 +276,8 @@ function WOPanel({
               isBatchedMember={false}
               routingSteps={wo.routingSteps}
               demandQty={wo.quantity}
+              woStatus={wo.status}
+              partType={data.part.partType}
               activeStepState={
                 wo.routingSteps.find(
                   (s) => s.state === "Ready" || s.state === "Started"

@@ -24,6 +24,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { apiFetch } from "@/lib/api/client";
 import { invalidateAfterBlockerMutation } from "@/lib/api/invalidate-lens";
 import { SplitDialog } from "./split-dialog";
+import { woSplitIneligibleReason } from "@/lib/primitives/split-eligibility";
 import type { DetailRoutingStep } from "@/lib/detail/types";
 
 type Props = {
@@ -800,14 +801,7 @@ export function PanelPrimitives({ workOrderId, batchId, routingSteps, woStatus, 
   }
 
   // Split eligibility (ineligible → muted button with reason on hover)
-  const splitIneligibleReason =
-    woStatus !== "Open"
-      ? `Split requires an Open WO (this WO is ${woStatus ?? "unknown"})`
-      : batchId
-      ? `Remove from Batch ${batchId} first to split`
-      : partType === "Assembly"
-      ? "Assembly WOs cannot be split"
-      : null;
+  const splitIneligibleReason = woSplitIneligibleReason({ woStatus, batchId, partType });
 
   return (
     <CollapsibleSection title="Primitives" id="section-primitives" defaultExpanded={false}>
