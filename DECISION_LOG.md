@@ -572,3 +572,120 @@ Receipt (addendum):
 - `components/detail-panel/sections/panel-blocker.tsx` — WO Split wired in ResolveDialog
 
 ---
+
+## Entry 38 — Batch Editor: one workspace, two entry points; supersedes Entry 20's blocked-batch gate (2026-12-08/12)
+
+**Decision (owner, 2026-12-08/12):** The Batch Adjustment Workspace and the Batch Editor are one workspace (`spec/batch_editor_spec.md`) with two entries: batch detail panel → Primitives → **Edit Batch** (no blocker required) and Blocker → Resolve → **Batch Adjustment**. Manager/Admin only; batch must be Open or Blocked and pass the OD-9 uniform-state assert. Supersedes Entry 20, which made the blocked-batch precondition the only way in.
+
+**Reasoning:** Reshaping is needed when urgency, production or material calculus changes — not only after someone raises a blocker. When the person with the information is also the decider (e.g., a manager taking a vendor call), forcing a blocker first is ceremony. The blocker path stays for the case where someone else surfaced the problem and management decides the response.
+
+**Receipt:**
+- `spec/batch_editor_spec.md` — § Entry Points, BE-1
+- `spec/blocker_spec.md` — § Batch Adjustment Workspace reduced to a pointer
+- `OPEN_DECISIONS.md` — OD-6 graduated
+
+---
+
+## Entry 39 — Removed WO stage: default to batch's current state, with override (2026-12-08/12)
+
+**Decision (owner, 2026-12-08/12):** A WO removed from a batch defaults to the batch's current state (members already carry their own step records). The manager may override: a later step makes the intervening steps Skipped (inferred), one `InferredStepSkip` each, note "Not performed on this WO — removed from Batch {id} at {step}"; an earlier step is applied as a Routing Rollback on that WO.
+
+**Reasoning:** The default keeps real history and needs no decision for the common case. Overrides reuse existing mechanics (Entry 37 inferred skips; Rollback primitive incl. Entry 25 allocation soft-release) so no new step-state semantics are introduced, and routing history is never falsified — replacing the prior "administratively treated as complete" wording.
+
+**Receipt:**
+- `spec/batch_editor_spec.md` — § Stage of a Removed WO, BE-3
+- `spec/blocker_spec.md` — inferred-skip wording
+
+---
+
+## Entry 40 — Shortage allocation: exact sum, most-urgent-first default (2026-12-08/12)
+
+**Decision (owner, 2026-12-08/12):** When the held step's recorded good quantity is below batch demand, draft allocations to members must sum **exactly** to the recorded good quantity. Default fills the most urgent member completely first — lowest priority number, then earliest due date, then lowest workOrderId — remainder to the next. The manager may edit; over-allocation to one member is allowed (Distribution overage handling).
+
+**Reasoning:** Physical parts cannot disappear in a draft, so exact-sum is the only honest invariant. Most-urgent-first matches why reshaping usually happens (fast-tracking) and is deterministic.
+
+**Receipt:**
+- `spec/batch_editor_spec.md` — § Shortage: Allocating Good Quantity, BE-4
+- Builds on Entry 23 (shortfall model A)
+
+---
+
+## Entry 41 — Short-member options include staying short and blocked (2026-12-08/12)
+
+**Decision (owner, 2026-12-08/12):** A member allocated below demand may (a) split its shortfall off as a new WO, (b) be removed carrying its partial and the blocker, or (c) stay in the batch short and blocked — the manager prefers to wait (more material, a machine repair). A source batch with any short remaining member stays held under its blocker; nothing advances until resolved.
+
+**Reasoning:** Splitting is not always the right response; sometimes the shortfall will be made up on the same unit of work. Forcing a split or removal would create WOs the manager does not want.
+
+**Receipt:**
+- `spec/batch_editor_spec.md` — § Shortage, BE-5
+
+---
+
+## Entry 42 — Blockers never fall off automatically; rescoped to removed members (2026-12-12)
+
+**Decision (owner, 2026-12-12):** A blocker stays on the source batch and follows every removed member. Each removed member gets its own blocker via `createBlockerInTx` carrying the original's category, note (with reference to the original blocker ID) and Pending Resolution status (`BlockerRescoped`). Each unit's blocker is resolved only by explicit manager action (`resolutionType = BatchAdjustment`). From the Primitives entry, any resulting unit may be marked as needing a decision (new blocker).
+
+**Reasoning:** Blockers both surface a disruption and escalate for a decision. Making the decision does not necessarily end the disruption, and the system cannot tell which continuing portion is satisfied — that is the manager's call. Supersedes the 2026-12-08 draft in which blockers could fall off on commit.
+
+**Receipt:**
+- `spec/batch_editor_spec.md` — § Blockers, BE-10
+
+---
+
+## Entry 43 — SO allocation soft-release when Purchase/Receive is skipped (2026-12-08/12)
+
+**Decision (owner, 2026-12-08/12):** When a WO's Purchase/Receive steps become Skipped (stage override, join, or inference) while it holds an allocation on a not-fully-received supply order line, the allocation is soft-released (`releasedAt`, `releasedByUserId`, `releaseNote`) — the Entry 25 mechanism. Supply order line quantity is unchanged.
+
+**Reasoning:** Otherwise Receiving would distribute incoming quantity to a WO that no longer needs it, shorting members that do. Reducing the order with the vendor is a Purchasing decision, not a side effect of reshaping.
+
+**Receipt:**
+- `spec/batch_editor_spec.md` — § Supply Order Allocations, BE-11
+
+---
+
+## Entry 44 — Planned quantity per unit; overage prefill stays on the source batch (2026-12-08/12)
+
+**Decision (owner, 2026-12-08/12):** Planned is editable on every resulting unit, planned ≥ demand, no cross-unit conservation (consistent with WS-6). A removed WO is prefilled planned = its demand; the overage stays with the source batch (30/35, WO-A (10) leaves → batch 20/25, WO-A 10/10). Once work has started, planned never validates coverage.
+
+**Reasoning:** No-conservation matches Split (WS-6). The spec states the prefill without rationale; inferred: the overage was planned for the batch's run, so it stays with the batch unless the manager moves it.
+
+**Receipt:**
+- `spec/batch_editor_spec.md` — § Planned Quantity, BE-9
+
+---
+
+## Entry 45 — Shared join rule and coverage table (2026-12-08/12)
+
+**Decision (owner, 2026-12-08/12):** One join-eligibility function governs every addition of a WO to an existing Production Row — new work in the Batching Lens and WIP moves in the Batch Editor. A joiner must match host PartID, routing template, step index and step state; combined good quantity ≥ combined demand. Coverage source by host position: no purchasing → none needed (Case 1); Purchase/Receive, not Stock Cut → supply order line quantity, joiner gets its own `SupplyOrderLineAllocation` from unallocated quantity, refused if insufficient (Case 2); any step after Receive with recorded quantity → most recent completed step's good quantity (Case 2). New work joining mid-flight gets prior steps Skipped (inferred).
+
+**Reasoning:** Two join paths with separate rules would drift. Using supply order line quantity for purchased parts gives a real count where `CompletedQty` alone did not (OD-5's headroom concern), and per-joiner allocation keeps Receiving distribution correct.
+
+**Receipt:**
+- `spec/batch_editor_spec.md` — § Join Rule, BE-7
+- `spec/batching_lens_spec.md` — § Quantity Rules rewritten
+
+---
+
+## Entry 46 — Case 3 narrowed to Stock Cut with a Ready limit (2026-12-08/12)
+
+**Decision (owner, 2026-12-08/12):** Case 3 (unverifiable coverage, manager confirms a prompt) applies only to Stock Cut parts (`ProcurementCategory.categoryCode = "PO"`) with no completed quantity recorded on any step after Receive and the first process step at most Ready. Stock Cut with first process step Started and no count recorded is not joinable until a count is recorded.
+
+**Reasoning:** For non-Stock-Cut parts the supply order line now supplies a real count (Entry 45), so the unverifiable case shrinks to stock-cut material ordered or on hand but not yet cut. The spec gives no rationale for the Started limit; inferred: once cutting has begun without a count, the remaining material can no longer be judged by a prompt. Answers OD-5's re-derivation question.
+
+**Receipt:**
+- `spec/batch_editor_spec.md` — Join Rule table, BE-8
+- `spec/batching_lens_spec.md` — Case 3
+- `OPEN_DECISIONS.md` — OD-5 narrowed
+
+---
+
+## Entry 47 — Assembly batch scope in the Batch Editor (Rev 1) (2026-12-12)
+
+**Decision (owner, 2026-12-12):** Assembly members may be removed or joined at the batch's current state only. Split shortfall and stage override are unavailable for Assembly members (Split excludes Assemblies, WS-8). A WO may not join a Started assembly batch (Workstream 4).
+
+**Reasoning:** Assembly splits and stage moves carry child-WO implications deferred to Rev 2 (wo_split_spec Rev 2 Backlog). Joining a Started assembly batch would admit a member with unready components (Entry 13).
+
+**Receipt:**
+- `spec/batch_editor_spec.md` — § Assembly Batches, § Join Rule
+
+---

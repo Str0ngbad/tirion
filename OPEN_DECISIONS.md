@@ -81,27 +81,25 @@ marked resolved and removed.
 
 ---
 
-## OD-6 — Batch Adjustment Workspace definition ✅ RESOLVED
+## OD-5 — Batching Open Row Case 3 re-derivation — narrowed (residual: category scope)
 
-- **Resolved:** 2026-12-06 — DECISION_LOG Entry 20.
-- **Decision location:** `DECISION_LOG.md` Entry 20 — Batch Adjustment Workspace is the
-  active-batch editing surface (unified batch editing); `batch_editor_spec.md` owed before
-  WS3 Prompt 8; `return_to_stock_detail_spec.md` owed before WS3 Prompt 6.
-- **Build gate:** See `BUILD_ALIGNMENT.md` — "Spec owed before WS3 prompts."
-
----
-
-## OD-5 — Batching Open Row Case 3 re-derivation
-
-- **Trigger:** Start of the Phase 9 Batching Open Row validation workstream (workstream 4 of 6 per BUILD_ROADMAP.md Phase 9). Must be resolved before that build begins — do NOT start the workstream before this decision is made.
-- **What's being decided:** Whether Open Production Row Case 3 ("activity started, CompletedQty null") still exists as a valid production state under the current HR9-removed, uniform CompletedQty model; and if not, whether Case 2 headroom on purchased rows is effectively ~0 under the 1:1 SO-line constraint.
-- **Context:** Case 3 was written before HR9 removal (DEVIATIONS.md 2026-07-08). Under uniform CompletedQty, Purchase completion writes `completedQty` = ordered quantity as coverage. This means:
-  - A row that was "activity started, CompletedQty null" (Case 3) may no longer exist — Purchase completion always writes a non-null CompletedQty.
-  - Case 2 headroom on purchased rows may be ~0 under the 1:1 SO-line constraint (each line maps to exactly one standalone WO or one batch, so there is no headroom from multiple partial allocations).
-  - The batching_lens_spec Case 1/2/3 logic must be re-derived against the current schema and service behavior before the headroom-enforcement code is written.
-- **What's already true:** The UI renders Open rows and shows headroom, but chip-drop acceptance onto Open rows is not yet enforced. The `effectivePlanned()` helper and `plannedQuantity` are stable.
-- **Why deferred to its trigger:** Re-deriving requires examining the actual production state data (or tracing service code) against the current HR9-removed state model. This work must precede the build, not happen during it.
-- **Workstream 4 constraint (2026-12-05):** Adding a WO to an Open Assembly batch whose first step is already Started or Complete would admit a member with unready components into an in-progress batch, violating DECISION_LOG Entry 13 (batch moves as a unit). Open Row validation must reject or route this case. This constraint is a hard precondition for Workstream 4 — the validation logic cannot be written until OD-5's Case 1/2/3 re-derivation is complete, since the rejection predicate depends on knowing which production states are live.
+- **Mostly resolved 2026-12-12** by `spec/batch_editor_spec.md` § Join Rule (BE-7, BE-8)
+  — DECISION_LOG Entries 45, 46, 47. Settled there:
+  - Case 3 survives only for Stock Cut parts with no completed quantity past Receive and
+    the first process step at most Ready; Stock Cut with first process step Started and no
+    count is not joinable.
+  - Purchased rows (not Stock Cut) at Purchase/Receive use supply order line quantity for
+    coverage; the joiner gets its own `SupplyOrderLineAllocation` from unallocated quantity
+    (headroom = unallocated line quantity), refused if insufficient.
+  - Workstream 4 assembly constraint: a WO may not join a Started assembly batch.
+- **Still open — Case 3 category scope:** procurement type is not a schema enum; it is the
+  `ProcurementCategory` lookup, seeded with `PO` / "Stock Cut" ("Cut in-house from raw stock
+  material") and `SM` / "Sheet Metal" ("Sheet metal stock cut or formed in-house"). The spec
+  names Stock Cut only. Decide whether `SM` parts also take Case 3, and whether the predicate
+  keys on `categoryCode = "PO"` or a category attribute.
+- **Trigger:** Before the shared join function is built (Phase 9 Workstream 4 / Batch Editor
+  build). `batch_editor_spec.md` § Open Items names OD-5 as the venue for further Case 3
+  refinement.
 
 ---
 
