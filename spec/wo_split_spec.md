@@ -55,7 +55,12 @@ A WO is NOT eligible for Split when:
   (Supersedes earlier Blocker-first rule; see DECISION_LOG Entry 37 / DEVIATIONS.md.)
 - WOStatus = `Cancelled` — terminal state.
 - WO is an Assembly (`partType = Assembly`) — see Rev 2 Backlog.
-- WO is a member of a Batch — manager must unbatch first via Batch Editor.
+- WO is a member of a Batch — standalone Split refuses batched WOs; manager
+  must unbatch first via the Batch Editor (`batch_editor_spec.md`).
+  **Exception (BE-6):** inside the Batch Editor, Split is available on batched
+  members as **Split shortfall** — a member allocated less good quantity than
+  its demand splits the difference off as a new WO (start step per WS-10).
+  This is the only path to split a batched WO.
 
 When eligibility fails, the Split action surfaces an explanatory message
 indicating which condition blocks the action and (where applicable) the path
@@ -361,7 +366,7 @@ situation requiring split, they escalate to a Manager.
 | ~~WS-5~~ | ~~New WO CompletedQty + Adjusted CompletedQty on Original = Original pre-split CompletedQty~~ — **superseded (Entry 37)**: new WO starts with completedQty = 0; no conservation rule enforced |
 | WS-6 | Both WOs: Planned Quantity ≥ Demand (no conservation rule for PQ across split) |
 | WS-7 | Note required for split commit |
-| WS-8 | Split is blocked on Unreleased, Complete, Cancelled, Assembly, and Batched WOs |
+| WS-8 | Split is blocked on Unreleased, Complete, Cancelled, Assembly, and Batched WOs. Exception: batched members may be split inside the Batch Editor only (`batch_editor_spec.md` BE-6) |
 | WS-9 | Complete WOs are rejected; manager must Roll Back to Open first (via Routing Rollback) before splitting. Supersedes earlier rule requiring a Blocker first. |
 | WS-10 | New WO is Open with fresh routing progress. Manager chooses the start step (DECISION_LOG Entry 37); steps before chosen start step are Skipped (inferred); start step is Ready; later steps are Waiting. |
 | WS-11 | New WO inherits Definition Change Flags as copies; original retains its own flags |

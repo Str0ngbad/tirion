@@ -167,7 +167,8 @@ moved themselves in this lens. Only Unreleased+reviewed candidates can be moved
 Quantity Rules, or left standalone.
 
 Restructuring Open work (changing batch composition, splitting batches, etc.)
-uses the Batch Adjustment Workspace via the Blocker workflow, not this lens.
+uses the Batch Editor (`batch_editor_spec.md`) — reached from the batch detail
+panel or via the Blocker workflow — not this lens.
 
 **Draft behavior:**
 - All batch assignments and quantity changes are provisional until confirmed
@@ -397,28 +398,48 @@ the information needed to make grouping decisions.
 ## Adding a New WO to an Existing Active Production Row — Quantity Rules
 
 When a new WO is added to a Production Row that already has execution activity,
-the following rules apply:
+the following rules apply. **One shared join-eligibility function** governs every
+addition of a WO to an existing Production Row — new work in this lens and WIP
+moves in the Batch Editor (`batch_editor_spec.md` § Join Rule, BE-7). A joiner must
+match the host's PartID, routing template, step index and step state; new work
+joining mid-flight gets its prior steps Skipped (inferred) with an
+`InferredStepSkip` entry each. Coverage: after the join, combined good quantity must
+be ≥ combined demand, with good quantity sourced by host position as below.
+
+"Stock Cut" below means the Part's procurement category is Stock Cut
+(`ProcurementCategory.categoryCode = "PO"`, `categoryName = "Stock Cut"`).
 
 **Case 1 — No activity started (no purchasing submitted):**
 Both Demand Quantity and Planned Quantity increase automatically by the new
 member WO's demand. No prompt needed.
 
-**Case 2 — Activity started, CompletedQty recorded:**
-New total Demand Quantity must be ≤ CompletedQty already recorded. If covered,
-the WO is added and demand updates. If not covered, the addition is blocked —
-the system surfaces an inline message explaining the shortfall. The planner must
-resolve through other means (new WO, split via Blocker workflow, etc.).
+**Case 2 — Countable quantity exists:**
+Coverage is checked against a real quantity. If covered, the WO is added and
+demand updates. If not covered, the addition is blocked — the system surfaces an
+inline message explaining the shortfall. The planner must resolve through other
+means (new WO, Batch Editor, etc.). The coverage source is:
+- **Any step after Receive has recorded CompletedQty:** the most recent completed
+  step's recorded good quantity. New total Demand Quantity must be ≤ that quantity.
+- **Host at Purchase or Receive, procurement category not Stock Cut:** the supply
+  order line quantity (real units). The joiner receives its own
+  `SupplyOrderLineAllocation` for its demand, drawn from the line's unallocated
+  quantity. If unallocated quantity is insufficient, the join is refused.
 
-**Case 3 — Activity started, CompletedQty null (raw material case):**
-Purchasing activity exists but no discrete quantity confirmed — typically raw
-bar stock ordered but not yet cut. The system cannot validate coverage. The
-planner may proceed but must confirm a prompt: "Purchasing activity exists for
-this Production Row but no completed quantity has been recorded. Please verify
-the ordered material will cover the additional demand before confirming."
-This is a known Rev 1 blind spot resolved by Rev 2 material handling.
+**Case 3 — Stock Cut, no countable quantity yet (BE-8):**
+Applies only when the Part is Stock Cut, no completed quantity is recorded on any
+step after Receive, and the first process step is at most **Ready**. Material is
+ordered or on hand but not yet cut, so the system cannot validate coverage. The
+planner may proceed but must confirm a prompt: "No countable quantity exists yet
+for this stock-cut material. Verify the material will cover the additional demand
+before confirming." This is a known Rev 1 blind spot resolved by Rev 2 material
+handling.
+
+**Not joinable — Stock Cut, first process step Started, no count recorded:**
+The addition is refused until a count is recorded.
 
 **Hard rule:** Planned Quantity is never used to validate whether an addition
-is safe. Only CompletedQty is authoritative once work has started.
+is safe. Only recorded good quantity (or, for Case 2 at Purchase/Receive, supply
+order line quantity) is authoritative once work has started.
 
 ---
 
@@ -527,8 +548,8 @@ transaction:
 - Rows with toggles OFF remain in draft state for a future planning session
 
 **No recall after confirmation.** Once confirmed, Production Rows have WOStatus =
-Open and are in execution. Changes to Open WOs use the Batch Adjustment Workspace
-via the Blocker workflow, or other Project View primitives.
+Open and are in execution. Changes to Open WOs use the Batch Editor
+(`batch_editor_spec.md`), or other Project View primitives.
 
 ---
 
@@ -642,13 +663,14 @@ reference the batch flag via `parentFlagId`.
 
 **Batch flag visibility:** A batch with an open flag shows the yellow flag
 indicator on its row. Click the indicator to navigate to the Batch Editor batch
-flag resolution surface (separate workflow — see Batch Editor spec).
+flag resolution surface (separate workflow — see `batch_editor_spec.md`).
 
 **Resolution from this lens:**
 - Batch-level resolution (Dismiss or Accept Change) applies atomically to all
-  members. This happens in the Batch Editor, not directly in this lens
+  members. This happens in the Batch Editor (`batch_editor_spec.md`), not
+  directly in this lens
 - Per-member resolution requires removing the WO from the batch first via the
-  Batch Editor
+  Batch Editor (`batch_editor_spec.md`; removal clears `parentFlagId`, BATCH-6)
 
 **WO Split inheritance:** If a flagged WO is split via the WO Split primitive,
 both new WOs inherit copies of the original flag. The original flag is
@@ -659,7 +681,7 @@ to 1) while flags are open, the batch flag is auto-resolved with system note.
 Member flags' `parentFlagId` is cleared and they become individually resolvable.
 
 **Hard rule:** Per-member flag resolution is blocked while WO is in a batch.
-Manager must remove WO from batch first via Batch Editor.
+Manager must remove WO from batch first via Batch Editor (`batch_editor_spec.md`).
 
 ---
 
@@ -710,7 +732,7 @@ operational scope entirely.
 | BL-4 | When a new WO arrives that creates batch candidacy with a hidden singleton, both WOs surface in the active list together |
 | BL-5 | Batching Confirm transitions WOStatus from Unreleased to Open. This is the second gate; WOs cannot reach Open without passing through this gate (or via Fulfill from Stock direct to Complete) |
 | BL-6 | Confirmation is one-way — once a WO transitions to Open, it does not return to Unreleased |
-| BL-7 | Existing Open WOs are shown as context but not editable in this lens. Restructuring uses Batch Adjustment Workspace |
+| BL-7 | Existing Open WOs are shown as context but not editable in this lens. Restructuring uses the Batch Editor (`batch_editor_spec.md`) |
 | BL-8 | Batch Demand, Priority, and Due Date derive from non-Cancelled members only |
 | BL-9 | Cancelled WOs are not visible in this lens, even via "Show Hidden Singletons" |
 | BL-10 | Per-member Definition Change Flag resolution is blocked while WO is in a batch — manager must remove from batch first |
@@ -785,14 +807,12 @@ operational scope entirely.
   does not transition WOStatus
 - **Schema:** confirm `WorkOrder.stockFulfillmentReviewedAt` field; confirm WOStatus
   transitions documented (Unreleased → Open at Batching Confirm)
-- **Batch Editor / Batch Adjustment Workspace spec:** confirm batch flag resolution
-  surface; confirm member removal workflow for per-member flag resolution.
-  **Review for interaction-model consistency with this lens** — the chip-based
-  Composition Column model defined here should be reused in the Batch Adjustment
-  Workspace where appropriate, so the planner's mental model is consistent
-  across both surfaces. Specifically, evaluate whether chip-based composition,
-  bright-blue draft signaling, and aggressive ineligibility greying apply
-  cleanly to Batch Adjustment workflows
+- **Batch Editor spec (`batch_editor_spec.md`, unifies the Batch Adjustment
+  Workspace):** interaction-model reuse resolved (§ Draft Model reuses the
+  Composition Column chips, bright-blue draft signaling and ineligibility greying);
+  member removal for per-member flag resolution resolved (§ Dissolution and Flags,
+  BATCH-6). Still to confirm: the batch-level flag resolution surface (Dismiss /
+  Accept Change), which `batch_editor_spec.md` does not define
 - **Detail Panel spec:** confirm side panel for batch context includes batch flag
   section when applicable
 - **Operations Lens / execution lenses:** confirm visibility filter (WOStatus = Open
