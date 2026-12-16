@@ -262,8 +262,10 @@ sort by Priority. Decimal priority gets its first end-to-end exercise in Operati
   Entry 20). Must exist and be reviewed before WS3 Prompt 8 begins.
 - **Provenance:** DECISION_LOG Entry 20 (OD-6 resolution); BUILD_ALIGNMENT note in
   DECISION_LOG appended 2026-12-06.
-- **Status:** Spec not yet written. Gate: do not start WS3 Prompt 8 until spec exists
-  and is reviewed.
+- **Status:** **Gate met (decision side, 2026-12-16).** `spec/batch_editor_spec.md`
+  written and owner-approved (2026-12-12); OD-6 and OD-5 resolved — DECISION_LOG
+  Entries 38–49 (Entry 38 supersedes Entry 20's blocked-batch-only entry). WS3
+  Prompt 8 may proceed; the Batch Editor build itself remains owed.
 
 ### return_to_stock_detail_spec — Return to Stock detail spec (owed before WS3 Prompt 6)
 
