@@ -81,28 +81,6 @@ marked resolved and removed.
 
 ---
 
-## OD-5 — Batching Open Row Case 3 re-derivation — narrowed (residual: category scope)
-
-- **Mostly resolved 2026-12-12** by `spec/batch_editor_spec.md` § Join Rule (BE-7, BE-8)
-  — DECISION_LOG Entries 45, 46, 47. Settled there:
-  - Case 3 survives only for Stock Cut parts with no completed quantity past Receive and
-    the first process step at most Ready; Stock Cut with first process step Started and no
-    count is not joinable.
-  - Purchased rows (not Stock Cut) at Purchase/Receive use supply order line quantity for
-    coverage; the joiner gets its own `SupplyOrderLineAllocation` from unallocated quantity
-    (headroom = unallocated line quantity), refused if insufficient.
-  - Workstream 4 assembly constraint: a WO may not join a Started assembly batch.
-- **Still open — Case 3 category scope:** procurement type is not a schema enum; it is the
-  `ProcurementCategory` lookup, seeded with `PO` / "Stock Cut" ("Cut in-house from raw stock
-  material") and `SM` / "Sheet Metal" ("Sheet metal stock cut or formed in-house"). The spec
-  names Stock Cut only. Decide whether `SM` parts also take Case 3, and whether the predicate
-  keys on `categoryCode = "PO"` or a category attribute.
-- **Trigger:** Before the shared join function is built (Phase 9 Workstream 4 / Batch Editor
-  build). `batch_editor_spec.md` § Open Items names OD-5 as the venue for further Case 3
-  refinement.
-
----
-
 ## OD-7 — Anchor Step Filter Design in Project View
 
 - **Trigger:** Cycle 2c-2b — after anchor alignment (Cycle 2c-2a) is built

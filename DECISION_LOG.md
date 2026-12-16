@@ -689,3 +689,28 @@ Receipt (addendum):
 - `spec/batch_editor_spec.md` — § Assembly Batches, § Join Rule
 
 ---
+
+## Entry 48 — Sheet Metal excluded from Case 3 (2026-12-16)
+
+**Decision (owner, 2026-12-16):** Case 3 is Stock Cut only (`ProcurementCategory.categoryCode = "PO"`). Sheet Metal (`SM`) is ordered in countable units, so at Purchase/Receive it uses supply order line coverage like any other non-Stock-Cut part. Resolves the residual OD-5 question.
+
+**Reasoning:** Sheet Metal's seed description ("stock cut or formed in-house") raised the question, but its ordered units are countable, so coverage can be verified from the supply order line; only Stock Cut lacks a count until cutting.
+
+**Receipt:**
+- `spec/batch_editor_spec.md` — BE-8
+- `spec/batching_lens_spec.md` — § Quantity Rules; actionability filter; BL-12
+- `OPEN_DECISIONS.md` — OD-5 graduated
+
+---
+
+## Entry 49 — Batch Definition Change Flags resolved from the batch detail panel (2026-12-16)
+
+**Decision (owner, 2026-12-16):** Batch flags are resolved from the batch's detail panel Definition Flags section (`detail_panel_spec.md` § Pending Definition Changes) — Dismiss / Accept Change applied atomically to all members (BATCH-2). The Batch Editor does not resolve flags; its role is member removal so a member's flag can be resolved individually (BATCH-3, BATCH-6).
+
+**Reasoning:** Flag resolution is a single atomic action on an existing entity, not a reshape, so it belongs where flags are already shown rather than in a draft workspace. Fills the gap left open in `batching_lens_spec.md` (batch flag resolution surface not defined by `batch_editor_spec.md`).
+
+**Receipt:**
+- `spec/batch_editor_spec.md` — § Dissolution and Flags
+- `spec/definition_change_flag_spec.md`, `spec/batching_lens_spec.md`, `spec/detail_panel_spec.md`, `spec/terminology_lock.md` — repointed
+
+---

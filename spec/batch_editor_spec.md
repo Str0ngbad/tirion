@@ -255,8 +255,8 @@ Assemblies, WS-8). Owner-confirmed 2026-12-12.
 
 ## Open Items
 
-- **Join to an existing batch from this editor** shares the Batching Lens function; OD-5
-  remains the venue for any further Case 3 refinement.
+- **Join to an existing batch from this editor** shares the Batching Lens function. Case 3
+  scope is settled (OD-5 resolved — DECISION_LOG Entries 46, 48); no open items remain.
 
 ## Reconciliation Required on Adoption
 
