@@ -699,7 +699,8 @@ enum ResolutionType {
 - Work does not proceed in Pending Resolution. The blocked entity remains Blocked.
 - Resolution requires a `resolutionNote`. No silent resolution.
 - `resolutionType = WOSplit` is the Manager/Admin recovery action that splits the
-  blocked WO into two records. The split workflow lives in the Batch Editor.
+  blocked WO into two records. The split workflow is `wo_split_spec.md`; on batched
+  members it is available only inside the Batch Editor (`batch_editor_spec.md`, BE-6).
 - All blocker creation, state transitions, and resolution events write to AuditLog.
 
 ---
@@ -1062,6 +1063,10 @@ model AuditAction {
 | RoutingResetByFlagResolution | WO | All WO steps regenerated from current routing template via Accept Change resolution |
 | WOAttributeUpdatedByFlagResolution | WO | WO field updated to current Library value via Accept Change resolution |
 | BOMComponentAddedViaFlagResolution | WO | New child WO subtree generated under parent Assembly via Component Added Accept Change resolution |
+
+Batch Adjustment Workspace (the `BatchAdjustment` description above, matching
+`prisma/seed.ts`) is defined in `batch_editor_spec.md` — one workspace with the Batch
+Editor.
 
 ---
 

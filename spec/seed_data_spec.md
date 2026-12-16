@@ -242,6 +242,10 @@ via row inserts, not schema migrations. The full Rev 1 seed list:
 | BatchAdjustment | Batch | WO membership reshaped via Batch Adjustment Workspace |
 | BatchMemberRemovedForFlagResolution | Batch | WO removed from batch to enable per-member flag resolution |
 
+Batch Adjustment Workspace (the `BatchAdjustment` description above, matching
+`prisma/seed.ts`) is defined in `batch_editor_spec.md` — one workspace with the Batch
+Editor.
+
 ### Blocker Actions
 | actionName | category | description |
 |------------|----------|-------------|

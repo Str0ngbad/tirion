@@ -1,7 +1,6 @@
 # Tirion — Batch Editor Spec
 
-**Status:** Draft for owner review (2026-12-08; revised 2026-12-12 — blockers never
-fall off automatically; short members may stay blocked; assembly scope confirmed)
+**Status:** Approved (owner, 2026-12-12)
 **Supersedes:** `blocker_spec.md` § Batch Adjustment Workspace (Core Design Decisions,
 Interaction Model, Workspace Layout, Validation) — that section is reduced to a pointer
 to this spec. Unifies the Batch Adjustment Workspace with the Batch Editor (OD-6).
@@ -199,6 +198,12 @@ never falls off automatically.**
 - Definition Change Flags: removal clears the member flag's `parentFlagId` (BATCH-6);
   dissolution auto-resolves the batch flag (BATCH-5).
 
+**Definition Change Flags — where they are resolved.** Batch flags are resolved from the
+batch's detail panel Definition Flags section (`detail_panel_spec.md` § Pending Definition
+Changes): Dismiss / Accept Change applies atomically to all members (BATCH-2). The Batch
+Editor does not resolve flags; its role is member removal, so a member's flag can be
+resolved individually (BATCH-3, BATCH-6).
+
 ---
 
 ## Confirmation
@@ -234,7 +239,7 @@ missing (e.g., member removed from / joined to batch) to the AuditAction seed.
 | BE-5 | A member allocated below demand may split its shortfall, be removed, or stay short under a blocker; a source batch with any short remaining member stays held |
 | BE-6 | Split is available on batched members inside the editor only |
 | BE-7 | Joins use the shared join rule: same PartID, routing, step index and state; combined good quantity ≥ combined demand, sourced per the Join Rule table |
-| BE-8 | Case 3 applies only to Stock Cut parts with no completed quantity past Receive and the first process step at most Ready |
+| BE-8 | Case 3 applies only to Stock Cut parts (`ProcurementCategory` `PO`) with no completed quantity past Receive and the first process step at most Ready. Sheet Metal (`SM`) is ordered in countable units and is not Case 3: at Purchase/Receive it uses supply order line coverage |
 | BE-9 | Planned editable per unit, ≥ demand, no cross-unit conservation; prefill keeps overage on the source batch |
 | BE-10 | A blocker never falls off automatically: it stays on the source batch and follows each removed member (rescoped via createBlockerInTx, status and note carried); each unit's blocker is resolved only by explicit manager action. From Primitives entry, any unit may be marked as needing a decision |
 | BE-11 | Skipping Purchase/Receive while allocated to an unreceived line soft-releases the allocation; SO line quantity unchanged |

@@ -454,10 +454,6 @@ These should be added to `schema.md` AuditAction seed table.
 - **Assembly WO Split** — Splitting an Assembly mid-flight requires handling
   child WO implications (re-allocation? auto-generation of child WOs for the
   new Assembly?). Out of scope for Rev 1
-- **Add WIP WO to Existing Batch** — currently batched WOs are formed only
-  via Batching Lens Confirm or Batch Editor restructuring. Allowing a WIP
-  WO (post-Batching-Confirm) to join an existing batch would smooth some
-  workflows but adds complexity. Worth considering as a Rev 2 enhancement
 - **SupplyOrderLineAllocation splitting** — Rev 1 allocations stay attached
   to the original WO. Rev 2 material handling improvements may include
   proportional or user-specified splitting of allocations

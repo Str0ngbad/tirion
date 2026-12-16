@@ -776,10 +776,10 @@ The members continue to occupy their actual positions in the row list.
 ### Batch Manipulation
 
 Project View does not host batch manipulation actions (Split, Merge,
-Create, Remove). These live in Batch Editor. The side panel's Batch
-Context section shows batch context inline; an "Open in Batch Editor"
-navigation link is deferred pending OD-6 (no Batch Editor surface exists
-in Rev 1 yet — destination TBD).
+Create, Remove). These live in the Batch Editor (`batch_editor_spec.md`).
+The side panel's Batch Context section shows batch context inline; the "Open in
+Batch Editor" navigation link targets the Batch Editor (OD-6 resolved by
+`batch_editor_spec.md`; the Batch Editor surface is not yet built).
 
 ---
 
@@ -863,7 +863,7 @@ area or a settings panel that persists user defaults.
 | Skip-and-Fulfill recovery | — | — | ✓ | ✓ |
 | Return to Stock (Primitive 3) | — | — | ✓ | ✓ |
 | Open side panel for any WO | — | ✓ | ✓ | ✓ |
-| Navigate to Batch Editor / Part Form / process lenses | — | ✓ | ✓ | ✓ |
+| Navigate to Batch Editor (`batch_editor_spec.md`) / Part Form / process lenses | — | ✓ | ✓ | ✓ |
 
 Lead has read-and-navigate access. Manager and Admin have full edit
 access. Operator does not access Project View.
@@ -912,7 +912,7 @@ consolidated reference for what Project View triggers.
 | PV-12 | Return to Stock (Primitive 3) on an Assembly that was Stock-Fulfilled with cascade triggers atomic cascade reverse — descendants un-Skip and return to Open + Purchase Waiting (Path D) |
 | PV-13 | Skip-and-Fulfill is a manager recovery action available only in Project View, not in execution lenses |
 | PV-13a | Skip-and-Fulfill on an Assembly is blocked if any descendant WO in the same Project is in Complete state (via any path). Error message lists blocking descendant WO IDs and references the Return-to-Stock recovery path |
-| PV-14 | Project View does not host batch manipulation. The **B** marker button immediately right of the Project tag (visible when a WO has `batchId` set) click reveals batch context (side panel + inline expansion); structural batch changes navigate to Batch Editor. There is no separate Batch column |
+| PV-14 | Project View does not host batch manipulation. The **B** marker button immediately right of the Project tag (visible when a WO has `batchId` set) click reveals batch context (side panel + inline expansion); structural batch changes navigate to Batch Editor (`batch_editor_spec.md`). There is no separate Batch column |
 | PV-15 | Inline batch member expansion shows context only; member rows continue to occupy their actual positions in the BOM-organized row list |
 | PV-16 | Project metadata edits (Name, Customer, Notes, Due Date) are NOT made in Project View. They live in Project Creation View |
 | PV-17 | Project archival is NOT initiated from Project View. It lives in Project Creation View |
@@ -1012,7 +1012,7 @@ during the post-Stage-7 reconciliation pass:
   trees, collapse indents)
 
 **Batch context:**
-- **Batch Editor spec:** Confirm "Open in Batch Editor" link from side
+- **Batch Editor spec (`batch_editor_spec.md`):** Confirm "Open in Batch Editor" link from side
   panel batch context routes correctly
 - **Inline batch member expansion:** confirm consistent behavior with
   Stock Fulfillment View's analogous pattern

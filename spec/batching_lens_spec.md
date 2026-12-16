@@ -407,7 +407,10 @@ joining mid-flight gets its prior steps Skipped (inferred) with an
 be ≥ combined demand, with good quantity sourced by host position as below.
 
 "Stock Cut" below means the Part's procurement category is Stock Cut
-(`ProcurementCategory.categoryCode = "PO"`, `categoryName = "Stock Cut"`).
+(`ProcurementCategory.categoryCode = "PO"`, `categoryName = "Stock Cut"`). Case 3 is
+Stock Cut only. Sheet Metal (`categoryCode = "SM"`) is ordered in countable units, so it
+is not Case 3: at Purchase/Receive it uses supply order line coverage like any other
+non-Stock-Cut part (BE-8).
 
 **Case 1 — No activity started (no purchasing submitted):**
 Both Demand Quantity and Planned Quantity increase automatically by the new
@@ -426,7 +429,7 @@ means (new WO, Batch Editor, etc.). The coverage source is:
   quantity. If unallocated quantity is insufficient, the join is refused.
 
 **Case 3 — Stock Cut, no countable quantity yet (BE-8):**
-Applies only when the Part is Stock Cut, no completed quantity is recorded on any
+Applies only when the Part is Stock Cut (`PO`; not Sheet Metal), no completed quantity is recorded on any
 step after Receive, and the first process step is at most **Ready**. Material is
 ordered or on hand but not yet cut, so the system cannot validate coverage. The
 planner may proceed but must confirm a prompt: "No countable quantity exists yet
@@ -619,19 +622,27 @@ they qualify as actionable for the current candidate set.
 An Open Production Row is **actionable** when ANY of the following is true:
 1. It has no started steps AND no purchasing activity recorded — meaning it's
    a valid add-target per Case 1 of the Quantity Rules (no coverage check needed)
-2. Its active step has `CompletedQty IS NOT NULL` AND
-   `(CompletedQty − sum of non-Cancelled member Demand) ≥ minimum candidate
-   Demand for the same PartID` — meaning it has sufficient headroom for at
-   least one current Unreleased+reviewed candidate per Case 2
-3. Its active step has `CompletedQty IS NULL` AND purchasing activity exists
-   — Case 3 territory, treated as actionable because the planner may verify
-   coverage manually
+2. It has a countable coverage source per Case 2 AND `headroom ≥ minimum
+   candidate Demand for the same PartID` — meaning it has sufficient headroom
+   for at least one current Unreleased+reviewed candidate. Headroom is:
+   - when any step after Receive has recorded CompletedQty: the most recent
+     completed step's recorded good quantity − sum of non-Cancelled member
+     Demand; or
+   - for parts that are not Stock Cut (including Sheet Metal) at Purchase or
+     Receive: the supply order line's unallocated quantity (members' demand is
+     already allocated, so it is not subtracted again)
+3. It is Case 3 per BE-8 — the Part is Stock Cut (`PO`), no completed quantity
+   is recorded on any step after Receive, and the first process step is at most
+   Ready — treated as actionable because the planner may verify coverage
+   manually. A Stock Cut row whose first process step is Started with no count
+   recorded is not joinable and therefore not actionable
 
 An Open Production Row is **non-actionable** when:
-- It has process progress AND
-- `CompletedQty IS NOT NULL` (so headroom is calculable) AND
-- Available headroom is insufficient for any current Unreleased+reviewed
-  candidate's Demand for the same PartID
+- It has process progress or purchasing activity AND
+- It is not Case 3 AND
+- Either it is not joinable (Stock Cut, first process step Started, no count),
+  or available headroom from its Case 2 coverage source is insufficient for any
+  current Unreleased+reviewed candidate's Demand for the same PartID
 
 When the filter is ON, non-actionable Open Production Rows are hidden. When
 OFF (the default), all Open Production Rows are shown for full PartID context.
@@ -662,13 +673,14 @@ the batch entity itself is flagged AND each member WO is flagged. Member flags
 reference the batch flag via `parentFlagId`.
 
 **Batch flag visibility:** A batch with an open flag shows the yellow flag
-indicator on its row. Click the indicator to navigate to the Batch Editor batch
-flag resolution surface (separate workflow — see `batch_editor_spec.md`).
+indicator on its row. Click the indicator to open the batch's detail panel, where
+the batch flag is resolved in its Definition Flags section (`detail_panel_spec.md`
+§ Pending Definition Changes).
 
 **Resolution from this lens:**
 - Batch-level resolution (Dismiss or Accept Change) applies atomically to all
-  members. This happens in the Batch Editor (`batch_editor_spec.md`), not
-  directly in this lens
+  members. This happens in the batch's detail panel (Definition Flags section,
+  BATCH-2), not directly in this lens
 - Per-member resolution requires removing the WO from the batch first via the
   Batch Editor (`batch_editor_spec.md`; removal clears `parentFlagId`, BATCH-6)
 
@@ -737,7 +749,7 @@ operational scope entirely.
 | BL-9 | Cancelled WOs are not visible in this lens, even via "Show Hidden Singletons" |
 | BL-10 | Per-member Definition Change Flag resolution is blocked while WO is in a batch — manager must remove from batch first |
 | BL-11 | Batch dissolution mid-flag auto-resolves the batch flag and frees member flags for individual resolution |
-| BL-12 | The "Show Only Actionable Production Rows" filter hides Open Production Rows where the row has process progress AND insufficient CompletedQty headroom for any current Unreleased+reviewed candidate's Demand |
+| BL-12 | The "Show Only Actionable Production Rows" filter hides Open Production Rows that have activity, are not Case 3 (Stock Cut, no count past Receive, first process step at most Ready — BE-8), and either are not joinable or lack headroom for any current Unreleased+reviewed candidate's Demand. Headroom comes from the most recent completed step's good quantity past Receive, or — for non-Stock-Cut parts at Purchase/Receive — the supply order line's unallocated quantity |
 | BL-13 | The Composition Column (Column A) is the planner's working canvas. Each row's cell contains chips representing draft membership |
 | BL-14 | Open rows have empty Composition Column cells by default. Their existing Open batch members are NOT shown as chips and cannot be moved here |
 | BL-15 | Two or more chips in one Composition Column cell places the host row in draft batch state. Display values recompute and signal in bright blue |
@@ -811,8 +823,8 @@ operational scope entirely.
   Workspace):** interaction-model reuse resolved (§ Draft Model reuses the
   Composition Column chips, bright-blue draft signaling and ineligibility greying);
   member removal for per-member flag resolution resolved (§ Dissolution and Flags,
-  BATCH-6). Still to confirm: the batch-level flag resolution surface (Dismiss /
-  Accept Change), which `batch_editor_spec.md` does not define
+  BATCH-6). Batch-level flag resolution surface resolved: the batch's detail panel
+  Definition Flags section (owner, 2026-12-16)
 - **Detail Panel spec:** confirm side panel for batch context includes batch flag
   section when applicable
 - **Operations Lens / execution lenses:** confirm visibility filter (WOStatus = Open

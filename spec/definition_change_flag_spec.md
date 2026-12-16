@@ -222,18 +222,20 @@ A batched WO with an open flag shows the yellow flag indicator on its
 row in all the same surfaces as solo WOs. The hover/click behavior
 includes context that the flag is batch-shared:
 - Hover tooltip: "Batched flag — N members affected. Resolve at batch
-  level via Batch Editor"
+  level from the batch's detail panel"
 - Side panel section identifies the batch context and offers a "Open
   Batch in Batch Editor" link
 
 The Batch entity itself shows the flag indicator wherever batches are
 displayed (Batch Editor, batched-row presentations in execution lenses,
-etc.). Click navigates to the batch flag resolution surface.
+etc.). Click opens the batch's detail panel, where the batch flag is resolved.
 
-"Batch Editor" throughout this spec refers to `batch_editor_spec.md` (which
-unifies the Batch Adjustment Workspace). Member removal there clears the member
-flag's `parentFlagId` (BATCH-6); dissolution auto-resolves the batch flag
-(BATCH-5).
+**Where batch flags are resolved:** the batch's detail panel Definition Flags
+section (`detail_panel_spec.md` § Pending Definition Changes) — Dismiss / Accept
+Change applied atomically to all members (BATCH-2). "Batch Editor" throughout this
+spec refers to `batch_editor_spec.md` (which unifies the Batch Adjustment
+Workspace); its role here is member removal for per-member resolution (BATCH-3,
+BATCH-6). Dissolution auto-resolves the batch flag (BATCH-5).
 
 ### Hard Rules — Batch Propagation
 
