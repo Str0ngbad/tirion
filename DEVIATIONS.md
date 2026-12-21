@@ -3884,6 +3884,8 @@ batch tests updated to assert the record instead of the lead member's step.
 
 ## 2026-12-21 — Distribution rollback caps batch count at demand; overage stays in stock
 
+> **Partly superseded by 4211038 (Entry 51 addendum D3):** the cap now applies whenever a rollback reopens a Complete Distribution step, not only when Distribution is the target; "rolling back to an earlier step is unchanged" below no longer holds.
+
 **Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
 **Spec section:** spec/schema.md
 **Discovered by:** 42114e9 reviewer finding R3 [Medium]; owner decision 2026-12-21
