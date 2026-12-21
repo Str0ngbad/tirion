@@ -145,43 +145,57 @@ export function latestCountedBefore(
   return best;
 }
 
-export type HeldPartialTransfer = {
+export type BatchCountTransfer = {
   workOrderStepId: number;
   stepIndex: number;
+  prevCompletedQty: string | null;
   goodQty: string;
   scrapQty: string;
 };
 
 /**
  * Batch dissolution (Cancel, Return-to-Stock, Skip-and-Fulfill): before the batch row is
- * deleted (its records cascade away), copy a held batch partial onto the surviving WO's
- * Blocked step — the standalone convention, where a held partial lives on the step.
- * Returns what was transferred (for the BatchDissolved audit payload), or null when the
- * survivor has no Blocked step or the batch has no record at that step.
+ * deleted (its records cascade away), copy EVERY recorded batch count onto the surviving
+ * WO's step at the same index — completedQty/scrapQty = the record's goodQty/scrapQty,
+ * uncapped. The physical parts follow the surviving unit; any excess over its demand
+ * becomes overage at Distribution. This also carries a held partial (the Blocked step's
+ * record) and a below-demand count left by Correct Qty on an earlier step
+ * (consultant decision D2, 2026-12-21). Returns the transfers for the BatchDissolved
+ * audit payload.
  */
-export async function transferHeldPartialToSurvivor(
+export async function transferBatchCountsToSurvivor(
   tx: Prisma.TransactionClient,
   batchId: number,
   survivorWoId: number,
-): Promise<HeldPartialTransfer | null> {
-  const blockedStep = await tx.workOrderStep.findFirst({
-    where: { workOrderId: survivorWoId, state: "Blocked" },
+): Promise<BatchCountTransfer[]> {
+  const records = await tx.productionBatchStepRecord.findMany({
+    where: { batchId },
     orderBy: { stepIndex: "asc" },
-    select: { workOrderStepId: true, stepIndex: true },
+    select: { stepIndex: true, goodQty: true, scrapQty: true },
   });
-  if (!blockedStep) return null;
-  const held = await getBatchStepCount(tx, batchId, blockedStep.stepIndex);
-  if (!held) return null;
-  await tx.workOrderStep.update({
-    where: { workOrderStepId: blockedStep.workOrderStepId },
-    data: { completedQty: held.goodQty, scrapQty: held.scrapQty },
+  if (records.length === 0) return [];
+  const steps = await tx.workOrderStep.findMany({
+    where: { workOrderId: survivorWoId, stepIndex: { in: records.map((r) => r.stepIndex) } },
+    select: { workOrderStepId: true, stepIndex: true, completedQty: true },
   });
-  return {
-    workOrderStepId: blockedStep.workOrderStepId,
-    stepIndex: blockedStep.stepIndex,
-    goodQty: held.goodQty.toString(),
-    scrapQty: held.scrapQty.toString(),
-  };
+  const byIndex = new Map(steps.map((s) => [s.stepIndex, s]));
+  const transfers: BatchCountTransfer[] = [];
+  for (const r of records) {
+    const step = byIndex.get(r.stepIndex);
+    if (!step) continue; // identical routing: every member has every index
+    await tx.workOrderStep.update({
+      where: { workOrderStepId: step.workOrderStepId },
+      data: { completedQty: r.goodQty, scrapQty: r.scrapQty },
+    });
+    transfers.push({
+      workOrderStepId: step.workOrderStepId,
+      stepIndex: r.stepIndex,
+      prevCompletedQty: step.completedQty?.toString() ?? null,
+      goodQty: r.goodQty.toString(),
+      scrapQty: r.scrapQty.toString(),
+    });
+  }
+  return transfers;
 }
 
 /**

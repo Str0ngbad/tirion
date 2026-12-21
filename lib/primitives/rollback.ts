@@ -179,11 +179,12 @@ export async function rollbackToStep(input: RollbackInput): Promise<RollbackResu
   });
   const reopenedCodes = new Set(stepDetails.map((s) => s.processType.processCode));
 
-  // Rolling back a Complete Distribution step itself (not an earlier step) detaches the
-  // overage it sent to stock: see the cap in the transaction (DECISION_LOG Entry 51).
-  const rollsBackCompleteDistribution =
-    targetStep.state === "Complete" &&
-    stepDetails.find((s) => s.workOrderStepId === targetStepId)?.processType.processCode === "DISTRIBUTION";
+  // Any rollback that reopens a Complete Distribution step (target = Distribution or an
+  // earlier step) detaches the overage it sent to stock: see the cap in the transaction
+  // (DECISION_LOG Entry 51 and addendum D3).
+  const codeByStepId = new Map(stepDetails.map((s) => [s.workOrderStepId, s.processType.processCode]));
+  const reopenedDistribution =
+    stepsToReset.find((s) => s.state === "Complete" && codeByStepId.get(s.workOrderStepId) === "DISTRIBUTION") ?? null;
 
   const reopensPurchase = reopenedCodes.has("PURCHASE");
   const reopensReceiveOnly = !reopensPurchase && reopenedCodes.has("RECEIVE");
@@ -284,43 +285,67 @@ export async function rollbackToStep(input: RollbackInput): Promise<RollbackResu
       ? await deleteBatchStepCountsFrom(tx, wo.batchId!, targetStep.stepIndex)
       : [];
 
-    // Distribution rollback (Entry 51): overage distribute() sent to stock stays in stock,
-    // detached from the WO/batch. Stock is NOT decremented. To prevent double counting on
-    // redistribute, cap the latest counted step before Distribution at current demand.
+    // Distribution reopened (Entry 51 + addendum): overage distribute() sent to stock stays
+    // in stock, detached from the WO/batch; stock is NOT decremented. To prevent double
+    // counting on redistribute, cap the latest counted step that survives this rollback
+    // (stepIndex < target) at current demand (D3). The audit states the amount actually sent
+    // to stock only where state records it — the batch's deleted Distribution record
+    // (goodQty − demand); a standalone Distribution step records demand, not produced, so
+    // there the audit states only the cap (D1).
     let overageDetached: {
       scope: string;
-      stepIndex: number;
-      countBefore: string;
-      countAfter: string;
-      detachedQty: string;
+      distributionStepIndex: number;
+      cappedStepIndex: number | null;
+      countBefore: string | null;
+      countAfter: string | null;
+      stockSentAtDistribution: string | null;
       message: string;
     } | null = null;
-    if (rollsBackCompleteDistribution) {
-      let capped: { stepIndex: number; countBefore: Prisma.Decimal; countAfter: Prisma.Decimal } | null = null;
+    if (reopenedDistribution) {
       const scope = isBatched ? `batch B-${wo.batchId}` : `WO-${workOrderId}`;
+      const demand = isBatched ? batchDemand! : wo.quantity;
+
+      let stockSent: Prisma.Decimal | null = null;
       if (isBatched) {
-        capped = await capLatestCountedBefore(tx, wo.batchId!, targetStep.stepIndex, batchDemand!);
-      } else {
-        const producing = wo.steps
-          .filter((s) => s.stepIndex < targetStep.stepIndex)
-          .sort((a, b) => b.stepIndex - a.stepIndex)[0];
-        if (producing?.completedQty && producing.completedQty.gt(wo.quantity)) {
-          await tx.workOrderStep.update({
-            where: { workOrderStepId: producing.workOrderStepId },
-            data: { completedQty: wo.quantity },
-          });
-          capped = { stepIndex: producing.stepIndex, countBefore: producing.completedQty, countAfter: wo.quantity };
+        const distRecord = deletedBatchStepCounts.find((c) => c.stepIndex === reopenedDistribution.stepIndex);
+        if (distRecord) {
+          const sent = new Prisma.Decimal(distRecord.goodQty).sub(demand);
+          stockSent = sent.gt(0) ? sent : new Prisma.Decimal(0);
         }
       }
-      if (capped) {
-        const detached = capped.countBefore.sub(capped.countAfter);
+
+      let capped: { stepIndex: number; countBefore: Prisma.Decimal; countAfter: Prisma.Decimal } | null = null;
+      if (isBatched) {
+        capped = await capLatestCountedBefore(tx, wo.batchId!, targetStep.stepIndex, demand);
+      } else {
+        const surviving = wo.steps
+          .filter((s) => s.stepIndex < targetStep.stepIndex && s.completedQty !== null)
+          .sort((a, b) => b.stepIndex - a.stepIndex)[0];
+        if (surviving && surviving.completedQty!.gt(demand)) {
+          await tx.workOrderStep.update({
+            where: { workOrderStepId: surviving.workOrderStepId },
+            data: { completedQty: demand },
+          });
+          capped = { stepIndex: surviving.stepIndex, countBefore: surviving.completedQty!, countAfter: demand };
+        }
+      }
+
+      if (capped || (stockSent && stockSent.gt(0))) {
+        const capText = capped
+          ? `count at step ${capped.stepIndex} capped ${capped.countBefore.toString()} → ${capped.countAfter.toString()}`
+          : "no count capped";
+        const stockText =
+          stockSent !== null
+            ? `${stockSent.toString()} units sent to stock at Distribution stay in stock, detached from ${scope}`
+            : `amount sent to stock is not recorded for ${scope}; stock unchanged`;
         overageDetached = {
           scope,
-          stepIndex: capped.stepIndex,
-          countBefore: capped.countBefore.toString(),
-          countAfter: capped.countAfter.toString(),
-          detachedQty: detached.toString(),
-          message: `${detached.toString()} units of overage left in stock, detached from ${scope}`,
+          distributionStepIndex: reopenedDistribution.stepIndex,
+          cappedStepIndex: capped?.stepIndex ?? null,
+          countBefore: capped?.countBefore.toString() ?? null,
+          countAfter: capped?.countAfter.toString() ?? null,
+          stockSentAtDistribution: stockSent?.toString() ?? null,
+          message: `${stockText}; ${capText}`,
         };
       }
     }

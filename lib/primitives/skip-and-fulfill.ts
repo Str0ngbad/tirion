@@ -15,7 +15,7 @@
  */
 
 import { Prisma } from "@prisma/client";
-import { transferHeldPartialToSurvivor } from "@/lib/batching/step-count";
+import { transferBatchCountsToSurvivor } from "@/lib/batching/step-count";
 import { prisma } from "@/lib/db/client";
 import {
   SkipAndFulfillWONotFoundError,
@@ -262,9 +262,9 @@ export async function skipAndFulfill(input: SkipAndFulfillInput): Promise<SkipAn
       if (remaining.length === 1) {
         const survivorId = remaining[0]!.workOrderId;
         await tx.workOrder.update({ where: { workOrderId: survivorId }, data: { batchId: null } });
-        // A held batch partial lives only in the batch record, which cascades away with the
-        // batch: move it onto the survivor's Blocked step first (fix/batch-step-count-review R1).
-        const heldPartialTransferred = await transferHeldPartialToSurvivor(tx, wo.batchId!, survivorId);
+        // Batch counts live only in the batch records, which cascade away with the batch: copy
+        // every one (held partial included) onto the survivor's steps first (review R1/D2).
+        const batchCountsTransferred = await transferBatchCountsToSurvivor(tx, wo.batchId!, survivorId);
         await tx.productionBatch.delete({ where: { batchId: wo.batchId! } });
         batchDissolved = true;
 
@@ -279,7 +279,7 @@ export async function skipAndFulfill(input: SkipAndFulfillInput): Promise<SkipAn
               reason: "SkipAndFulfillMember",
               skippedWoId: workOrderId,
               survivorWoId: survivorId,
-              heldPartialTransferred,
+              batchCountsTransferred,
             }),
           },
         });

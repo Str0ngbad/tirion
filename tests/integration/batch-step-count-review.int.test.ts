@@ -1,12 +1,14 @@
 /**
  * Integration tests: fix/batch-step-count-review (reviewer findings on 42114e9).
- *   R1 — dissolving a held batch moves its partial onto the survivor's Blocked step;
- *        Correct Qty then works on that step.
+ *   R1/D2 — dissolving a batch copies EVERY batch count onto the survivor's matching
+ *        step, uncapped (held partial, Correct-Qty count on an earlier step, overage);
+ *        covered on Cancel, Return-to-Stock and Skip-and-Fulfill.
  *   R2 — Rollback's audit records deleted batch counts; the shortfall hold's audit
  *        records the partial.
- *   R3 — (DECISION_LOG Entry 51) rolling back a Complete Distribution step leaves the
- *        overage in stock, caps the pre-Distribution count at demand, and audits the
- *        cap; a redistribute sends nothing more to stock. Batch and standalone.
+ *   R3/D1/D3 — (DECISION_LOG Entry 51 + addendum) any rollback that reopens a Complete
+ *        Distribution step leaves overage in stock, caps the latest surviving count at
+ *        demand, and audits the amount actually sent to stock only where state records
+ *        it; a redistribute sends nothing more to stock. Batch and standalone.
  */
 
 import { describe, test, beforeAll, beforeEach, expect } from "vitest";
@@ -17,6 +19,9 @@ import { completeMachining } from "@/lib/machining/service";
 import { distribute } from "@/lib/distribution/service";
 import { rollbackToStep } from "@/lib/primitives/rollback";
 import { cancelWorkOrder } from "@/lib/primitives/cancel";
+import { returnToStock } from "@/lib/primitives/return-to-stock";
+import { skipAndFulfill } from "@/lib/primitives/skip-and-fulfill";
+import { completePaint } from "@/lib/paint/service";
 import { correctCompletedQty } from "@/lib/primitives/correct-quantity";
 import { getBatchStepCount, getLatestCountedBatchStep } from "@/lib/batching/step-count";
 
@@ -81,12 +86,15 @@ describe.skipIf(!process.env.TIRION_TEST_DB)("batch step count review fixes", ()
     expect(survivorStep.scrapQty?.toString()).toBe("1");
 
     const dissolved = await latestAudit("BatchDissolved", "ProductionBatch", batch.batchId);
-    expect(json(dissolved.newValue).heldPartialTransferred).toEqual({
-      workOrderStepId: survivorStep.workOrderStepId,
-      stepIndex: survivorStep.stepIndex,
-      goodQty: "12",
-      scrapQty: "1",
-    });
+    expect(json(dissolved.newValue).batchCountsTransferred).toEqual([
+      {
+        workOrderStepId: survivorStep.workOrderStepId,
+        stepIndex: survivorStep.stepIndex,
+        prevCompletedQty: null,
+        goodQty: "12",
+        scrapQty: "1",
+      },
+    ]);
 
     const corrected = await correctCompletedQty({
       workOrderId: wo1.workOrderId,
@@ -145,11 +153,12 @@ describe.skipIf(!process.env.TIRION_TEST_DB)("batch step count review fixes", ()
     const audit = await latestAudit("RoutingRollback", "Batch", batch.batchId);
     expect(json(audit.newValue).overageDetached).toEqual({
       scope: `batch B-${batch.batchId}`,
-      stepIndex: 1,
+      distributionStepIndex: 2,
+      cappedStepIndex: 1,
       countBefore: "35",
       countAfter: "30",
-      detachedQty: "5",
-      message: `5 units of overage left in stock, detached from batch B-${batch.batchId}`,
+      stockSentAtDistribution: "5",
+      message: `5 units sent to stock at Distribution stay in stock, detached from batch B-${batch.batchId}; count at step 1 capped 35 → 30`,
     });
 
     await distribute(wo1.workOrderId, adminUserId);
@@ -177,11 +186,13 @@ describe.skipIf(!process.env.TIRION_TEST_DB)("batch step count review fixes", ()
     expect((await stepOf(wo.workOrderId, "MACHINE")).completedQty?.toString()).toBe("30");
     expect((await stockOf(part.partId)).sub(stock0).toString()).toBe("5");
     const audit = await latestAudit("RoutingRollback", "WorkOrder", wo.workOrderId);
+    // Standalone Distribution step records demand, not produced: cap only, no stock claim (D1).
     expect(json(audit.newValue).overageDetached).toMatchObject({
       scope: `WO-${wo.workOrderId}`,
+      cappedStepIndex: 1,
       countBefore: "35",
       countAfter: "30",
-      detachedQty: "5",
+      stockSentAtDistribution: null,
     });
 
     await distribute(wo.workOrderId, adminUserId);
@@ -190,7 +201,7 @@ describe.skipIf(!process.env.TIRION_TEST_DB)("batch step count review fixes", ()
     expect((await stepOf(wo.workOrderId, "DISTRIBUTION")).completedQty?.toString()).toBe("30");
   });
 
-  test("R3: rolling back past Distribution to an earlier step leaves stock untouched and applies no cap", async () => {
+  test("R3: rolling back to the first step deletes all counts, leaves stock, caps nothing", async () => {
     const { part, wo1, batch } = await machineBatch();
     const stock0 = await stockOf(part.partId);
     await completeMachining(wo1.workOrderId, D(35), D(0), adminUserId);
@@ -201,7 +212,116 @@ describe.skipIf(!process.env.TIRION_TEST_DB)("batch step count review fixes", ()
 
     expect(await getLatestCountedBatchStep(prisma, batch.batchId)).toBeNull();
     expect((await stockOf(part.partId)).sub(stock0).toString()).toBe("5");
-    const audit = await latestAudit("RoutingRollback", "Batch", batch.batchId);
-    expect(json(audit.newValue).overageDetached).toBeUndefined();
+    const od = json((await latestAudit("RoutingRollback", "Batch", batch.batchId)).newValue).overageDetached as Record<string, unknown>;
+    expect(od).toMatchObject({ cappedStepIndex: null, stockSentAtDistribution: "5" });
+  });
+
+  // ─── D1 ──────────────────────────────────────────────────────────────────────
+
+  test("D1: count 35, produced entered 30, demand 30 → audit states 0 to stock and the cap", async () => {
+    const { part, wo1, batch } = await machineBatch();
+    const stock0 = await stockOf(part.partId);
+    await completeMachining(wo1.workOrderId, D(35), D(0), adminUserId);
+    await distribute(wo1.workOrderId, adminUserId, { confirmedProducedQty: 30, adjustmentNote: "5 failed final inspection" });
+    expect((await stockOf(part.partId)).sub(stock0).toString()).toBe("0");
+
+    const dist = await stepOf(wo1.workOrderId, "DISTRIBUTION");
+    await rollbackToStep({ workOrderId: wo1.workOrderId, targetStepId: dist.workOrderStepId, note: "recount", userId: adminUserId });
+
+    const od = json((await latestAudit("RoutingRollback", "Batch", batch.batchId)).newValue).overageDetached;
+    expect(od).toMatchObject({ stockSentAtDistribution: "0", cappedStepIndex: 1, countBefore: "35", countAfter: "30" });
+    expect((od as { message: string }).message).toContain("0 units sent to stock");
+    expect((await stockOf(part.partId)).sub(stock0).toString()).toBe("0");
+  });
+
+  // ─── D2 ──────────────────────────────────────────────────────────────────────
+
+  test("D2: Machine corrected to 12, held at Distribution, member cancelled → survivor Machine = 12", async () => {
+    const { wo1, wo2, batch } = await machineBatch();
+    await completeMachining(wo1.workOrderId, D(30), D(0), adminUserId);
+    const machine = await stepOf(wo1.workOrderId, "MACHINE");
+    const corrected = await correctCompletedQty({
+      workOrderId: wo1.workOrderId, stepId: machine.workOrderStepId, goodQty: 12, scrapQty: 18,
+      note: "18 failed inspection", userId: adminUserId,
+    });
+    expect(corrected.blockerCreated).toBe(true);
+    expect((await stepOf(wo1.workOrderId, "DISTRIBUTION")).state).toBe("Blocked");
+
+    await cancelWorkOrder(undefined, { workOrderId: wo2.workOrderId, note: "dropped", userId: adminUserId });
+
+    const survivorMachine = await stepOf(wo1.workOrderId, "MACHINE");
+    expect(survivorMachine.completedQty?.toString()).toBe("12");
+    expect(survivorMachine.scrapQty?.toString()).toBe("18");
+    const transfers = json((await latestAudit("BatchDissolved", "ProductionBatch", batch.batchId)).newValue).batchCountsTransferred;
+    expect(transfers).toEqual([
+      { workOrderStepId: survivorMachine.workOrderStepId, stepIndex: 1, prevCompletedQty: "15", goodQty: "12", scrapQty: "18" },
+    ]);
+  });
+
+  test("D2: batch 35 good, survivor demand 15, member cancelled → survivor Machine = 35 (uncapped)", async () => {
+    const { wo1, wo2 } = await machineBatch();
+    await completeMachining(wo1.workOrderId, D(35), D(1), adminUserId);
+    await cancelWorkOrder(undefined, { workOrderId: wo2.workOrderId, note: "dropped", userId: adminUserId });
+    const survivorMachine = await stepOf(wo1.workOrderId, "MACHINE");
+    expect(survivorMachine.completedQty?.toString()).toBe("35");
+    expect(survivorMachine.scrapQty?.toString()).toBe("1");
+  });
+
+  test("D2: Return-to-Stock dissolution copies every count to the survivor", async () => {
+    const { wo1, wo2, batch } = await machineBatch();
+    await completeMachining(wo1.workOrderId, D(35), D(0), adminUserId);
+    await distribute(wo1.workOrderId, adminUserId);
+
+    await returnToStock({ workOrderId: wo2.workOrderId, note: "order cancelled after build", cancelAfter: false, userId: adminUserId });
+
+    expect(await prisma.productionBatch.findUnique({ where: { batchId: batch.batchId } })).toBeNull();
+    expect((await stepOf(wo1.workOrderId, "MACHINE")).completedQty?.toString()).toBe("35");
+    expect((await stepOf(wo1.workOrderId, "DISTRIBUTION")).completedQty?.toString()).toBe("35");
+    const transfers = json((await latestAudit("BatchDissolved", "ProductionBatch", batch.batchId)).newValue)
+      .batchCountsTransferred as Array<{ stepIndex: number; goodQty: string }>;
+    expect(transfers.map((t) => [t.stepIndex, t.goodQty])).toEqual([[1, "35"], [2, "35"]]);
+  });
+
+  test("D2: Skip-and-Fulfill dissolution copies every count to the survivor", async () => {
+    const { part, wo1, wo2, batch } = await machineBatch();
+    await completeMachining(wo1.workOrderId, D(35), D(0), adminUserId);
+    await prisma.part.update({ where: { partId: part.partId }, data: { stockCount: 15 } });
+
+    await skipAndFulfill({ workOrderId: wo2.workOrderId, note: "fulfil from shelf", userId: adminUserId });
+
+    expect(await prisma.productionBatch.findUnique({ where: { batchId: batch.batchId } })).toBeNull();
+    expect((await stepOf(wo1.workOrderId, "MACHINE")).completedQty?.toString()).toBe("35");
+    const transfers = json((await latestAudit("BatchDissolved", "ProductionBatch", batch.batchId)).newValue)
+      .batchCountsTransferred as Array<{ stepIndex: number; goodQty: string }>;
+    expect(transfers.map((t) => [t.stepIndex, t.goodQty])).toEqual([[1, "35"]]);
+  });
+
+  // ─── D3 ──────────────────────────────────────────────────────────────────────
+
+  test("D3: Machine → Paint → Distribution, 35 for 30 distributed, roll back to Paint → Machine 30, redistribute +0", async () => {
+    const project = await createProject(adminUserId);
+    const part = await createPart({ partType: "Part", processCodes: ["MACHINE", "PAINT", "DISTRIBUTION"] });
+    const stepStates = { MACHINE: { state: "Started" as const } };
+    const wo1 = await createWorkOrder({ part, project, quantity: 15, status: "Open", stepStates });
+    const wo2 = await createWorkOrder({ part, project, quantity: 15, status: "Open", stepStates });
+    const batch = await createBatch([wo1, wo2]);
+    const stock0 = await stockOf(part.partId);
+
+    await completeMachining(wo1.workOrderId, D(35), D(0), adminUserId);
+    await completePaint(wo1.workOrderId, adminUserId);
+    await distribute(wo1.workOrderId, adminUserId);
+    expect((await stockOf(part.partId)).sub(stock0).toString()).toBe("5");
+
+    const paint = await stepOf(wo1.workOrderId, "PAINT");
+    await rollbackToStep({ workOrderId: wo1.workOrderId, targetStepId: paint.workOrderStepId, note: "repaint", userId: adminUserId });
+
+    expect((await getBatchStepCount(prisma, batch.batchId, 1))?.goodQty.toString()).toBe("30");
+    expect((await stockOf(part.partId)).sub(stock0).toString()).toBe("5");
+    const od = json((await latestAudit("RoutingRollback", "Batch", batch.batchId)).newValue).overageDetached;
+    expect(od).toMatchObject({ cappedStepIndex: 1, countBefore: "35", countAfter: "30", stockSentAtDistribution: "5" });
+
+    await completePaint(wo1.workOrderId, adminUserId);
+    await distribute(wo1.workOrderId, adminUserId);
+    expect((await stockOf(part.partId)).sub(stock0).toString()).toBe("5"); // +0
   });
 });
