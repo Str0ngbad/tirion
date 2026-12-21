@@ -3997,3 +3997,37 @@ rollbacks); Return-to-Stock test asserts the survivor's Distribution step is unc
 and only the Machine count is transferred.
 
 ---
+
+## 2026-12-21 — Dissolution skips the Distribution record only on a Complete step
+
+**Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
+**Spec section:** spec/schema.md
+**Discovered by:** reviewer finding [Medium] on dacbe71; consultant approval to narrow E3 (2026-12-21)
+**Status:** Resolved
+**Commit:** c1d51f171bd2ff1df3dc12ddfee8b22b7ecd294b
+
+### What was discovered
+
+E3 as first written (dacbe71) skipped the batch's Distribution record on every
+dissolution. A batch held at Distribution (produced below demand) keeps its partial only
+in that record, so dissolving it left the survivor Blocked at Distribution with no count,
+and Correct Qty failed with `CorrectQtyStepNoRecordedQtyError` — a regression of R1.
+
+### Resolution
+
+E3 narrowed: the Distribution record is skipped only when the survivor's Distribution
+step is Complete (it keeps its own value, demand); a Blocked Distribution step receives
+the record. Entry 51 addendum E3 line and spec/schema.md updated.
+
+### Files affected
+
+lib/batching/step-count.ts, DECISION_LOG.md, spec/schema.md,
+tests/integration/batch-step-count-review.int.test.ts.
+
+### Tests reconciled?
+
+Yes — new test: batch distributed 24 for 30 and held, member cancelled → survivor's
+Distribution step Blocked with 24; Correct Qty to 25 works. The Return-to-Stock test
+(Complete Distribution step kept) still passes.
+
+---
