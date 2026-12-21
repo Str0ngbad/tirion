@@ -352,6 +352,8 @@ via archive (not a time window) is simpler and matches the existing project life
 
 ## Entry 23 — Shortfall model: hold step in Blocked with partial CompletedQty (2026-12-06)
 
+> **Partly superseded by Entry 50 (2026-12-21):** for a batch, the held partial is recorded in `ProductionBatchStepRecord`, not on the lead member's step; member steps stay null while held. The standalone-WO model below is unchanged.
+
 **Decision (Decision A, owner-approved):** A step completed below demand is **HELD** in Blocked state with partial `completedQty`/`scrapQty` recorded — it is NOT marked Complete; downstream stays Waiting. A shortfall blocker is created on the entity (WO or Batch); `preBlockerState` is the step's state before the attempt. `completedQty` = total passed forward (not a delta for prior partials). For batched WOs, quantities come off the lead member (index 0); a batch-level blocker is created (UR6: one audit entry, batch-scoped). `shortfallNote` is required when `completedQty < demand`; `shortfallCategory` defaults to Local. Receiving the `Short` intent follows the same model (note required, hold step).
 
 **Reasoning:** Holding the step (vs. completing it) keeps the step and its downstream in a consistent Blocked/Waiting state — no premature completion signals propagate to Distribution, Return to Stock, or inventory. The partial qty on the step provides a historical record of what was produced. Requiring a note enforces accountability; silent shortfalls are operationally dangerous. The lead-member convention for batch quantity allocation is consistent with scrap-on-lead (Entry 21 / DEVIATIONS 2c8b42d).
@@ -427,6 +429,8 @@ These are spec-first gates, not code blockers for Prompts 1–5.
 
 
 ## Entry 27 — Loss accepts any batch member's stepId; resolved to lead (2026-12-07)
+
+> **Partly superseded by Entry 50 (2026-12-21):** any member's stepId is still accepted, but a batch correction now reads its previous value from and writes to `ProductionBatchStepRecord`; the lead member's step is no longer written.
 
 **Decision:** `recordLoss` accepts a `stepId` from ANY non-cancelled batch member, not only the lead. The step is resolved to the lead member's (lowest `workOrderId`) step at the same `stepIndex`, and the quantity write lands on the lead per Entry 21 (scrap-on-lead). Prior code rejected non-lead stepIds; the new code resolves them. OD-9 member uniformity (same `stepIndex` + `state`) is asserted at the start of batch processing, before any validation or write, whether or not a shortfall follows — covering the case where a non-shortfall loss was previously allowed to skip the uniformity check.
 
@@ -714,3 +718,16 @@ Receipt (addendum):
 - `spec/definition_change_flag_spec.md`, `spec/batching_lens_spec.md`, `spec/detail_panel_spec.md`, `spec/terminology_lock.md` — repointed
 
 ---
+
+## Entry 50 — Batch step counts persisted; Paint is countable (2026-12-21)
+
+**Decision (owner, 2026-12-21):** A batch's actual step output is stored as state in `ProductionBatchStepRecord` (one row per batch step, current count, upserted; history in AuditLog). Member `WorkOrderStep.completedQty` stays demand attribution. Consultant decisions on the build: a batch shortfall partial lives only in the record (member steps stay null while held — supersedes Entry 23's lead-member partial); Correct Completed Qty on a batch reads "previous" from and writes to the record (supersedes Entry 27's lead-member write) — where a batch step has no record yet (Purchase, Receive, Paint, or a batch completed before records existed and not backfilled), "previous" is the sum of the members' credited completedQty and the correction creates the record; Distribution derives batch produced from the latest counted step before Distribution, so batch overage reaches stock; Purchase and Receive write no record.
+
+**Paint (owner, 2026-12-21):** Paint work is countable — it applies to the same units as other processes and should get the same count confirmation as the other lenses. Not built in feat/batch-step-count: Paint writes no record yet, so "latest counted step" skips it. Owed next branch (BUILD_ALIGNMENT "Paint count confirmation").
+
+**Reasoning:** The real batch count (e.g. 35 good for 30 demand) existed only in an audit entry's JSON, which is history, not state; readers (Distribution produced, held-partial display, corrections) were reading demand or a lead member's step. A single record with one reader module makes the count authoritative.
+
+**Receipt:**
+- `prisma/schema.prisma`, `spec/schema.md` — ProductionBatchStepRecord
+- `lib/batching/step-count.ts` — the only read/write path
+- `lib/paint/service.ts` — owed-change comment at batch Paint completion

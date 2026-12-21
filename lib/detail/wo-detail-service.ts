@@ -18,6 +18,7 @@ import { buildPrint3DProcess } from "./process-builders/print-3d";
 import { buildDistributionProcess } from "./process-builders/distribution";
 import { buildAssemblyProcess } from "./process-builders/assembly";
 import { fetchMachineHistory } from "@/lib/queries/machine-history";
+import { getBatchStepCountsForBatches } from "@/lib/batching/step-count";
 import type { WorkOrderDetail, DetailRoutingStep, BatchContextData, ReleasedAllocationEntry } from "./types";
 import { Prisma } from "@prisma/client";
 import { effectivePlanned } from "@/lib/work-orders/planned-quantity";
@@ -131,6 +132,14 @@ export async function getWorkOrderDetail(
     },
   });
 
+  // Batched WO: the routing steps feed the Correct Qty and blocker-resolution
+  // primitives, which act at batch level, so they show the batch's count where one is
+  // recorded (a held batch partial lives only there; member steps stay null).
+  const batchCounts =
+    wo.batchId !== null
+      ? (await getBatchStepCountsForBatches(prisma, [wo.batchId])).get(wo.batchId)
+      : undefined;
+
   const routingSteps: DetailRoutingStep[] = wo.steps.map((s) => ({
     workOrderStepId: s.workOrderStepId,
     stepIndex: s.stepIndex,
@@ -138,8 +147,8 @@ export async function getWorkOrderDetail(
     processName: s.processType.processName,
     state: s.state,
     subStatusName: s.subStatus?.subStatusName ?? null,
-    completedQty: s.completedQty?.toString() ?? null,
-    scrapQty: s.scrapQty?.toString() ?? null,
+    completedQty: (batchCounts?.get(s.stepIndex)?.goodQty ?? s.completedQty)?.toString() ?? null,
+    scrapQty: (batchCounts?.get(s.stepIndex)?.scrapQty ?? s.scrapQty)?.toString() ?? null,
     startedAt: s.startedAt,
   }));
 

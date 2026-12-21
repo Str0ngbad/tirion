@@ -16,6 +16,7 @@
  */
 
 import { Prisma } from "@prisma/client";
+import { deleteBatchStepCountsFrom } from "@/lib/batching/step-count";
 import { prisma } from "@/lib/db/client";
 import { recomputeAssemblyFirstStepReadiness } from "@/lib/work-orders/step-completion";
 import { StateConcurrentlyChangedError } from "@/lib/errors/concurrent-errors";
@@ -266,6 +267,11 @@ export async function rollbackToStep(input: RollbackInput): Promise<RollbackResu
     for (const id of woIds) {
       const { receiveCompletedQty } = await resetStepsForWo(id);
       receiveCompletedQtyByWo.set(id, receiveCompletedQty);
+    }
+
+    // Batch: the batch's recorded counts at and after the target step no longer hold.
+    if (isBatched) {
+      await deleteBatchStepCountsFrom(tx, wo.batchId!, targetStep.stepIndex);
     }
 
     // Supply-order handling.

@@ -8,7 +8,7 @@
  *     - Correction down (above demand): step updated, no blocker
  *     - Correction up: step updated, no blocker
  *     - Correction below demand: blocker created on current step
- *     - Batch via non-lead member stepId: lead adjusted, one Batch-scoped audit
+ *     - Batch via non-lead member stepId: batch step record adjusted (members keep demand), one Batch-scoped audit
  *     - Complete WO with goodQty ≥ demand: succeeds
  *     - Complete WO with goodQty < demand: 409 USE_ROLLBACK_FOR_COMPLETE_WO
  *   Item 3 — Shortage (blockWithShortage):
@@ -25,6 +25,7 @@ import { describe, test, beforeAll, beforeEach, expect } from "vitest";
 import { resetDb, prisma } from "./_harness";
 import { createPart, createProject, createWorkOrder, createBatch, createAssemblyWithChildren } from "./_harness/fixtures";
 import { correctCompletedQty } from "@/lib/primitives/correct-quantity";
+import { getBatchStepCount } from "@/lib/batching/step-count";
 import { blockWithShortage } from "@/lib/blockers/service";
 import { distribute } from "@/lib/distribution/service";
 import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
@@ -265,9 +266,9 @@ describe.skipIf(SKIP)("correctCompletedQty + Shortage (real DB)", () => {
     expect(blocker!.processType.processCode).toBe("PAINT");
   });
 
-  // ─── Batch: non-lead member stepId → lead adjusted, Batch-scoped audit ───────
+  // ─── Batch: non-lead member stepId → batch record adjusted, Batch-scoped audit ─
 
-  test("batch via non-lead member stepId: lead adjusted, one Batch-scoped CompletedQtyCorrected audit", async () => {
+  test("batch via non-lead member stepId: batch record adjusted, members keep demand, one Batch-scoped audit", async () => {
     const project = await createProject(adminUserId);
     const part = await createPart({ partType: "Part", processCodes: ["MACHINE", "WELD"] });
 
@@ -304,17 +305,23 @@ describe.skipIf(SKIP)("correctCompletedQty + Shortage (real DB)", () => {
       userId: adminUserId,
     });
 
-    // Lead (wo1) Machine step adjusted, wo2 unchanged
-    const leadUpdated = await prisma.workOrderStep.findUniqueOrThrow({
+    // No record existed (fixture batch): previous = sum of members' credited qty
+    expect(result.prevGoodQty).toBe("10");
+    expect(result.newGoodQty).toBe("3");
+
+    // Batch record carries the correction; member steps keep their demand attribution
+    const record = await getBatchStepCount(prisma, batch.batchId, machStepWo1.stepIndex);
+    expect(record?.goodQty.toString()).toBe("3");
+    expect(record?.scrapQty.toString()).toBe("2");
+
+    const leadAfter = await prisma.workOrderStep.findUniqueOrThrow({
       where: { workOrderStepId: machStepWo1.workOrderStepId },
     });
-    expect(leadUpdated.completedQty?.toString()).toBe("3");
-    expect(leadUpdated.scrapQty?.toString()).toBe("2");
-
-    const nonLeadUpdated = await prisma.workOrderStep.findUniqueOrThrow({
+    expect(leadAfter.completedQty?.toString()).toBe("5"); // unchanged
+    const nonLeadAfter = await prisma.workOrderStep.findUniqueOrThrow({
       where: { workOrderStepId: machStepWo2.workOrderStepId },
     });
-    expect(nonLeadUpdated.completedQty?.toString()).toBe("5"); // unchanged
+    expect(nonLeadAfter.completedQty?.toString()).toBe("5"); // unchanged
 
     // ONE Batch-scoped CompletedQtyCorrected audit entry
     const auditEntries = await prisma.auditLog.findMany({

@@ -3,7 +3,7 @@
  *
  * Covers:
  *   - Standalone WO shortfall: step → Blocked, partial completedQty/scrapQty, WO-scoped audit
- *   - Batch shortfall: batch-level blocker, quantities on lead member only, one Batch audit
+ *   - Batch shortfall: batch-level blocker, partial in the batch step record, one Batch audit
  *   - ShortfallNoteRequiredError: thrown when completedQty < demand and no note given
  *   - BlockerAlreadyOpenError: second shortfall on already-blocked entity rejected
  *   - Full lifecycle: hold → markPending → resolveCleared → complete fully
@@ -28,6 +28,7 @@ import { markReceived } from "@/lib/receiving/service";
 import { receiveFromBlackener } from "@/lib/blacken/service";
 import { distribute } from "@/lib/distribution/service";
 import { Prisma } from "@prisma/client";
+import { getBatchStepCount } from "@/lib/batching/step-count";
 
 describe.skipIf(!process.env.TIRION_TEST_DB)(
   "holdStepWithShortfall (real DB)",
@@ -136,7 +137,7 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
 
     // ——— Batch ————————————————————————————————————————————————————————————————
 
-    test("batch shortfall: batch-level blocker, quantities on lead member only, one Batch audit", async () => {
+    test("batch shortfall: batch-level blocker, partial in the batch step record (members null), one Batch audit", async () => {
       const project = await createProject(adminUserId);
       const part = await createPart({ partType: "Part", processCodes: ["MACHINE"] });
 
@@ -186,11 +187,14 @@ describe.skipIf(!process.env.TIRION_TEST_DB)(
       expect(step1After.state).toBe("Blocked");
       expect(step2After.state).toBe("Blocked");
 
-      // Quantities ONLY on lead
-      expect(step1After.completedQty?.toString()).toBe("6");
-      expect(step1After.scrapQty?.toString()).toBe("1");
+      // Partial lives only in the batch step record; member steps stay null while held
+      expect(step1After.completedQty).toBeNull();
+      expect(step1After.scrapQty).toBeNull();
       expect(step2After.completedQty).toBeNull();
       expect(step2After.scrapQty).toBeNull();
+      const record = await getBatchStepCount(prisma, batch.batchId, step1.stepIndex);
+      expect(record?.goodQty.toString()).toBe("6");
+      expect(record?.scrapQty.toString()).toBe("1");
 
       // Blocker is Batch-scoped
       const blocker = await prisma.blocker.findFirst({

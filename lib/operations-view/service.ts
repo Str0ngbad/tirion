@@ -14,6 +14,8 @@ import {
 import { effectivePlanned } from "@/lib/work-orders/planned-quantity";
 import { deriveBatchPriority, deriveBatchDueDate } from "@/lib/work-orders/priority";
 import { buildCurrentStep, buildActiveStep } from "@/lib/routing/current-step";
+import { prisma } from "@/lib/db/client";
+import { getBatchStepCountsForBatches, type BatchStepCount } from "@/lib/batching/step-count";
 import type {
   OperationsRow,
   OperationsProjectInfo,
@@ -50,7 +52,9 @@ export async function getOperationsViewData(): Promise<OperationsViewData> {
     return { data: [], projects, processTypes, diagnostics: { divergentBatchIds: [], openWithNoCurrentStep: [] } };
   }
 
-  const { rows, divergentBatchIds, openWithNoCurrentStep } = buildOperationsRows(wos, lookups);
+  const batchIds = [...new Set(wos.flatMap((w) => (w.batchId != null ? [w.batchId] : [])))];
+  const batchCounts = await getBatchStepCountsForBatches(prisma, batchIds);
+  const { rows, divergentBatchIds, openWithNoCurrentStep } = buildOperationsRows(wos, lookups, batchCounts);
 
   return {
     data: rows,
@@ -79,6 +83,8 @@ export type BuildOperationsRowsResult = {
 export function buildOperationsRows(
   wos: ManagementWORow[],
   lookups: ManagementWoLookups,
+  /** Batch step counts (getBatchStepCountsForBatches): a held batch's partial lives here. */
+  batchCounts: Map<number, Map<number, BatchStepCount>> = new Map(),
 ): BuildOperationsRowsResult {
   const {
     blockedWoIds,
@@ -196,8 +202,18 @@ export function buildOperationsRows(
       : "Open";
 
     const routingGrid = buildRoutingGrid(rep.steps);
-    const currentStep = buildCurrentStep(rep.steps);
-    const activeStep = buildActiveStep(rep.steps);
+    // Member steps carry demand attribution (null while held); the batch's own count
+    // at a step comes from ProductionBatchStepRecord.
+    const withBatchCount = <T extends { stepIndex: number; completedQty: number | null; scrapQty: number | null }>(
+      step: T | null,
+    ): T | null => {
+      const c = step ? batchCounts.get(batchId)?.get(step.stepIndex) : undefined;
+      return step && c
+        ? { ...step, completedQty: c.goodQty.toNumber(), scrapQty: c.scrapQty.toNumber() }
+        : step;
+    };
+    const currentStep = withBatchCount(buildCurrentStep(rep.steps));
+    const activeStep = withBatchCount(buildActiveStep(rep.steps));
 
     // State-model violation: Open batch with no non-terminal step
     if (status === "Open" && currentStep === null) {

@@ -331,3 +331,35 @@ fix pattern, and its provenance commit.
 - **Provenance:** 86ce779 reviewer finding [Low]; 2026-12-08.
 - **Status:** Owed — fix before phase close.
 
+### Machine history shows member demand, not batch output, for past batches
+
+- **Issue:** `fetchMachineHistory` (`lib/queries/machine-history.ts`) lists completed
+  Machine steps per WO. For a past batch, each member row shows that member's
+  `completedQty` (its demand attribution), not the batch's counted output, which now
+  lives in `ProductionBatchStepRecord`. Display only — no logic reads it.
+- **Fix pattern:** For history rows whose WO was batched, show the batch's count for
+  that step (one row per batch) via `lib/batching/step-count.ts`. Members removed from
+  or dissolved out of a batch need a rule (the record cascades away with the batch).
+- **Provenance:** feat/batch-step-count report flag F4 (2026-12-21).
+- **Status:** Owed — fix before phase close.
+
+### Batch detail Distribution "produced" falls back to the first member's count
+
+- **Issue:** In `lib/detail/batch-detail-service.ts`, the Distribution section's
+  produced count reads the latest batch record before Distribution. When no prior step
+  has a record (e.g. Purchase→Receive→Distribution), it falls back to the first
+  member's producing-step `completedQty` — one member's demand, not the batch total —
+  so the panel can show a false shortfall. Pre-existing; `distribute()` itself falls
+  back to the sum of all members correctly.
+- **Fix pattern:** Use the same fallback as `deriveBatchProduced` in
+  `lib/distribution/service.ts` (sum of members' terminal pre-Distribution
+  `completedQty`), ideally by sharing that function.
+- **Provenance:** feat/batch-step-count report flag F5 (2026-12-21).
+- **Status:** Owed — fix before phase close.
+
+### Paint count confirmation *(owed — next branch after feat/batch-step-count)*
+
+- **Owed:** Paint count confirmation (StepQuantityDialog), Paint writes ProductionBatchStepRecord once counted; amend the paint lens spec (the Paint section of `spec/process_lens_addendum.md`) to take good/scrap on completion like the other lenses.
+- **Today:** `completePaint` takes no count; members are credited their demand and a batch Paint step has no record, so `getLatestCountedBatchStep` skips it. The owed change is marked in `lib/paint/service.ts` at the batch completion.
+- **Provenance:** Owner decision 2026-12-21 (DECISION_LOG Entry 50).
+- **Status:** Owed — next branch after feat/batch-step-count.
