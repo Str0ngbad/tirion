@@ -357,6 +357,17 @@ fix pattern, and its provenance commit.
 - **Provenance:** feat/batch-step-count report flag F5 (2026-12-21).
 - **Status:** Owed — fix before phase close.
 
+### WO detail for a batched WO mixes batch counts and member values
+
+- **Issue:** `lib/detail/wo-detail-service.ts` overlays the batch's recorded count on
+  `routingSteps` for a batched WO, but the process sections (Machine, Blacken, 3D Print,
+  Assembly, Distribution) still pass the member step's own values. A held batch shows its
+  partial in the routing steps and nothing in the Machine section. Display only.
+- **Fix pattern:** Apply the same batch-count overlay (via `lib/batching/step-count.ts`)
+  to the process-section inputs, as `lib/detail/batch-detail-service.ts` does.
+- **Provenance:** 42114e9 reviewer finding R4 [Low] (2026-12-21).
+- **Status:** Owed — fix before phase close.
+
 ### Paint count confirmation *(owed — next branch after feat/batch-step-count)*
 
 - **Owed:** Paint count confirmation (StepQuantityDialog), Paint writes ProductionBatchStepRecord once counted; amend the paint lens spec (the Paint section of `spec/process_lens_addendum.md`) to take good/scrap on completion like the other lenses.

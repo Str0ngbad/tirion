@@ -3881,3 +3881,39 @@ Yes — new tests/integration/batch-step-count.int.test.ts; shortfall and correc
 batch tests updated to assert the record instead of the lead member's step.
 
 ---
+
+## 2026-12-21 — Distribution rollback caps batch count at demand; overage stays in stock
+
+**Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
+**Spec section:** spec/schema.md
+**Discovered by:** 42114e9 reviewer finding R3 [Medium]; owner decision 2026-12-21
+**Status:** Resolved
+**Commit:** 50f3d666568d88b8b493d103fd38f5e8f1139fcc (docs); code in 37825c9
+
+### What was discovered
+
+After 42114e9, batch overage flows to stock by default. Routing Rollback never
+reversed the stock increase from `distribute()`, so rolling back only Distribution kept
+the earlier count (e.g. 35 for 30 demand) and a redistribute added the same overage
+to stock again.
+
+### Resolution
+
+Owner decision (DECISION_LOG Entry 51), replacing the prompt's original proposal of a
+conditional stock decrement with a 409: overage stays in stock, detached from the
+WO/batch; rollback of a Complete Distribution step caps the latest counted step before
+Distribution at current demand (batch record, or the standalone step's completedQty)
+and audits the cap in `newValue.overageDetached`. Stock is never decremented; no schema
+change. Rolling back to an earlier step is unchanged. Accepted trade-off: a mistaken
+Distribution leaves stock overstated until an audited stock count edit.
+
+### Files affected
+
+lib/primitives/rollback.ts, lib/batching/step-count.ts, DECISION_LOG.md, spec/schema.md.
+
+### Tests reconciled?
+
+Yes — tests/integration/batch-step-count-review.int.test.ts (batch, standalone, and
+rollback-past-Distribution cases).
+
+---
