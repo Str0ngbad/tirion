@@ -731,3 +731,18 @@ Receipt (addendum):
 - `prisma/schema.prisma`, `spec/schema.md` — ProductionBatchStepRecord
 - `lib/batching/step-count.ts` — the only read/write path
 - `lib/paint/service.ts` — owed-change comment at batch Paint completion
+
+---
+
+## Entry 51 — Distribution rollback leaves overage in stock, detached (2026-12-21)
+
+**Decision (owner, 2026-12-21):** Overage that `distribute()` sent to stock stays in stock when the Distribution step is rolled back; it is detached from the WO or batch, and `Part.stockCount` is not decremented. To prevent the same overage being counted into stock again on redistribute, Routing Rollback of a Complete Distribution step caps the latest counted step before Distribution at current demand: batch → `ProductionBatchStepRecord.goodQty = min(goodQty, batch demand)`; standalone → that step's `completedQty = min(completedQty, WO demand)`. The rollback's audit entry records the cap (`newValue.overageDetached`: step, count before/after, detached quantity, "N units of overage left in stock, detached from WO/batch"). Rolling back past Distribution to an earlier step is unchanged: batch records at and after the target are deleted and stock is untouched.
+
+**Accepted trade-off:** If a Distribution was entered by mistake (wrong count), the overage it sent stays in stock and stock is overstated until someone corrects it with an audited stock count edit. No amount sent to stock is stored as state (it remains only in the DistributionCompleted audit payload), and no schema change was made.
+
+**Reasoning:** Physically distributed parts are on the shelf; reversing the stock increment would require a stock-covers-it check that fails as soon as the overage is consumed. Capping the count keeps a redistribute from double counting without touching stock.
+
+**Receipt:**
+- `lib/primitives/rollback.ts` — cap and audit payload
+- `lib/batching/step-count.ts` — `capLatestCountedBefore`
+- Supersedes the fix/batch-step-count-review R3 proposal (reverse the stock increase with a conditional decrement / 409).
