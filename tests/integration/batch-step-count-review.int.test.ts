@@ -154,11 +154,12 @@ describe.skipIf(!process.env.TIRION_TEST_DB)("batch step count review fixes", ()
     expect(json(audit.newValue).overageDetached).toEqual({
       scope: `batch B-${batch.batchId}`,
       distributionStepIndex: 2,
+      distributionRecordGoodQty: "35",
+      demandAtRollback: "30",
       cappedStepIndex: 1,
       countBefore: "35",
       countAfter: "30",
-      stockSentAtDistribution: "5",
-      message: `5 units sent to stock at Distribution stay in stock, detached from batch B-${batch.batchId}; count at step 1 capped 35 → 30`,
+      message: `Distribution reopened on batch B-${batch.batchId}: count at step 1 capped 35 → 30 (demand); stock unchanged`,
     });
 
     await distribute(wo1.workOrderId, adminUserId);
@@ -186,13 +187,14 @@ describe.skipIf(!process.env.TIRION_TEST_DB)("batch step count review fixes", ()
     expect((await stepOf(wo.workOrderId, "MACHINE")).completedQty?.toString()).toBe("30");
     expect((await stockOf(part.partId)).sub(stock0).toString()).toBe("5");
     const audit = await latestAudit("RoutingRollback", "WorkOrder", wo.workOrderId);
-    // Standalone Distribution step records demand, not produced: cap only, no stock claim (D1).
+    // Standalone: no Distribution record, so only the cap and demand are stated (E2).
     expect(json(audit.newValue).overageDetached).toMatchObject({
       scope: `WO-${wo.workOrderId}`,
+      distributionRecordGoodQty: null,
+      demandAtRollback: "30",
       cappedStepIndex: 1,
       countBefore: "35",
       countAfter: "30",
-      stockSentAtDistribution: null,
     });
 
     await distribute(wo.workOrderId, adminUserId);
@@ -213,12 +215,13 @@ describe.skipIf(!process.env.TIRION_TEST_DB)("batch step count review fixes", ()
     expect(await getLatestCountedBatchStep(prisma, batch.batchId)).toBeNull();
     expect((await stockOf(part.partId)).sub(stock0).toString()).toBe("5");
     const od = json((await latestAudit("RoutingRollback", "Batch", batch.batchId)).newValue).overageDetached as Record<string, unknown>;
-    expect(od).toMatchObject({ cappedStepIndex: null, stockSentAtDistribution: "5" });
+    expect(od).toMatchObject({ cappedStepIndex: null, distributionRecordGoodQty: "35", demandAtRollback: "30" });
+    expect(od).not.toHaveProperty("stockSentAtDistribution");
   });
 
   // ─── D1 ──────────────────────────────────────────────────────────────────────
 
-  test("D1: count 35, produced entered 30, demand 30 → audit states 0 to stock and the cap", async () => {
+  test("D1/E2: count 35, produced entered 30, demand 30 → audit states the cap only, no stock claim", async () => {
     const { part, wo1, batch } = await machineBatch();
     const stock0 = await stockOf(part.partId);
     await completeMachining(wo1.workOrderId, D(35), D(0), adminUserId);
@@ -229,8 +232,9 @@ describe.skipIf(!process.env.TIRION_TEST_DB)("batch step count review fixes", ()
     await rollbackToStep({ workOrderId: wo1.workOrderId, targetStepId: dist.workOrderStepId, note: "recount", userId: adminUserId });
 
     const od = json((await latestAudit("RoutingRollback", "Batch", batch.batchId)).newValue).overageDetached;
-    expect(od).toMatchObject({ stockSentAtDistribution: "0", cappedStepIndex: 1, countBefore: "35", countAfter: "30" });
-    expect((od as { message: string }).message).toContain("0 units sent to stock");
+    expect(od).toMatchObject({ distributionRecordGoodQty: "30", demandAtRollback: "30", cappedStepIndex: 1, countBefore: "35", countAfter: "30" });
+    expect(od).not.toHaveProperty("stockSentAtDistribution");
+    expect((od as { message: string }).message).not.toMatch(/sent to stock/);
     expect((await stockOf(part.partId)).sub(stock0).toString()).toBe("0");
   });
 
@@ -267,19 +271,21 @@ describe.skipIf(!process.env.TIRION_TEST_DB)("batch step count review fixes", ()
     expect(survivorMachine.scrapQty?.toString()).toBe("1");
   });
 
-  test("D2: Return-to-Stock dissolution copies every count to the survivor", async () => {
+  test("D2/E3: Return-to-Stock after Distribution copies earlier counts; survivor keeps its own Distribution value", async () => {
     const { wo1, wo2, batch } = await machineBatch();
     await completeMachining(wo1.workOrderId, D(35), D(0), adminUserId);
     await distribute(wo1.workOrderId, adminUserId);
+    const distBefore = (await stepOf(wo1.workOrderId, "DISTRIBUTION")).completedQty?.toString() ?? null;
 
     await returnToStock({ workOrderId: wo2.workOrderId, note: "order cancelled after build", cancelAfter: false, userId: adminUserId });
 
     expect(await prisma.productionBatch.findUnique({ where: { batchId: batch.batchId } })).toBeNull();
     expect((await stepOf(wo1.workOrderId, "MACHINE")).completedQty?.toString()).toBe("35");
-    expect((await stepOf(wo1.workOrderId, "DISTRIBUTION")).completedQty?.toString()).toBe("35");
+    expect((await stepOf(wo1.workOrderId, "DISTRIBUTION")).completedQty?.toString() ?? null).toBe(distBefore);
+    expect(distBefore).not.toBe("35");
     const transfers = json((await latestAudit("BatchDissolved", "ProductionBatch", batch.batchId)).newValue)
       .batchCountsTransferred as Array<{ stepIndex: number; goodQty: string }>;
-    expect(transfers.map((t) => [t.stepIndex, t.goodQty])).toEqual([[1, "35"], [2, "35"]]);
+    expect(transfers.map((t) => [t.stepIndex, t.goodQty])).toEqual([[1, "35"]]);
   });
 
   test("D2: Skip-and-Fulfill dissolution copies every count to the survivor", async () => {
@@ -318,7 +324,7 @@ describe.skipIf(!process.env.TIRION_TEST_DB)("batch step count review fixes", ()
     expect((await getBatchStepCount(prisma, batch.batchId, 1))?.goodQty.toString()).toBe("30");
     expect((await stockOf(part.partId)).sub(stock0).toString()).toBe("5");
     const od = json((await latestAudit("RoutingRollback", "Batch", batch.batchId)).newValue).overageDetached;
-    expect(od).toMatchObject({ cappedStepIndex: 1, countBefore: "35", countAfter: "30", stockSentAtDistribution: "5" });
+    expect(od).toMatchObject({ cappedStepIndex: 1, countBefore: "35", countAfter: "30", distributionRecordGoodQty: "35", demandAtRollback: "30" });
 
     await completePaint(wo1.workOrderId, adminUserId);
     await distribute(wo1.workOrderId, adminUserId);

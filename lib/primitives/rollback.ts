@@ -288,31 +288,25 @@ export async function rollbackToStep(input: RollbackInput): Promise<RollbackResu
     // Distribution reopened (Entry 51 + addendum): overage distribute() sent to stock stays
     // in stock, detached from the WO/batch; stock is NOT decremented. To prevent double
     // counting on redistribute, cap the latest counted step that survives this rollback
-    // (stepIndex < target) at current demand (D3). The audit states the amount actually sent
-    // to stock only where state records it — the batch's deleted Distribution record
-    // (goodQty − demand); a standalone Distribution step records demand, not produced, so
-    // there the audit states only the cap (D1).
+    // (stepIndex < target) at current demand (D3). The audit states only stored facts
+    // (E2): the batch's Distribution record goodQty (null for a standalone WO), demand at
+    // rollback, and the cap; it makes no claim about how much went to stock.
     let overageDetached: {
       scope: string;
       distributionStepIndex: number;
+      distributionRecordGoodQty: string | null;
+      demandAtRollback: string;
       cappedStepIndex: number | null;
       countBefore: string | null;
       countAfter: string | null;
-      stockSentAtDistribution: string | null;
       message: string;
     } | null = null;
     if (reopenedDistribution) {
       const scope = isBatched ? `batch B-${wo.batchId}` : `WO-${workOrderId}`;
       const demand = isBatched ? batchDemand! : wo.quantity;
-
-      let stockSent: Prisma.Decimal | null = null;
-      if (isBatched) {
-        const distRecord = deletedBatchStepCounts.find((c) => c.stepIndex === reopenedDistribution.stepIndex);
-        if (distRecord) {
-          const sent = new Prisma.Decimal(distRecord.goodQty).sub(demand);
-          stockSent = sent.gt(0) ? sent : new Prisma.Decimal(0);
-        }
-      }
+      const distRecord = isBatched
+        ? deletedBatchStepCounts.find((c) => c.stepIndex === reopenedDistribution.stepIndex) ?? null
+        : null;
 
       let capped: { stepIndex: number; countBefore: Prisma.Decimal; countAfter: Prisma.Decimal } | null = null;
       if (isBatched) {
@@ -330,24 +324,18 @@ export async function rollbackToStep(input: RollbackInput): Promise<RollbackResu
         }
       }
 
-      if (capped || (stockSent && stockSent.gt(0))) {
-        const capText = capped
-          ? `count at step ${capped.stepIndex} capped ${capped.countBefore.toString()} → ${capped.countAfter.toString()}`
-          : "no count capped";
-        const stockText =
-          stockSent !== null
-            ? `${stockSent.toString()} units sent to stock at Distribution stay in stock, detached from ${scope}`
-            : `amount sent to stock is not recorded for ${scope}; stock unchanged`;
-        overageDetached = {
-          scope,
-          distributionStepIndex: reopenedDistribution.stepIndex,
-          cappedStepIndex: capped?.stepIndex ?? null,
-          countBefore: capped?.countBefore.toString() ?? null,
-          countAfter: capped?.countAfter.toString() ?? null,
-          stockSentAtDistribution: stockSent?.toString() ?? null,
-          message: `${stockText}; ${capText}`,
-        };
-      }
+      overageDetached = {
+        scope,
+        distributionStepIndex: reopenedDistribution.stepIndex,
+        distributionRecordGoodQty: distRecord?.goodQty ?? null,
+        demandAtRollback: demand.toString(),
+        cappedStepIndex: capped?.stepIndex ?? null,
+        countBefore: capped?.countBefore.toString() ?? null,
+        countAfter: capped?.countAfter.toString() ?? null,
+        message: capped
+          ? `Distribution reopened on ${scope}: count at step ${capped.stepIndex} capped ${capped.countBefore.toString()} → ${capped.countAfter.toString()} (demand); stock unchanged`
+          : `Distribution reopened on ${scope}: no count capped; stock unchanged`,
+      };
     }
 
     // Supply-order handling.

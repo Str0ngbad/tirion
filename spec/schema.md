@@ -673,10 +673,14 @@ model ProductionBatchStepRecord {
   Any rollback that reopens a Complete Distribution step also caps the latest record
   surviving the rollback (`stepIndex <` target) at the batch's current demand; overage
   already sent to stock stays there, detached (DECISION_LOG Entry 51 + addendum). The
-  rollback audit entry carries the deleted counts.
-- Dissolution copies every record onto the surviving WO's step at the same index
-  (completedQty/scrapQty, uncapped) before the batch is deleted, recorded in the
-  BatchDissolved audit entry (Entry 51 addendum D2).
+  rollback audit entry carries the deleted counts and, in `overageDetached`, only
+  stored facts: the Distribution record's goodQty (null for a standalone WO), demand
+  at rollback, and the cap (step, before/after count). It states no amount sent to
+  stock (addendum E2).
+- Dissolution copies every record except the Distribution step's onto the surviving
+  WO's step at the same index (completedQty/scrapQty, uncapped) before the batch is
+  deleted, recorded in the BatchDissolved audit entry; the survivor keeps its own
+  Distribution value (Entry 51 addendum D2, E3).
 - Dissolution hard-deletes the batch; remaining records cascade with it.
 - Read only through `lib/batching/step-count.ts` (`getBatchStepCount`,
   `getLatestCountedBatchStep`). No code reads batch counts from AuditLog.
