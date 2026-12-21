@@ -677,10 +677,11 @@ model ProductionBatchStepRecord {
   stored facts: the Distribution record's goodQty (null for a standalone WO), demand
   at rollback, and the cap (step, before/after count). It states no amount sent to
   stock (addendum E2).
-- Dissolution copies every record except the Distribution step's onto the surviving
-  WO's step at the same index (completedQty/scrapQty, uncapped) before the batch is
-  deleted, recorded in the BatchDissolved audit entry; the survivor keeps its own
-  Distribution value (Entry 51 addendum D2, E3).
+- Dissolution copies every record onto the surviving WO's step at the same index
+  (completedQty/scrapQty, uncapped) before the batch is deleted, recorded in the
+  BatchDissolved audit entry. Exception: the Distribution record is skipped when the
+  survivor's Distribution step is Complete (it keeps its own value); a Blocked
+  Distribution step (held partial) receives it (Entry 51 addendum D2, E3).
 - Dissolution hard-deletes the batch; remaining records cascade with it.
 - Read only through `lib/batching/step-count.ts` (`getBatchStepCount`,
   `getLatestCountedBatchStep`). No code reads batch counts from AuditLog.

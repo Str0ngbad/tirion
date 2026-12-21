@@ -108,6 +108,39 @@ describe.skipIf(!process.env.TIRION_TEST_DB)("batch step count review fixes", ()
     expect((await stepOf(wo1.workOrderId, "MACHINE")).completedQty?.toString()).toBe("13");
   });
 
+  test("R1/E3: batch held at Distribution (produced below demand), member cancelled → survivor's Distribution holds the partial; Correct Qty works", async () => {
+    const { wo1, wo2, batch } = await machineBatch();
+    await completeMachining(wo1.workOrderId, D(30), D(0), adminUserId);
+    await distribute(wo1.workOrderId, adminUserId, {
+      confirmedProducedQty: 24,
+      adjustmentNote: "6 failed final inspection",
+      shortfallNote: "short 6 at distribution",
+    });
+    const distIndex = (await stepOf(wo1.workOrderId, "DISTRIBUTION")).stepIndex;
+    expect((await getBatchStepCount(prisma, batch.batchId, distIndex))?.goodQty.toString()).toBe("24");
+
+    await cancelWorkOrder(undefined, { workOrderId: wo2.workOrderId, note: "customer dropped line", userId: adminUserId });
+
+    expect(await prisma.productionBatch.findUnique({ where: { batchId: batch.batchId } })).toBeNull();
+    const survivorDist = await stepOf(wo1.workOrderId, "DISTRIBUTION");
+    expect(survivorDist.state).toBe("Blocked");
+    expect(survivorDist.completedQty?.toString()).toBe("24");
+    const transfers = json((await latestAudit("BatchDissolved", "ProductionBatch", batch.batchId)).newValue)
+      .batchCountsTransferred as Array<{ stepIndex: number; goodQty: string }>;
+    expect(transfers.map((t) => [t.stepIndex, t.goodQty])).toEqual([[1, "30"], [distIndex, "24"]]);
+
+    const corrected = await correctCompletedQty({
+      workOrderId: wo1.workOrderId,
+      stepId: survivorDist.workOrderStepId,
+      goodQty: 25,
+      scrapQty: 0,
+      note: "recount found one more",
+      userId: adminUserId,
+    });
+    expect(corrected.prevGoodQty).toBe("24");
+    expect((await stepOf(wo1.workOrderId, "DISTRIBUTION")).completedQty?.toString()).toBe("25");
+  });
+
   // ─── R2 ──────────────────────────────────────────────────────────────────────
 
   test("R2: shortfall hold audit records the partial", async () => {

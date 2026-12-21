@@ -160,9 +160,10 @@ export type BatchCountTransfer = {
  * uncapped. The physical parts follow the surviving unit; any excess over its demand
  * becomes overage at Distribution. This also carries a held partial (the Blocked step's
  * record) and a below-demand count left by Correct Qty on an earlier step
- * (consultant decision D2, 2026-12-21). The Distribution step's record is NOT copied:
- * the survivor keeps its own Distribution value (E3). Returns the transfers for the
- * BatchDissolved audit payload.
+ * (consultant decision D2, 2026-12-21). The Distribution step's record is skipped only
+ * when the survivor's Distribution step is Complete — it keeps its own value (demand);
+ * a Blocked Distribution step (held partial) receives the record as R1 requires (E3,
+ * narrowed). Returns the transfers for the BatchDissolved audit payload.
  */
 export async function transferBatchCountsToSurvivor(
   tx: Prisma.TransactionClient,
@@ -170,20 +171,21 @@ export async function transferBatchCountsToSurvivor(
   survivorWoId: number,
 ): Promise<BatchCountTransfer[]> {
   const records = await tx.productionBatchStepRecord.findMany({
-    where: { batchId, processType: { processCode: { not: "DISTRIBUTION" } } },
+    where: { batchId },
     orderBy: { stepIndex: "asc" },
-    select: { stepIndex: true, goodQty: true, scrapQty: true },
+    select: { stepIndex: true, goodQty: true, scrapQty: true, processType: { select: { processCode: true } } },
   });
   if (records.length === 0) return [];
   const steps = await tx.workOrderStep.findMany({
     where: { workOrderId: survivorWoId, stepIndex: { in: records.map((r) => r.stepIndex) } },
-    select: { workOrderStepId: true, stepIndex: true, completedQty: true },
+    select: { workOrderStepId: true, stepIndex: true, completedQty: true, state: true },
   });
   const byIndex = new Map(steps.map((s) => [s.stepIndex, s]));
   const transfers: BatchCountTransfer[] = [];
   for (const r of records) {
     const step = byIndex.get(r.stepIndex);
     if (!step) continue; // identical routing: every member has every index
+    if (r.processType.processCode === "DISTRIBUTION" && step.state === "Complete") continue;
     await tx.workOrderStep.update({
       where: { workOrderStepId: step.workOrderStepId },
       data: { completedQty: r.goodQty, scrapQty: r.scrapQty },
