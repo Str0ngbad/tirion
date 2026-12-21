@@ -1148,15 +1148,3 @@ When Batch Adjustment lands, add an integration test that:
 3. Verifies batch membership is unaffected on remaining batch members.
 
 For now the rejection is enforced; the test is deferred pending the batch-remove path.
-
----
-
-## Held-partial transfer on Return-to-Stock and Skip-and-Fulfill dissolution
-
-**Deferred:** fix/batch-step-count-review (reviewer note on 8c6d1fd, 2026-12-21)
-
-`transferHeldPartialToSurvivor` runs at all three batch-dissolution sites, but only the
-Cancel path is covered (`tests/integration/batch-step-count-review.int.test.ts`, R1).
-Add integration tests that hold a two-member batch with a partial, dissolve it via
-`returnToStock` and via `skipAndFulfill`, and assert the survivor's Blocked step holds
-the partial and `BatchDissolved.newValue.heldPartialTransferred` is written.

@@ -670,11 +670,13 @@ model ProductionBatchStepRecord {
 - Not written for Paint (no count entered yet — owed, see BUILD_ALIGNMENT), Purchase
   or Receive (the supply order line holds that count).
 - Routing Rollback on a batch deletes records with `stepIndex >=` the target index.
-  Rolling back a Complete Distribution step also caps the latest record before
-  Distribution at the batch's current demand; overage already sent to stock stays there,
-  detached (DECISION_LOG Entry 51). The rollback audit entry carries the deleted counts.
-- Dissolution moves a held partial onto the surviving WO's Blocked step before the
-  batch is deleted (recorded in the BatchDissolved audit entry).
+  Any rollback that reopens a Complete Distribution step also caps the latest record
+  surviving the rollback (`stepIndex <` target) at the batch's current demand; overage
+  already sent to stock stays there, detached (DECISION_LOG Entry 51 + addendum). The
+  rollback audit entry carries the deleted counts.
+- Dissolution copies every record onto the surviving WO's step at the same index
+  (completedQty/scrapQty, uncapped) before the batch is deleted, recorded in the
+  BatchDissolved audit entry (Entry 51 addendum D2).
 - Dissolution hard-deletes the batch; remaining records cascade with it.
 - Read only through `lib/batching/step-count.ts` (`getBatchStepCount`,
   `getLatestCountedBatchStep`). No code reads batch counts from AuditLog.

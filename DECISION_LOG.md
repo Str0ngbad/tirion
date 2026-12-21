@@ -746,3 +746,9 @@ Receipt (addendum):
 - `lib/primitives/rollback.ts` — cap and audit payload
 - `lib/batching/step-count.ts` — `capLatestCountedBefore`
 - Supersedes the fix/batch-step-count-review R3 proposal (reverse the stock increase with a conditional decrement / 409).
+
+### Entry 51 addendum — dissolution transfers all counts; cap on any Distribution reopen; audit states only recorded stock (consultant, 2026-12-21)
+
+- **D2 — dissolution:** before a batch is deleted (Cancel, Return-to-Stock, Skip-and-Fulfill), EVERY `ProductionBatchStepRecord` is copied onto the surviving WO's step at the same index: `completedQty`/`scrapQty` = the record's `goodQty`/`scrapQty`, **uncapped**. Physical parts follow the surviving unit; any excess over its demand becomes overage at Distribution. This carries a held partial and a below-demand count left by Correct Qty on an earlier step. All transfers are recorded in the `BatchDissolved` entry (`batchCountsTransferred`). Replaces the held-step-only transfer.
+- **D3 — cap trigger:** the cap applies whenever a rollback reopens a Complete Distribution step, whatever the target: the latest counted step that survives the rollback (`stepIndex <` target) is capped at current demand. Supersedes "rolling back past Distribution to an earlier step: unchanged" above. Records at and after the target are still deleted and stock is still untouched.
+- **D1 — audit accuracy:** `overageDetached` states the amount actually sent to stock only where state records it — for a batch, the deleted Distribution record's `goodQty` − current batch demand. A standalone Distribution step records the WO's demand, not the produced quantity, so for a standalone WO the entry states only the cap (before/after count) and `stockSentAtDistribution` is null.
