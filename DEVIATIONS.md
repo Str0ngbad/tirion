@@ -3956,3 +3956,42 @@ Yes — tests/integration/batch-step-count-review.int.test.ts (D1 override, D2 o
 Return-to-Stock / Skip-and-Fulfill including uncapped 35, D3 Paint rollback).
 
 ---
+
+## 2026-12-21 — Rollback overage audit states stored facts only; Distribution record kept
+
+**Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
+**Spec section:** spec/schema.md
+**Discovered by:** reviewer findings on 8c89872 / 4211038; consultant decisions E1–E3 (2026-12-21)
+**Status:** Resolved (E1 accepted as an interim limitation)
+**Commit:** dacbe710ff27b4573657d6fc3aa1fbab4015091e
+
+### What was discovered
+
+(1) With Paint between the last counted step and Distribution, a standalone WO's
+Distribution reads Paint (= demand), so counts transferred on dissolution or capped on
+rollback do not reach Distribution. (2) D1's "stock sent" figure (Distribution record −
+current demand) is wrong once batch membership changes after Distribution. (3) D2 copied
+the batch's Distribution record onto the survivor, so its standalone Distribution step
+held the batch total instead of its demand.
+
+### Resolution
+
+E1: accepted interim limitation, resolved by the owed Paint count confirmation branch
+(BUILD_ALIGNMENT); no change here. E2: `overageDetached` states only stored facts —
+Distribution record goodQty (batch; null standalone), demand at rollback, the cap — and
+no stock amount; `stockSentAtDistribution` removed. E3: dissolution skips the
+Distribution record; the survivor keeps its own Distribution value. DECISION_LOG Entry 51
+addendum records all three.
+
+### Files affected
+
+lib/batching/step-count.ts, lib/primitives/rollback.ts, DECISION_LOG.md, spec/schema.md,
+tests/integration/batch-step-count-review.int.test.ts.
+
+### Tests reconciled?
+
+Yes — audit-shape assertions updated (batch, standalone, override, first-step and Paint
+rollbacks); Return-to-Stock test asserts the survivor's Distribution step is unchanged
+and only the Machine count is transferred.
+
+---
