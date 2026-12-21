@@ -331,3 +331,9 @@ fix pattern, and its provenance commit.
 - **Provenance:** 86ce779 reviewer finding [Low]; 2026-12-08.
 - **Status:** Owed — fix before phase close.
 
+### Paint count confirmation *(owed — next branch after feat/batch-step-count)*
+
+- **Owed:** Paint count confirmation (StepQuantityDialog), Paint writes ProductionBatchStepRecord once counted; amend the paint lens spec (the Paint section of `spec/process_lens_addendum.md`) to take good/scrap on completion like the other lenses.
+- **Today:** `completePaint` takes no count; members are credited their demand and a batch Paint step has no record, so `getLatestCountedBatchStep` skips it. The owed change is marked in `lib/paint/service.ts` at the batch completion.
+- **Provenance:** Owner decision 2026-12-21 (DECISION_LOG Entry 50).
+- **Status:** Owed — next branch after feat/batch-step-count.

@@ -3841,3 +3841,43 @@ Also noted: Draft View Mode for WO Split deferred to Rev 2; Rev 1 uses a modal d
 <!-- Duplicate entry removed 2026-12-08: hook-generated stub merged into the
 hand-authored entry above "2026-12-08 — WO Split manager-chosen start step".
 Commit 0386ccf is captured in the hand-authored entry's additional files list. -->
+
+## 2026-12-21 — New ProductionBatchStepRecord model; batch partial moves off the lead step
+
+**Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
+**Spec section:** spec/schema.md
+**Discovered by:** feat/shared-join-rule Phase A design report (G1), owner decision 2026-12-21
+**Status:** Resolved
+**Commit:** 435956da2a34cd2802bf8ad036c7ac53e4bb564f (schema + backfill), fd4046d (writers/readers)
+
+### What was discovered
+
+A batch's real step output (e.g. 35 good for 30 demand) existed only in the batch
+completion audit entry's JSON. Members are credited their demand, a shortfall partial
+was written as the batch total onto the lead member's step only (Entry 23), and Correct
+Completed Qty wrote the batch correction onto the lead's step (Entry 27). Distribution
+summed member demand, so batch overage never reached stock without a manual edit.
+
+### Resolution
+
+New `ProductionBatchStepRecord` (one row per batch step, current count, upserted; history
+in AuditLog), read and written only through `lib/batching/step-count.ts`. Consultant
+decisions Q1–Q5 and A–C (DECISION_LOG Entry 50): Paint/Purchase/Receive write no record;
+the batch partial lives only in the record (supersedes Entry 23 lead-step partial);
+correct-qty uses the record (supersedes Entry 27 lead write); Distribution reads the
+latest counted step. Table follows the existing PascalCase convention (no `@@map`).
+Backfill in the migration produced 7 rows on dev.
+
+### Files affected
+
+prisma/schema.prisma, prisma/migrations/20261221211706_production_batch_step_record,
+spec/schema.md, lib/batching/step-count.ts, lib/{machining,weld,assembly,print-3d,blacken,
+distribution}/service.ts, lib/blockers/service.ts, lib/primitives/{rollback,correct-quantity}.ts,
+lib/detail/{batch,wo}-detail-service.ts, lib/operations-view/service.ts.
+
+### Tests reconciled?
+
+Yes — new tests/integration/batch-step-count.int.test.ts; shortfall and correct-quantity
+batch tests updated to assert the record instead of the lead member's step.
+
+---

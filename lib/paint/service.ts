@@ -259,6 +259,11 @@ export async function completePaint(
     }
 
     if (isBatch) {
+      // OWED (DECISION_LOG Entry 50; BUILD_ALIGNMENT "Paint count confirmation"): Paint
+      // takes no count yet, so a batch Paint completion writes no ProductionBatchStepRecord
+      // and getLatestCountedBatchStep skips it. Paint is countable (owner, 2026-12-21):
+      // once StepQuantityDialog lands here, record the counted good/scrap via
+      // recordBatchStepCount in this transaction, like the other lenses.
       await tx.auditLog.create({
         data: {
           entityType: "ProductionBatch",

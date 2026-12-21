@@ -714,3 +714,16 @@ Receipt (addendum):
 - `spec/definition_change_flag_spec.md`, `spec/batching_lens_spec.md`, `spec/detail_panel_spec.md`, `spec/terminology_lock.md` — repointed
 
 ---
+
+## Entry 50 — Batch step counts persisted; Paint is countable (2026-12-21)
+
+**Decision (owner, 2026-12-21):** A batch's actual step output is stored as state in `ProductionBatchStepRecord` (one row per batch step, current count, upserted; history in AuditLog). Member `WorkOrderStep.completedQty` stays demand attribution. Consultant decisions on the build: a batch shortfall partial lives only in the record (member steps stay null while held — supersedes Entry 23's lead-member partial); Correct Completed Qty on a batch reads "previous" from and writes to the record (supersedes Entry 27's lead-member write); Distribution derives batch produced from the latest counted step before Distribution, so batch overage reaches stock; Purchase and Receive write no record.
+
+**Paint (owner, 2026-12-21):** Paint work is countable — it applies to the same units as other processes and should get the same count confirmation as the other lenses. Not built in feat/batch-step-count: Paint writes no record yet, so "latest counted step" skips it. Owed next branch (BUILD_ALIGNMENT "Paint count confirmation").
+
+**Reasoning:** The real batch count (e.g. 35 good for 30 demand) existed only in an audit entry's JSON, which is history, not state; readers (Distribution produced, held-partial display, corrections) were reading demand or a lead member's step. A single record with one reader module makes the count authoritative.
+
+**Receipt:**
+- `prisma/schema.prisma`, `spec/schema.md` — ProductionBatchStepRecord
+- `lib/batching/step-count.ts` — the only read/write path
+- `lib/paint/service.ts` — owed-change comment at batch Paint completion
