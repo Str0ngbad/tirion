@@ -3922,6 +3922,8 @@ rollback-past-Distribution cases).
 
 ## 2026-12-21 — Dissolution copies all batch counts; cap on any Distribution reopen
 
+> **Partly superseded by dacbe71 (Entry 51 addendum E2, E3):** dissolution no longer copies the Distribution record (E3), and the rollback audit no longer states an amount sent to stock (E2 replaces D1).
+
 **Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
 **Spec section:** spec/schema.md
 **Discovered by:** reviewer findings on 37825c9 / 50f3d66 / 8c6d1fd; consultant decisions D1–D3 (2026-12-21)
