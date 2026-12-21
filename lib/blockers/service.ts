@@ -279,7 +279,19 @@ export async function holdStepWithShortfall(
     });
   }
 
-  return createBlockerInTx(tx, { entityType, entityId, note, category, userId });
+  // The partial goes into the BlockerCreated audit entry: for a batch the record is
+  // current state only, so this entry is its history (fix/batch-step-count-review R2).
+  const heldStep = currentSteps.find((s) => s.workOrderStepId === leadStepId)!;
+  return createBlockerInTx(tx, {
+    entityType, entityId, note, category, userId,
+    auditNewValue: {
+      shortfall: {
+        stepIndex: heldStep.stepIndex,
+        goodQty: goodQty.toString(),
+        scrapQty: scrapQty?.toString() ?? null,
+      },
+    },
+  });
 }
 
 // — resolveBlockerRecordInTx —————————————————————————————————————————————————

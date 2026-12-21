@@ -88,15 +88,30 @@ export async function recordBatchStepCount(
   });
 }
 
-/** Deletes the batch's records at and after a step index (Routing Rollback). */
+export type DeletedBatchStepCount = { stepIndex: number; goodQty: string; scrapQty: string };
+
+/**
+ * Deletes the batch's records at and after a step index (Routing Rollback) and returns
+ * what was deleted, so the caller's audit entry carries the counts (history stays in
+ * AuditLog).
+ */
 export async function deleteBatchStepCountsFrom(
   tx: Prisma.TransactionClient,
   batchId: number,
   fromStepIndex: number,
-): Promise<void> {
-  await tx.productionBatchStepRecord.deleteMany({
-    where: { batchId, stepIndex: { gte: fromStepIndex } },
+): Promise<DeletedBatchStepCount[]> {
+  const where = { batchId, stepIndex: { gte: fromStepIndex } };
+  const rows = await tx.productionBatchStepRecord.findMany({
+    where,
+    orderBy: { stepIndex: "asc" },
+    select: { stepIndex: true, goodQty: true, scrapQty: true },
   });
+  await tx.productionBatchStepRecord.deleteMany({ where });
+  return rows.map((r) => ({
+    stepIndex: r.stepIndex,
+    goodQty: r.goodQty.toString(),
+    scrapQty: r.scrapQty.toString(),
+  }));
 }
 
 /** All recorded counts for a set of batches: batchId → stepIndex → count. */
@@ -128,4 +143,65 @@ export function latestCountedBefore(
     if (c.stepIndex < beforeStepIndex && (best === null || c.stepIndex > best.stepIndex)) best = c;
   }
   return best;
+}
+
+export type HeldPartialTransfer = {
+  workOrderStepId: number;
+  stepIndex: number;
+  goodQty: string;
+  scrapQty: string;
+};
+
+/**
+ * Batch dissolution (Cancel, Return-to-Stock, Skip-and-Fulfill): before the batch row is
+ * deleted (its records cascade away), copy a held batch partial onto the surviving WO's
+ * Blocked step — the standalone convention, where a held partial lives on the step.
+ * Returns what was transferred (for the BatchDissolved audit payload), or null when the
+ * survivor has no Blocked step or the batch has no record at that step.
+ */
+export async function transferHeldPartialToSurvivor(
+  tx: Prisma.TransactionClient,
+  batchId: number,
+  survivorWoId: number,
+): Promise<HeldPartialTransfer | null> {
+  const blockedStep = await tx.workOrderStep.findFirst({
+    where: { workOrderId: survivorWoId, state: "Blocked" },
+    orderBy: { stepIndex: "asc" },
+    select: { workOrderStepId: true, stepIndex: true },
+  });
+  if (!blockedStep) return null;
+  const held = await getBatchStepCount(tx, batchId, blockedStep.stepIndex);
+  if (!held) return null;
+  await tx.workOrderStep.update({
+    where: { workOrderStepId: blockedStep.workOrderStepId },
+    data: { completedQty: held.goodQty, scrapQty: held.scrapQty },
+  });
+  return {
+    workOrderStepId: blockedStep.workOrderStepId,
+    stepIndex: blockedStep.stepIndex,
+    goodQty: held.goodQty.toString(),
+    scrapQty: held.scrapQty.toString(),
+  };
+}
+
+/**
+ * Routing Rollback of a Complete Distribution step (owner decision 2026-12-21,
+ * DECISION_LOG Entry 51): overage already sent to stock stays there, detached from the
+ * batch, so the latest counted step before Distribution is capped at the batch's current
+ * demand — a redistribute then sends nothing more to stock. Returns the before/after
+ * count when a cap was applied, else null (no record, or count already ≤ demand).
+ */
+export async function capLatestCountedBefore(
+  tx: Prisma.TransactionClient,
+  batchId: number,
+  beforeStepIndex: number,
+  cap: Prisma.Decimal,
+): Promise<{ stepIndex: number; countBefore: Prisma.Decimal; countAfter: Prisma.Decimal } | null> {
+  const latest = await getLatestCountedBatchStep(tx, batchId, { beforeStepIndex });
+  if (!latest || latest.goodQty.lte(cap)) return null;
+  await tx.productionBatchStepRecord.update({
+    where: { batchId_stepIndex: { batchId, stepIndex: latest.stepIndex } },
+    data: { goodQty: cap },
+  });
+  return { stepIndex: latest.stepIndex, countBefore: latest.goodQty, countAfter: cap };
 }

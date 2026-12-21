@@ -16,6 +16,7 @@
  */
 
 import { Prisma } from "@prisma/client";
+import { transferHeldPartialToSurvivor } from "@/lib/batching/step-count";
 import { prisma } from "@/lib/db/client";
 import {
   CancelWorkOrderNotFoundError,
@@ -220,6 +221,9 @@ async function _cancelOne(
         where: { workOrderId: survivorId },
         data: { batchId: null },
       });
+      // A held batch partial lives only in the batch record, which cascades away with the
+      // batch: move it onto the survivor's Blocked step first (fix/batch-step-count-review R1).
+      const heldPartialTransferred = await transferHeldPartialToSurvivor(tx, batchId, survivorId);
       await tx.productionBatch.delete({
         where: { batchId },
       });
@@ -237,6 +241,7 @@ async function _cancelOne(
             reason: "CancelledMember",
             cancelledWoId: workOrderId,
             survivorWoId: survivorId,
+            heldPartialTransferred,
           }),
         },
       });
