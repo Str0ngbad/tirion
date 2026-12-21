@@ -48,6 +48,7 @@ export async function resetDb(): Promise<void> {
     await tx.workOrder.deleteMany({ where: { parentWoId: { not: null } } });
     await tx.workOrder.deleteMany();
     // Batches (after WOs because WO.batchId FK)
+    await tx.productionBatchStepRecord.deleteMany(); // FK to batch (cascade) and user
     await tx.productionBatch.deleteMany();
     // Projects
     await tx.projectTopLevelItem.deleteMany();
