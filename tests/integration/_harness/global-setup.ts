@@ -19,6 +19,8 @@
 import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
+import { Client } from "pg";
+import { assertTestDb } from "./guard";
 
 const LOCK_FILE = path.join(os.tmpdir(), "tirion-test-db.lock");
 
@@ -49,6 +51,44 @@ export async function setup(): Promise<void> {
   }
 
   fs.writeFileSync(LOCK_FILE, String(process.pid), { flag: "wx" });
+
+  try {
+    await warmUpTestDb();
+  } catch (err) {
+    fs.unlinkSync(LOCK_FILE);
+    throw err;
+  }
+}
+
+const WARM_UP_ATTEMPTS = 3;
+
+/**
+ * Wakes the Neon test branch before any test runs. A branch that has idled is
+ * suspended; the first connection pays the compute cold start, which made
+ * resetDb()'s first transaction exceed its maxWait (P2028, 2026-12-21).
+ * The guard runs first so the warm-up never touches a non-test database.
+ */
+async function warmUpTestDb(): Promise<void> {
+  assertTestDb(process.env);
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= WARM_UP_ATTEMPTS; attempt++) {
+    const client = new Client({
+      connectionString: process.env.DATABASE_URL,
+      connectionTimeoutMillis: 30_000,
+    });
+    try {
+      await client.connect();
+      await client.query("SELECT 1");
+      return;
+    } catch (err) {
+      lastError = err;
+    } finally {
+      await client.end().catch(() => {});
+    }
+  }
+  throw new Error(
+    `Test DB warm-up failed after ${WARM_UP_ATTEMPTS} attempts: ${String(lastError)}`,
+  );
 }
 
 export async function teardown(): Promise<void> {

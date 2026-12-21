@@ -57,5 +57,11 @@ export async function resetDb(): Promise<void> {
     await tx.routingTemplateStep.deleteMany();
     await tx.routingTemplateDefinition.deleteMany();
     await tx.part.deleteMany();
+  }, {
+    // Neon cold start: the first transaction after the branch has idled can wait
+    // several seconds for a connection. Prisma's default maxWait (2s) surfaced as
+    // P2028 "Unable to start a transaction in the given time" on 2026-12-21.
+    maxWait: 30_000,
+    timeout: 60_000,
   });
 }
