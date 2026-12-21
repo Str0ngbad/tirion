@@ -3917,3 +3917,40 @@ Yes — tests/integration/batch-step-count-review.int.test.ts (batch, standalone
 rollback-past-Distribution cases).
 
 ---
+
+## 2026-12-21 — Dissolution copies all batch counts; cap on any Distribution reopen
+
+**Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
+**Spec section:** spec/schema.md
+**Discovered by:** reviewer findings on 37825c9 / 50f3d66 / 8c6d1fd; consultant decisions D1–D3 (2026-12-21)
+**Status:** Resolved
+**Commit:** 42110388fc1fb4e1366063d77e4987be6c357d81 (docs); code in 8c89872
+
+### What was discovered
+
+(1) Dissolution moved only the held step's partial, so a below-demand count left by
+Correct Qty on an earlier step was deleted with the batch. (2) The Distribution-rollback
+cap applied only when the target was Distribution itself, so a rollback to Paint on a
+Machine → Paint → Distribution routing could double count overage. (3) The rollback audit
+derived "overage left in stock" from the pre-Distribution count, which differs from what
+`distribute()` sent when the operator entered a different produced quantity.
+
+### Resolution
+
+Entry 51 addendum: dissolution copies every batch record to the survivor's matching step,
+uncapped (D2); the cap applies whenever a rollback reopens a Complete Distribution step,
+on the latest counted step surviving the rollback (D3); the audit states stock sent only
+from state — the batch's deleted Distribution record minus demand — and otherwise states
+only the cap (D1).
+
+### Files affected
+
+lib/batching/step-count.ts, lib/primitives/{cancel,return-to-stock,skip-and-fulfill,rollback}.ts,
+DECISION_LOG.md, spec/schema.md.
+
+### Tests reconciled?
+
+Yes — tests/integration/batch-step-count-review.int.test.ts (D1 override, D2 on Cancel /
+Return-to-Stock / Skip-and-Fulfill including uncapped 35, D3 Paint rollback).
+
+---
