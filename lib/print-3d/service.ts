@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
+import { getBatchStepCountsForBatches, recordBatchStepCount } from "@/lib/batching/step-count";
 import { deriveBatchPriority, deriveBatchDueDate } from "@/lib/work-orders/priority";
 import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
 import { effectivePlanned } from "@/lib/work-orders/planned-quantity";
@@ -85,6 +86,9 @@ export async function getPrint3DViewData(): Promise<Print3DRow[]> {
     }
   }
 
+  // Batch held partials live in ProductionBatchStepRecord, not on member steps.
+  const batchCounts = await getBatchStepCountsForBatches(prisma, [...batchGroups.keys()]);
+
   for (const [batchId, members] of batchGroups) {
     const first = members[0]!;
     const print3dStep = first.steps.find((s) => s.processType.processCode === PRINT_3D_CODE);
@@ -115,8 +119,8 @@ export async function getPrint3DViewData(): Promise<Print3DRow[]> {
         .filter((id): id is number => id !== undefined),
       processState: print3dStep.state,
       startedAt: print3dStep.startedAt ?? null,
-      stepCompletedQty: print3dStep.completedQty ?? null,
-      stepScrapQty: print3dStep.scrapQty ?? null,
+      stepCompletedQty: batchCounts.get(batchId)?.get(print3dStep.stepIndex)?.goodQty ?? null,
+      stepScrapQty: batchCounts.get(batchId)?.get(print3dStep.stepIndex)?.scrapQty ?? null,
       operatorDisplayName: print3dStep.assignedUser?.displayName ?? null,
       assignedUserId: print3dStep.assignedUser?.userId ?? null,
       materialAllocated: first.supplyOrderAllocations.length > 0,
@@ -371,6 +375,16 @@ export async function completePrint3D(
           actingUserId,
         });
       }
+
+      // The batch's physical output (members above are credited their demand).
+      await recordBatchStepCount(tx, {
+        batchId: wo.batchId!,
+        stepIndex: print3dStep.stepIndex,
+        processTypeId: print3dStep.processTypeId,
+        goodQty: completedQty,
+        scrapQty: scrapQty,
+        userId: actingUserId,
+      });
 
       await tx.auditLog.create({
         data: {

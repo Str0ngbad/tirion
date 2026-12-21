@@ -1,5 +1,11 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
+import {
+  getBatchStepCountsForBatches,
+  latestCountedBefore,
+  recordBatchStepCount,
+  type BatchStepCount,
+} from "@/lib/batching/step-count";
 import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
 import { deriveBatchPriority, deriveBatchDueDate } from "@/lib/work-orders/priority";
 import { holdStepWithShortfall } from "@/lib/blockers/service";
@@ -31,12 +37,21 @@ function deriveProduced(steps: StepWithProcess[], distStepIndex: number): Prisma
   return producing?.completedQty ?? null;
 }
 
-// Sums completedQty across all batch members' terminal pre-DISTRIBUTION steps.
-// Returns null if ANY member's terminal completedQty is null (whole batch excluded).
+// Batch produced = the batch's recorded count at the latest counted step before
+// DISTRIBUTION (ProductionBatchStepRecord via lib/batching/step-count), so batch overage
+// reaches stock without a manual confirmed-quantity edit. Paint writes no count, so a
+// Machine→Paint→Distribution routing reads the Machine count. Fallback when no step
+// before DISTRIBUTION is counted (e.g. Purchase→Receive→Distribution): sum of members'
+// terminal pre-DISTRIBUTION completedQty (demand attribution). Returns null if that
+// fallback is needed and ANY member's terminal completedQty is null (whole batch excluded).
 function deriveBatchProduced(
+  counts: Map<number, BatchStepCount> | undefined,
   members: Array<{ workOrderId: number; steps: StepWithProcess[] }>,
   distStepIndex: number
 ): Prisma.Decimal | null {
+  const counted = latestCountedBefore(counts, distStepIndex);
+  if (counted) return counted.goodQty;
+
   let total = new Prisma.Decimal(0);
   for (const member of members) {
     const qty = deriveProduced(member.steps, distStepIndex);
@@ -111,6 +126,7 @@ export async function getDistributionViewData(): Promise<DistributionRow[]> {
   }
 
   // Build batch rows.
+  const batchCounts = await getBatchStepCountsForBatches(prisma, [...batchGroups.keys()]);
   for (const [batchId, members] of batchGroups) {
     const first = members[0]!;
     const distStep = first.steps.find((s) => s.processType.processCode === DISTRIBUTION_CODE);
@@ -118,7 +134,7 @@ export async function getDistributionViewData(): Promise<DistributionRow[]> {
 
     const totalQty = members.reduce((sum, m) => sum.add(m.quantity), new Prisma.Decimal(0));
     // Sum produced across all batch members; exclude whole batch if any member's qty is null.
-    const totalProduced = deriveBatchProduced(members, distStep.stepIndex);
+    const totalProduced = deriveBatchProduced(batchCounts.get(batchId), members, distStep.stepIndex);
     if (totalProduced === null) continue;
 
     const priority = deriveBatchPriority(members);
@@ -245,8 +261,11 @@ export async function distribute(
     : wo.quantity;
 
   // Derive produced: sum all members for batch, single step for standalone.
+  const batchCounts = isBatch
+    ? (await getBatchStepCountsForBatches(prisma, [wo.batchId!])).get(wo.batchId!)
+    : undefined;
   const derivedProduced = isBatch
-    ? deriveBatchProduced(members, distStep.stepIndex)
+    ? deriveBatchProduced(batchCounts, members, distStep.stepIndex)
     : deriveProduced(wo.steps, distStep.stepIndex);
 
   if (derivedProduced === null) {
@@ -333,6 +352,16 @@ export async function distribute(
         : {};
 
     if (isBatch) {
+      // The batch's physical output at Distribution (members above are credited demand).
+      await recordBatchStepCount(tx, {
+        batchId: wo.batchId!,
+        stepIndex: distStep.stepIndex,
+        processTypeId: distStep.processTypeId,
+        goodQty: totalProduced,
+        scrapQty: null,
+        userId: actingUserId,
+      });
+
       await tx.auditLog.create({
         data: {
           entityType: "ProductionBatch",

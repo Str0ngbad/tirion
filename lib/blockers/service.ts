@@ -21,6 +21,7 @@ import type { Blocker } from "@prisma/client";
 import { rollbackToStep, type RollbackResult } from "@/lib/primitives/rollback";
 import { createBlockerInTx, currentStepsForEntity } from "@/lib/blockers/create-blocker";
 import { correctCompletedQtyInTx } from "@/lib/primitives/correct-quantity";
+import { recordBatchStepCount } from "@/lib/batching/step-count";
 import {
   BlockerWorkOrderNotFoundError,
   NoBlockableStepError,
@@ -253,15 +254,30 @@ export async function holdStepWithShortfall(
     throw new LeadStepNotCurrentError(leadStepId, currentSteps[0]?.workOrderStepId ?? null);
   }
 
-  // Write partial quantities on lead step (state unchanged here —
-  // createBlockerInTx derives steps via currentStepsForEntity and transitions all to Blocked).
-  await tx.workOrderStep.update({
-    where: { workOrderStepId: leadStepId },
-    data: {
-      completedQty: goodQty,
-      ...(scrapQty !== null ? { scrapQty } : {}),
-    },
-  });
+  // Record the partial (state unchanged here — createBlockerInTx derives steps via
+  // currentStepsForEntity and transitions all to Blocked).
+  // Batch: the partial lives only in ProductionBatchStepRecord; member steps stay null
+  // while held (feat/batch-step-count decision A, supersedes Entry 23 lead-step partial).
+  // WorkOrder: the partial is written on the step itself.
+  if (entityType === "Batch") {
+    const leadStep = currentSteps.find((s) => s.workOrderStepId === leadStepId)!;
+    await recordBatchStepCount(tx, {
+      batchId: entityId,
+      stepIndex: leadStep.stepIndex,
+      processTypeId: leadStep.processTypeId,
+      goodQty,
+      scrapQty,
+      userId,
+    });
+  } else {
+    await tx.workOrderStep.update({
+      where: { workOrderStepId: leadStepId },
+      data: {
+        completedQty: goodQty,
+        ...(scrapQty !== null ? { scrapQty } : {}),
+      },
+    });
+  }
 
   return createBlockerInTx(tx, { entityType, entityId, note, category, userId });
 }

@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
+import { getBatchStepCountsForBatches, recordBatchStepCount } from "@/lib/batching/step-count";
 import { deriveBatchPriority, deriveBatchDueDate } from "@/lib/work-orders/priority";
 import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
 import { effectivePlanned } from "@/lib/work-orders/planned-quantity";
@@ -94,6 +95,9 @@ export async function getMachiningViewData(): Promise<MachiningRow[]> {
   }
 
   // Build batch rows — one row per batch.
+  // Batch held partials live in ProductionBatchStepRecord, not on member steps.
+  const batchCounts = await getBatchStepCountsForBatches(prisma, [...batchGroups.keys()]);
+
   for (const [batchId, members] of batchGroups) {
     const first = members[0]!;
     const machineStep = first.steps.find((s) => s.processType.processCode === MACHINE_CODE);
@@ -129,8 +133,8 @@ export async function getMachiningViewData(): Promise<MachiningRow[]> {
       subStatus: machineStep.subStatus?.subStatusName ?? null,
       subStatusNote: machineStep.subStatusNote ?? null,
       startedAt: machineStep.startedAt ?? null,
-      stepCompletedQty: machineStep.completedQty ?? null,
-      stepScrapQty: machineStep.scrapQty ?? null,
+      stepCompletedQty: batchCounts.get(batchId)?.get(machineStep.stepIndex)?.goodQty ?? null,
+      stepScrapQty: batchCounts.get(batchId)?.get(machineStep.stepIndex)?.scrapQty ?? null,
       operatorDisplayName: machineStep.assignedUser?.displayName ?? null,
       assignedUserId: machineStep.assignedUser?.userId ?? null,
       materialAllocated: first.supplyOrderAllocations.length > 0,
@@ -407,6 +411,16 @@ export async function completeMachining(
           actingUserId,
         });
       }
+
+      // The batch's physical output (members above are credited their demand).
+      await recordBatchStepCount(tx, {
+        batchId: wo.batchId!,
+        stepIndex: machineStep.stepIndex,
+        processTypeId: machineStep.processTypeId,
+        goodQty: completedQty,
+        scrapQty: scrapQty,
+        userId: actingUserId,
+      });
 
       await tx.auditLog.create({
         data: {

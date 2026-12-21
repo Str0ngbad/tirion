@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
+import { getBatchStepCountsForBatches, recordBatchStepCount } from "@/lib/batching/step-count";
 import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
 import { effectivePlanned } from "@/lib/work-orders/planned-quantity";
 import { deriveBatchPriority, deriveBatchDueDate } from "@/lib/work-orders/priority";
@@ -129,6 +130,9 @@ export async function getAssemblyViewData(): Promise<AssemblyRow[]> {
   }
 
   // Build batch rows — one row per batch.
+  // Batch held partials live in ProductionBatchStepRecord, not on member steps.
+  const batchCounts = await getBatchStepCountsForBatches(prisma, [...batchGroups.keys()]);
+
   for (const [batchId, members] of batchGroups) {
     const first = members[0]!;
     const assembleStep = first.steps.find((s) => s.processType.processCode === ASSEMBLE_CODE);
@@ -170,8 +174,8 @@ export async function getAssemblyViewData(): Promise<AssemblyRow[]> {
       priority,
       dueDate,
       startedAt: assembleStep.startedAt ?? null,
-      stepCompletedQty: assembleStep.completedQty ?? null,
-      stepScrapQty: assembleStep.scrapQty ?? null,
+      stepCompletedQty: batchCounts.get(batchId)?.get(assembleStep.stepIndex)?.goodQty ?? null,
+      stepScrapQty: batchCounts.get(batchId)?.get(assembleStep.stepIndex)?.scrapQty ?? null,
       indicators: [
         ...(hasBlocker ? [{ type: "red" as const, label: "Blocker" }] : []),
         ...(hasReview ? [{ type: "amber" as const, label: "Review" }] : []),
@@ -427,6 +431,16 @@ export async function completeAssembly(
       }
 
       const leadStep = members[0]!.steps.find((s) => s.processType.processCode === ASSEMBLE_CODE)!;
+      // The batch's physical output (members above are credited their demand).
+      await recordBatchStepCount(tx, {
+        batchId: wo.batchId!,
+        stepIndex: assembleStep.stepIndex,
+        processTypeId: assembleStep.processTypeId,
+        goodQty: completedQty,
+        scrapQty: scrapQty,
+        userId: actingUserId,
+      });
+
       await tx.auditLog.create({
         data: {
           entityType: "ProductionBatch",

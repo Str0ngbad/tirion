@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
+import { getBatchStepCountsForBatches, recordBatchStepCount } from "@/lib/batching/step-count";
 import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
 import { effectivePlanned } from "@/lib/work-orders/planned-quantity";
 import { deriveBatchPriority, deriveBatchDueDate } from "@/lib/work-orders/priority";
@@ -86,6 +87,9 @@ export async function getBlackenViewData(): Promise<BlackenRow[]> {
     }
   }
 
+  // Batch held partials live in ProductionBatchStepRecord, not on member steps.
+  const batchCounts = await getBatchStepCountsForBatches(prisma, [...batchGroups.keys()]);
+
   for (const [batchId, members] of batchGroups) {
     const first = members[0]!;
     const blackenStep = first.steps.find((s) => s.processType.processCode === BLACKEN_CODE);
@@ -120,7 +124,7 @@ export async function getBlackenViewData(): Promise<BlackenRow[]> {
       processState: blackenStep.state,
       sentQty: blackenStep.sentQty ?? null,
       startedAt: blackenStep.startedAt ?? null,
-      stepCompletedQty: blackenStep.completedQty ?? null,
+      stepCompletedQty: batchCounts.get(batchId)?.get(blackenStep.stepIndex)?.goodQty ?? null,
       materialAllocated: first.supplyOrderAllocations.length > 0,
       materialEta: deriveMaterialEta(first),
       purchaseStepState: first.steps.find((s) => s.processType.processCode === PURCHASE_CODE)?.state ?? null,
@@ -374,6 +378,16 @@ export async function receiveFromBlackener(
           actingUserId,
         });
       }
+
+      // The batch's physical output (members above are credited their demand).
+      await recordBatchStepCount(tx, {
+        batchId: wo.batchId!,
+        stepIndex: blackenStep.stepIndex,
+        processTypeId: blackenStep.processTypeId,
+        goodQty: receivedQty,
+        scrapQty: null,
+        userId: actingUserId,
+      });
 
       await tx.auditLog.create({
         data: {

@@ -15,6 +15,7 @@ import { buildPaintProcess } from "./process-builders/paint";
 import { buildPrint3DProcess } from "./process-builders/print-3d";
 import { buildDistributionProcess } from "./process-builders/distribution";
 import { fetchMachineHistory } from "@/lib/queries/machine-history";
+import { getBatchStepCountsForBatches, latestCountedBefore } from "@/lib/batching/step-count";
 import type { BatchDetail, DetailRoutingStep } from "./types";
 import { Prisma } from "@prisma/client";
 import { deriveBatchPriority, deriveBatchDueDate, deriveBatchDemand } from "@/lib/work-orders/priority";
@@ -82,6 +83,11 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
   const first = batch.memberWOs[0];
   if (!first) throw new Error(`Batch ${batchId} has no members`);
 
+  // Batch step counts (physical output / held partials) live in ProductionBatchStepRecord;
+  // member steps carry demand attribution, and null while a batch step is held.
+  const counts = (await getBatchStepCountsForBatches(prisma, [batchId])).get(batchId);
+  const countAt = (stepIndex: number) => counts?.get(stepIndex) ?? null;
+
   // Routing steps from first member (all share same routing template)
   const routingSteps: DetailRoutingStep[] = first.steps.map((s) => ({
     workOrderStepId: s.workOrderStepId,
@@ -90,8 +96,8 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
     processName: s.processType.processName,
     state: s.state,
     subStatusName: s.subStatus?.subStatusName ?? null,
-    completedQty: s.completedQty?.toString() ?? null,
-    scrapQty: s.scrapQty?.toString() ?? null,
+    completedQty: (countAt(s.stepIndex)?.goodQty ?? s.completedQty)?.toString() ?? null,
+    scrapQty: (countAt(s.stepIndex)?.scrapQty ?? s.scrapQty)?.toString() ?? null,
     startedAt: s.startedAt,
   }));
 
@@ -210,8 +216,8 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
         subStatus: machineStep.subStatus ?? null,
         startedAt: machineStep.startedAt ?? null,
         completedAt: machineStep.completedAt ?? null,
-        completedQty: machineStep.completedQty ?? null,
-        scrapQty: machineStep.scrapQty ?? null,
+        completedQty: countAt(machineStep.stepIndex)?.goodQty ?? machineStep.completedQty ?? null,
+        scrapQty: countAt(machineStep.stepIndex)?.scrapQty ?? machineStep.scrapQty ?? null,
         assignedUserId: machineStep.assignedUserId ?? null,
         assignedUser: machineStep.assignedUser ?? null,
       },
@@ -227,7 +233,7 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
           workOrderStepId: blackenStep.workOrderStepId,
           state: blackenStep.state,
           sentQty: blackenStep.sentQty ?? null,
-          completedQty: blackenStep.completedQty ?? null,
+          completedQty: countAt(blackenStep.stepIndex)?.goodQty ?? blackenStep.completedQty ?? null,
           startedAt: blackenStep.startedAt ?? null,
           completedAt: blackenStep.completedAt ?? null,
         },
@@ -256,8 +262,8 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
           state: print3dStep.state,
           startedAt: print3dStep.startedAt ?? null,
           completedAt: print3dStep.completedAt ?? null,
-          completedQty: print3dStep.completedQty ?? null,
-          scrapQty: print3dStep.scrapQty ?? null,
+          completedQty: countAt(print3dStep.stepIndex)?.goodQty ?? print3dStep.completedQty ?? null,
+          scrapQty: countAt(print3dStep.stepIndex)?.scrapQty ?? print3dStep.scrapQty ?? null,
           assignedUserId: print3dStep.assignedUserId ?? null,
           assignedUser: print3dStep.assignedUser ?? null,
         },
@@ -284,7 +290,10 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
         },
         producingStep: distProducingStep
           ? {
-              completedQty: distProducingStep.completedQty ?? null,
+              completedQty:
+                latestCountedBefore(counts, distributionStep!.stepIndex)?.goodQty ??
+                distProducingStep.completedQty ??
+                null,
               processType: { processName: distProducingStep.processType.processName },
             }
           : null,

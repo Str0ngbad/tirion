@@ -5,8 +5,10 @@
  * correctCompletedQty({ workOrderId, stepId, goodQty, scrapQty, note, userId }):
  *   - Step must carry a recorded completedQty (Complete, or Blocked with a partial).
  *   - goodQty ≥ 0, scrapQty ≥ 0; either may go up or down.
- *   - Batch: applied at batch level, adjustment on the lead member (Entry 27), OD-9
- *     assert, any member's stepId accepted.
+ *   - Batch: applied at batch level, OD-9 assert, any member's stepId accepted. The
+ *     batch count lives in ProductionBatchStepRecord: "previous" is read from it and
+ *     the correction is written to it; member steps keep their demand attribution
+ *     (feat/batch-step-count decision B; supersedes Entry 27's lead-member write).
  *   - goodQty < demand → hold at the CURRENT step (Entry 26 behavior preserved).
  *     Complete WO: allowed if goodQty ≥ demand; below demand → 409
  *     USE_ROLLBACK_FOR_COMPLETE_WO.
@@ -23,6 +25,7 @@ import { prisma } from "@/lib/db/client";
 import { createBlockerInTx } from "@/lib/blockers/create-blocker";
 import { BatchMembersDivergedError } from "@/lib/errors/blocker-errors";
 import { deriveBatchDemand } from "@/lib/work-orders/priority";
+import { getBatchStepCount, recordBatchStepCount } from "@/lib/batching/step-count";
 import {
   CorrectQtyWorkOrderNotFoundError,
   CorrectQtyStepNotFoundError,
@@ -105,6 +108,7 @@ export async function correctCompletedQtyInTx(
 
   let targetStep: (typeof wo.steps)[number];
   let batchMembers: Awaited<ReturnType<typeof tx.workOrder.findMany>> | null = null;
+  let batchMemberSteps: (typeof wo.steps)[number][] = [];
 
   if (isBatch) {
     const members = await tx.workOrder.findMany({
@@ -144,15 +148,42 @@ export async function correctCompletedQtyInTx(
     targetStep = leadStep;
 
     batchMembers = members;
+    batchMemberSteps = members.flatMap((m) => m.steps);
   } else {
     const found = wo.steps.find((s) => s.workOrderStepId === stepId);
     if (!found) throw new CorrectQtyStepNotFoundError(stepId);
     targetStep = found;
   }
 
-  // ─── 4. Validate completedQty (must have been recorded) ─────────────────────
+  // ─── 4. Previous recorded quantities (must exist) ────────────────────────────
+  // Batch: the batch's recorded count at this step. A step with no record (Purchase,
+  // Receive, Paint, or a batch completed before counts were recorded) falls back to the
+  // sum of members' credited completedQty; the correction then records a count.
 
-  if (targetStep.completedQty === null || targetStep.completedQty.isZero()) {
+  let prevGoodQty: Prisma.Decimal | null;
+  let prevScrapQty: Prisma.Decimal;
+  if (isBatch) {
+    const recorded = await getBatchStepCount(tx, entityId, targetStep.stepIndex);
+    if (recorded) {
+      prevGoodQty = recorded.goodQty;
+      prevScrapQty = recorded.scrapQty;
+    } else {
+      const memberSteps = batchMemberSteps.filter((s) => s.stepIndex === targetStep.stepIndex);
+      const recordedSteps = memberSteps.filter((s) => s.completedQty !== null);
+      prevGoodQty = recordedSteps.length
+        ? recordedSteps.reduce((sum, s) => sum.add(s.completedQty!), new Prisma.Decimal(0))
+        : null;
+      prevScrapQty = memberSteps.reduce(
+        (sum, s) => sum.add(s.scrapQty ?? 0),
+        new Prisma.Decimal(0),
+      );
+    }
+  } else {
+    prevGoodQty = targetStep.completedQty;
+    prevScrapQty = targetStep.scrapQty ?? new Prisma.Decimal(0);
+  }
+
+  if (prevGoodQty === null || prevGoodQty.isZero()) {
     throw new CorrectQtyStepNoRecordedQtyError(stepId);
   }
 
@@ -177,16 +208,25 @@ export async function correctCompletedQtyInTx(
     throw new CorrectQtyNoActionableStepError(workOrderId, currentStep.state);
   }
 
-  const prevGoodQty = targetStep.completedQty!;
-  const prevScrapQty = targetStep.scrapQty ?? new Prisma.Decimal(0);
-
   // ─── 8. Transaction writes ───────────────────────────────────────────────────
 
-  // a. Update target step (always the lead's step for a batch, per Entry 27)
-  await tx.workOrderStep.update({
-    where: { workOrderStepId: targetStep.workOrderStepId },
-    data: { completedQty: goodQty, scrapQty },
-  });
+  // a. Batch: update the batch's recorded count (members keep demand attribution).
+  //    Standalone: update the step itself.
+  if (isBatch) {
+    await recordBatchStepCount(tx, {
+      batchId: entityId,
+      stepIndex: targetStep.stepIndex,
+      processTypeId: targetStep.processTypeId,
+      goodQty,
+      scrapQty,
+      userId,
+    });
+  } else {
+    await tx.workOrderStep.update({
+      where: { workOrderStepId: targetStep.workOrderStepId },
+      data: { completedQty: goodQty, scrapQty },
+    });
+  }
 
   // b. CompletedQtyCorrected audit action
   const auditAction = await tx.auditAction.findUniqueOrThrow({
