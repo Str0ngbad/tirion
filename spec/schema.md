@@ -607,8 +607,9 @@ model ProductionBatch {
   createdAt         DateTime      @default(now())
 
   // Relations
-  part      Part        @relation(fields: [partId], references: [partId])
-  memberWOs WorkOrder[]
+  part        Part                        @relation(fields: [partId], references: [partId])
+  memberWOs   WorkOrder[]
+  stepRecords ProductionBatchStepRecord[]
 }
 
 enum BatchStatus {
@@ -630,6 +631,48 @@ enum BatchStatus {
   Optional — null means the operative quantity is totalQuantity.
 - Named `ProductionBatch` deliberately — Process Batching (cross-PartID, single shared
   process step) is a separate future concept (Rev 2).
+
+---
+
+### ProductionBatchStepRecord
+
+The batch's physical output at one routing step. Member `WorkOrderStep.completedQty`
+is demand attribution (each member is credited its own quantity on batch completion),
+so the real batch count (e.g. 35 good for 30 demand) is stored here.
+
+```prisma
+model ProductionBatchStepRecord {
+  recordId         Int      @id @default(autoincrement())
+  batchId          Int
+  stepIndex        Int      // routing position shared by all members (identical routing)
+  processTypeId    Int
+  goodQty          Decimal  // batch total good units at this step
+  scrapQty         Decimal  @default(0) // 0 where the lens takes no scrap (Blacken, Distribution)
+  recordedAt       DateTime @default(now())
+  recordedByUserId Int
+
+  batch       ProductionBatch @relation(fields: [batchId], references: [batchId], onDelete: Cascade)
+  processType ProcessType     @relation(fields: [processTypeId], references: [processTypeId])
+  recordedBy  User            @relation("BatchStepRecordedBy", fields: [recordedByUserId], references: [userId])
+
+  @@unique([batchId, stepIndex])
+}
+```
+
+**Rules:**
+- One row per batch step holding the **current** count — upserted, never appended.
+  History stays in AuditLog.
+- Written in the same transaction as: batch completion in Machining, Weld, 3D Print,
+  Assembly (good + scrap), Blacken (good = received qty, scrap 0) and Distribution
+  (good = confirmed or derived produced qty, scrap 0); a batch shortfall hold (the
+  held partial lives **only** here — member steps stay null while held); Correct
+  Completed Qty on a batch step.
+- Not written for Paint (no count entered yet — owed, see BUILD_ALIGNMENT), Purchase
+  or Receive (the supply order line holds that count).
+- Routing Rollback on a batch deletes records with `stepIndex >=` the target index.
+- Dissolution hard-deletes the batch; records cascade with it.
+- Read only through `lib/batching/step-count.ts` (`getBatchStepCount`,
+  `getLatestCountedBatchStep`). No code reads batch counts from AuditLog.
 
 ---
 

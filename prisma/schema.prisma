@@ -146,6 +146,7 @@ model ProcessType {
   blockers               Blocker[]
   subStatuses            ProcessTypeSubStatus[]
   userAssignments        UserProcessTypeAssignment[]
+  batchStepRecords       ProductionBatchStepRecord[]
 }
 
 model ProcessTypeSubStatus {
@@ -305,8 +306,35 @@ model ProductionBatch {
   createdAt         DateTime      @default(now())
 
   // Relations
-  part      Part        @relation(fields: [partId], references: [partId])
-  memberWOs WorkOrder[]
+  part        Part                        @relation(fields: [partId], references: [partId])
+  memberWOs   WorkOrder[]
+  stepRecords ProductionBatchStepRecord[]
+}
+
+/// The batch's physical output at one routing step: the CURRENT good/scrap count
+/// recorded when the batch completed (or was shortfall-held at) that step.
+/// Exists because member WorkOrderStep.completedQty is demand attribution (each
+/// member is credited its own quantity), so the real batch count (e.g. 35 good for
+/// 30 demand) has nowhere else to live. One row per batch step, upserted on every
+/// count change; history stays in AuditLog. Read only via lib/batching/step-count.ts.
+/// Not written for Paint (no count entered yet), Purchase or Receive.
+model ProductionBatchStepRecord {
+  recordId         Int      @id @default(autoincrement())
+  batchId          Int
+  stepIndex        Int      // routing position shared by all members (identical routing)
+  processTypeId    Int
+  goodQty          Decimal  // batch total good units at this step
+  scrapQty         Decimal  @default(0) // batch total scrap; 0 where the lens takes no scrap (Blacken, Distribution)
+  recordedAt       DateTime @default(now())
+  recordedByUserId Int
+
+  // Relations
+  // Cascade: batch dissolution hard-deletes the ProductionBatch row; the count dies with it.
+  batch       ProductionBatch @relation(fields: [batchId], references: [batchId], onDelete: Cascade)
+  processType ProcessType     @relation(fields: [processTypeId], references: [processTypeId])
+  recordedBy  User            @relation("BatchStepRecordedBy", fields: [recordedByUserId], references: [userId])
+
+  @@unique([batchId, stepIndex])
 }
 
 enum BatchStatus {
@@ -505,6 +533,7 @@ model User {
   woNotesUpdated       WorkOrderNote[]        @relation("WONoteUpdatedBy")
   stepNotesCreated     WorkOrderStepNote[]    @relation("WorkOrderStepNoteCreatedBy")
   allocationsReleased  SupplyOrderLineAllocation[] @relation("AllocationReleasedBy")
+  batchStepRecords     ProductionBatchStepRecord[] @relation("BatchStepRecordedBy")
 }
 
 enum UserRole {
