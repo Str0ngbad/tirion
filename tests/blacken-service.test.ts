@@ -1,6 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { Prisma } from "@prisma/client";
 
+// Batch step counts are covered by tests/integration/batch-step-count.int.test.ts;
+// here no counts are recorded and writes are no-ops.
+vi.mock("@/lib/batching/step-count", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/batching/step-count")>()),
+  getBatchStepCount: vi.fn().mockResolvedValue(null),
+  getLatestCountedBatchStep: vi.fn().mockResolvedValue(null),
+  getBatchStepCountsForBatches: vi.fn().mockResolvedValue(new Map()),
+  recordBatchStepCount: vi.fn().mockResolvedValue(undefined),
+  deleteBatchStepCountsFrom: vi.fn().mockResolvedValue(undefined),
+}));
+
 vi.mock("@/lib/db/client", () => ({
   prisma: {
     workOrder: { findUnique: vi.fn(), findMany: vi.fn() },
