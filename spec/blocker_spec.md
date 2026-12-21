@@ -137,7 +137,7 @@ The issue is resolved with no structural change to the WO or batch.
 **2. Batch Adjustment**
 The blocked batch is restructured — WOs are reassigned to other batches or
 left unbatched — until the blocked batch reaches a valid state.
-- Uses the Batch Adjustment Workspace (see below)
+- Uses the Batch Editor workspace (`batch_editor_spec.md`; see Batch Adjustment Workspace below)
 - Available to: Managers and Admins only
 - Only applies when the blocked entity is a Batch
 
@@ -227,69 +227,17 @@ per the Blocker Lifecycle table above. No separate status field is stored.
 
 ## Batch Adjustment Workspace
 
-The Batch Adjustment Workspace is the manager workflow for resolving a blocker
-on a blocked batch by reshaping which WOs belong to it until the draft state
-is valid, then confirming the result.
+Superseded by `batch_editor_spec.md`, which unifies the Batch Adjustment Workspace
+with the Batch Editor (OD-6). The Batch Adjustment resolution type opens that
+workspace via Blocker → Resolve → **Batch Adjustment**; the same workspace is also
+reachable without a blocker from the batch detail panel (Primitives → Edit Batch).
+Draft model, member actions, shortage allocation, join rule, blocker carry-over
+(BE-10) and validation are defined there.
 
-### Entry Conditions
-- Blocked entity must be a Batch (not a single WO)
-- User must have Manager or Admin role
-- Not available from operator station views
-
-### Core Design Decisions (Locked)
-- The workspace maintains a working draft. No change is committed until
-  final confirmation.
-- If the user exits before confirming, all provisional changes are discarded.
-- Demand moves immediately with each draft WO reassignment (live validation).
-- Current quantity stays fixed for every affected batch during the session
-  and is used as the validation reference.
-- A blocked batch becomes submittable when its draft demand ≤ its fixed
-  current quantity, OR when it is fully dissolved.
-- If the blocked batch fully dissolves, one resulting WO must inherit the
-  blocked batch's current quantity.
-- Routing history must not be falsified. When a new batch is positioned at
-  a later routing step, upstream steps are administratively treated as complete
-  without creating false production logs.
-
-### Interaction Model
-
-The Batch Adjustment Workspace should reuse the chip-based Composition Column
-interaction model defined in the Batching Lens spec to maintain mental-model
-consistency. Specifically:
-- Chips represent member WOs
-- Drag-and-drop between containers (batches and standalone destinations)
-- Bright blue signaling for draft modifications
-- Aggressive ineligibility greying during placement
-
-See the Batching Lens spec (Composition Column section) for the canonical
-interaction definition. Differences specific to Batch Adjustment (e.g.,
-restructuring existing members rather than placing new candidates) should be
-documented in this section but maintain the underlying interaction primitives.
-
-### Workspace Layout
-
-**Blocked Batch Header**
-- Batch ID, Part/Assembly ID, Priority, Due Date
-- Planned Qty, Current Qty, Original Demand Qty, Draft Demand Qty
-- Current Process, validity indicator
-- Existing blocker notes (read-only)
-
-**Affected WO List**
-All WOs currently in the blocked batch. Each row shows:
-- WO ID, demand qty, project ID, due date, priority
-- Current draft location (chip placement)
-- Move/edit control
-
-**Destination Areas**
-- Existing eligible batches (same PartID, unstarted)
-- Eligible unbatched WOs
-- Empty row (create new batch destination)
-
-### Validation
-- Blocked batch is submittable when draft demand ≤ current quantity
-- All affected batches must show current qty, original demand, and draft demand
-  as the user edits so the valid end state is always visible
-- Final confirmation screen shows all resulting changes before commit
+Routing history is not falsified: where a WO is positioned at a later routing step
+than its own progress (stage override, or joining a batch mid-flight), the steps
+between are Skipped (inferred), each with an `InferredStepSkip` AuditLog entry and
+an auto-note — no false production logs are created.
 
 ---
 
@@ -474,7 +422,7 @@ All blocker events are written to AuditLog:
   during reconciliation pass
 - **Definition Change Flag spec:** confirm cross-references to auto-created
   blocker scenarios are mutually consistent
-- **Batch Editor spec:** confirm Batch Adjustment Workspace reuses the
-  chip-based Composition Column interaction model from Batching Lens
+- **Batch Editor spec:** resolved — `batch_editor_spec.md` reuses the chip-based
+  Composition Column interaction model from Batching Lens (§ Draft Model)
 - **All execution lens specs:** confirm Pending Resolution surfaces correctly
   (likely shows same Blocked indicator as Open blockers; hover reveals state)

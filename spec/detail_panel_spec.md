@@ -353,7 +353,8 @@ Visible only when the Production Row is batched.
 Batch state is authoritative — no member-specific states displayed in the
 panel while batched. Member display is for context only.
 
-Quick action: "Open in Batch Editor" navigates to the Batch Editor surface.
+Quick action: "Open in Batch Editor" navigates to the Batch Editor
+(`batch_editor_spec.md`).
 
 ---
 
@@ -372,7 +373,9 @@ For each open flag, display:
 | Resolution buttons | Dismiss / Accept Change (latter conditional per change type) |
 
 For batched WOs: indicator that the flag is batch-shared, with link to
-"Resolve at batch level" via the Batch Editor.
+"Resolve at batch level" — opens the batch's detail panel, where this section
+resolves the batch flag (BATCH-2). Per-member resolution requires removing the WO
+from the batch first via the Batch Editor (`batch_editor_spec.md`; BATCH-3/6).
 
 For batch flags (when viewing a Batch row): list of all member flags for
 context, with note that batch-level resolution applies atomically to all
@@ -505,7 +508,7 @@ For Open WOs in execution:
 - Add Note
 
 For batched WOs:
-- Open Batch in Batch Editor
+- Open Batch in Batch Editor (`batch_editor_spec.md`)
 - Standard state transitions apply at batch level
 
 ### Manager/Admin Primitives

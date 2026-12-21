@@ -211,7 +211,7 @@ the batch. The system surfaces: "This WO is in Batch [ID]. Resolve at
 the batch level, or remove from batch first to handle independently."
 
 **To resolve members differently**, the manager must:
-1. Open the Batch Editor
+1. Open the Batch Editor (`batch_editor_spec.md`)
 2. Remove the relevant WO(s) from the batch (or split the batch entirely)
 3. Once removed, the member flag is resolvable independently
 4. The remaining batch members continue to share the batch flag
@@ -222,13 +222,20 @@ A batched WO with an open flag shows the yellow flag indicator on its
 row in all the same surfaces as solo WOs. The hover/click behavior
 includes context that the flag is batch-shared:
 - Hover tooltip: "Batched flag — N members affected. Resolve at batch
-  level via Batch Editor"
+  level from the batch's detail panel"
 - Side panel section identifies the batch context and offers a "Open
   Batch in Batch Editor" link
 
 The Batch entity itself shows the flag indicator wherever batches are
 displayed (Batch Editor, batched-row presentations in execution lenses,
-etc.). Click navigates to the batch flag resolution surface.
+etc.). Click opens the batch's detail panel, where the batch flag is resolved.
+
+**Where batch flags are resolved:** the batch's detail panel Definition Flags
+section (`detail_panel_spec.md` § Pending Definition Changes) — Dismiss / Accept
+Change applied atomically to all members (BATCH-2). "Batch Editor" throughout this
+spec refers to `batch_editor_spec.md` (which unifies the Batch Adjustment
+Workspace); its role here is member removal for per-member resolution (BATCH-3,
+BATCH-6). Dissolution auto-resolves the batch flag (BATCH-5).
 
 ### Hard Rules — Batch Propagation
 
@@ -236,7 +243,7 @@ etc.). Click navigates to the batch flag resolution surface.
 |---|------|
 | BATCH-1 | Flag-triggering changes affecting a batched WO flag the batch entity AND all member WOs |
 | BATCH-2 | Resolution at the batch level applies atomically to all members in one transaction |
-| BATCH-3 | Per-member resolution is blocked while the WO is in a batch. Manager must remove WO from batch first via Batch Editor |
+| BATCH-3 | Per-member resolution is blocked while the WO is in a batch. Manager must remove WO from batch first via Batch Editor (`batch_editor_spec.md`) |
 | BATCH-4 | Member flags carry `parentFlagId` referencing the batch flag. Resolution propagates from parent to children atomically |
 | BATCH-5 | If a batch is dissolved while flags are open, the batch flag is auto-resolved with note "Batch dissolved before resolution; member flags continue independently." Member flags' `parentFlagId` is cleared, and they become individually resolvable |
 | BATCH-6 | If a single member is removed from a batch while flags are open (without dissolving the batch), that member's flag has its `parentFlagId` cleared and becomes individually resolvable. The batch flag and remaining member flags are unaffected |

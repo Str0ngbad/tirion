@@ -335,8 +335,8 @@ to be developed before Phase 6 build.
 
 **Batch Adjustment**
 Blocked Batch restructured by reassigning member WOs to other batches or leaving
-them unbatched. Uses Batch Adjustment Workspace. Manager and Admin only. Only
-available when blocked entity is a Batch.
+them unbatched. Uses the Batch Adjustment Workspace (`batch_editor_spec.md`).
+Manager and Admin only. Only available when blocked entity is a Batch.
 
 **Routing Rollback**
 Blocked entity routing reset. All steps downstream of current step return to
@@ -351,11 +351,12 @@ Manager and Admin only.
 
 ### Batch Adjustment Workspace
 
-A dedicated manager interface for restructuring a blocked Batch. Operates on a
-working draft — no changes commit until manager explicitly confirms. Exiting
-without confirming discards all provisional changes. Shows live demand validation
-as WOs are reassigned so manager always sees whether current draft produces a
-valid end state.
+Defined in `batch_editor_spec.md`: one workspace with the Batch Editor, reached
+two ways — batch detail panel → Primitives → Edit Batch (no blocker required), or
+Blocker → Resolve → Batch Adjustment. Operates on a working draft — no changes
+commit until the manager explicitly confirms; exiting without confirming discards
+all provisional changes. Validation is live, so the manager always sees whether
+the current draft produces a valid end state.
 
 ---
 

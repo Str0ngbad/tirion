@@ -531,13 +531,17 @@ which is why they are co-located here after Phase 8.
    Skip-and-Fulfill; then wire each lens seam per BLOCKER_SEAMS.md
 4. **Batching Open Row validation** (deferred from Phase 5) — headroom
    calculation against Case 1/2/3 production state, chip-drop eligibility
-   enforcement onto Open rows. OD-5 (Case 3 re-derivation) must be resolved
-   before this workstream begins — see OPEN_DECISIONS.md
+   enforcement onto Open rows. OD-5 (Case 3 re-derivation) gate **met (decision
+   side, 2026-12-16)** — resolved by `spec/batch_editor_spec.md` § Join Rule
+   (BE-7, BE-8) and DECISION_LOG Entries 45, 46, 48; the shared join function
+   build remains owed
 5. **Active Project Summary + Archive** — Active Project Summary surface in
    Project Creation View; Project Archive (Active and Complete)
 6. **Phase-close gate** — review OPEN_DECISIONS.md entries anchored to Phase 9
-   close (currently OD-1, OD-4, OD-5, OD-6) and decide each; run downstream-
-   state assertion; write PHASE_CHECKS.md PASS line
+   close (currently OD-1, OD-4; OD-5 and OD-6 resolved 2026-12-16 — DECISION_LOG
+   Entries 38–49, `spec/batch_editor_spec.md`) and decide each; run downstream-
+   state assertion; write PHASE_CHECKS.md PASS line. The Batch Editor build
+   itself remains owed
 
 **Phase 9 close patch-back pass:** once blockers, flags, WO Split, and Supply
 Order Exception visibility are built and wired in Project View and Operations
@@ -553,7 +557,9 @@ them (see BLOCKER_SEAMS.md for the full wiring checklist per lens).
 - Batching Open Row chip acceptance correctly enforces headroom rules
 
 Before closing Phase 9: review OPEN_DECISIONS.md entries anchored to Phase 9 close
-(currently OD-1, OD-4, OD-5, OD-6) and decide each.
+(currently OD-1, OD-4) and decide each. OD-5 and OD-6 resolved 2026-12-16
+(DECISION_LOG Entries 38–49, `spec/batch_editor_spec.md`); the Batch Editor build
+remains owed.
 
 ---
 
@@ -667,7 +673,7 @@ Update this section as phases complete.
 | Phase 6 | ✅ Done | Purchasing Lens — fully built, ~110 assertions, all routes and page present, On Hand skip fix landed, Bar-2 verified (Purchase→Complete/Skipped, Receive→Ready/Skipped, SO+allocations feed Receiving candidacy correctly) |
 | Phase 7 | ✅ Done | Receiving Lens — fully built (card/panel UI, state machine, stagedAt, uniform CompletedQty). ~50 backend assertions; squash-merged 967dd2a. |
 | Phase 8 | ✅ Done | Machining, Blacken, Paint, 3D Print, Assembly, Weld, Distribution lenses — all built, tested, and squash-merged 967dd2a. Operations Lens deferred to Phase 9 (requires Project View scaffold first). |
-| Phase 9 | 🔄 In Progress | Project View / WIP details + Operations Lens + Blocker subsystem + Batching Open Row validation + Active Project Summary + Archive. Phase-9-close review gate: see OPEN_DECISIONS.md (OD-1, OD-4, OD-5, OD-6). |
+| Phase 9 | 🔄 In Progress | Project View / WIP details + Operations Lens + Blocker subsystem + Batching Open Row validation + Active Project Summary + Archive. Phase-9-close review gate: see OPEN_DECISIONS.md (OD-1, OD-4 open; OD-5, OD-6 resolved — DECISION_LOG Entries 38–49, `spec/batch_editor_spec.md`; Batch Editor build owed). |
 | Phase 10 | Not started | Deferred active project features (Add Top-Level Item, Due Date cascade) + Polish and Acceptance |
 
 ---
