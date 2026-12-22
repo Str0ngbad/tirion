@@ -1148,11 +1148,3 @@ When Batch Adjustment lands, add an integration test that:
 3. Verifies batch membership is unaffected on remaining batch members.
 
 For now the rejection is enforced; the test is deferred pending the batch-remove path.
-
----
-
-## Batch merge of a WO with overage already in stock
-
-Add once the owner decides the behavior (BUILD_ALIGNMENT "Merging a distributed, rolled-back WO"):
-- Distribute a standalone WO 35 for 30 (+5), roll back to its first step, merge it into a new
-  batch, distribute with overage: the first 5 must be handled as decided.

@@ -4095,9 +4095,10 @@ also hid a later correction to an earlier step, so a WO could complete at 30 wit
 ### Resolution
 
 DECISION_LOG Entry 52: `overageStockedQty` on `WorkOrder` and `ProductionBatch` stores the
-total sent to stock. `distribute()` subtracts it, rollback never touches it, and dissolution
-adds the batch's value to the survivor. The migration backfills past distributions. One case
-it does not cover, merging a rolled-back WO into a new batch, is owed in BUILD_ALIGNMENT.
+total sent to stock. `distribute()` subtracts it, rollback keeps it (a Purchase or Receive
+target resets it to 0, addendum G1), and dissolution
+adds the batch's value to the survivor. The migration backfills past distributions. A WO
+joining a batch moves its value to the batch (addendum G2).
 
 ### Files affected
 

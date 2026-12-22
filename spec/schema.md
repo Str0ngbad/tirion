@@ -466,7 +466,7 @@ model WorkOrder {
   status                      WOStatus  @default(Unreleased)
   batchId                     Int?      // FK to ProductionBatch; null if unbatched
   plannedQuantity             Decimal?  // planner overage target for standalone WOs; null = use quantity (demand)
-  overageStockedQty           Decimal   @default(0) // cumulative overage distribute() sent to stock for this WO; never cleared by rollback
+  overageStockedQty           Decimal   @default(0) // cumulative overage distribute() sent to stock for this WO; reset only by rollback to Purchase/Receive
   stockFulfillmentReviewedAt  DateTime? // stamped when WO has a Stock Fulfillment decision recorded
   notes                       String?
   createdAt                   DateTime  @default(now())
@@ -601,7 +601,7 @@ model ProductionBatch {
   partId            Int
   totalQuantity     Decimal       // sum of member WO quantities
   plannedQuantity   Decimal?      // planner overage target; null = use totalQuantity
-  overageStockedQty Decimal       @default(0) // cumulative overage distribute() sent to stock for this batch; never cleared by rollback
+  overageStockedQty Decimal       @default(0) // cumulative overage distribute() sent to stock for this batch; reset only by rollback to Purchase/Receive
   priority          Int?          // UNUSED — derived on read; most urgent (lowest) of non-Cancelled members
   dueDate           DateTime?     // inherited: earliest due date among member WOs
   currentStepIndex  Int           @default(1)
@@ -634,7 +634,11 @@ enum BatchStatus {
 - `overageStockedQty` (here for a batch, on `WorkOrder` for a standalone WO) is the total
   overage `distribute()` has sent to `Part.stockCount`. Each distribution sends
   max(0, produced − demand − overageStockedQty) and adds that amount to
-  `overageStockedQty` in the same transaction. Rollback never clears it and stock is never
+  `overageStockedQty` in the same transaction. A rollback to a Purchase or Receive
+  step (fresh material run) resets it to 0, with the prior value in the rollback audit entry;
+  a rollback to any later step keeps it. When a WO joins or forms a batch, its value moves to
+  the batch and the WO's becomes 0, recorded in the batch's BatchCreated or
+  WOAddedToOpenBatch entry as `overageStockedQtyMoved`. Stock is never
   decremented. On dissolution the batch's value is added to the survivor WO's, recorded in
   the BatchDissolved audit entry as `overageStockedQtyTransferred` (DECISION_LOG Entry 52).
 - Named `ProductionBatch` deliberately — Process Batching (cross-PartID, single shared
@@ -684,9 +688,10 @@ model ProductionBatchStepRecord {
 - Routing Rollback on a batch deletes records with `stepIndex >=` the target index.
   A reopened Distribution step is cleared like any other step, and no count on any step is
   edited for overage. Overage already sent to stock stays there and `overageStockedQty` is
-  untouched, so a redistribute sends only what has not been sent (Entries 51, 52). The
+  kept, so a redistribute sends only what has not been sent; a Purchase or Receive target
+  resets it to 0 (Entries 51, 52 and addendum). The
   rollback audit entry carries the deleted counts and, when it reopens a Complete
-  Distribution step, `overageDetached`: current `overageStockedQty` and demand.
+  Distribution step, `overageDetached`: `overageStockedQty` before any reset, and demand.
 - Dissolution copies every record onto the surviving WO's step at the same index
   (completedQty/scrapQty, uncapped) before the batch is deleted, recorded in the
   BatchDissolved audit entry. Exception: the Distribution record is skipped when the

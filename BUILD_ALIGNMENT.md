@@ -378,17 +378,14 @@ fix pattern, and its provenance commit.
 - **Provenance:** reviewer [High] on eab27d0; owner decision 2026-12-22.
 - **Status:** RESOLVED — 2026-12-22, feat/paint-count.
 
-### Merging a distributed, rolled-back WO into a new batch ignores its overageStockedQty
+### Merging a distributed, rolled-back WO into a new batch ignored its overageStockedQty *(resolved)*
 
-- **Issue:** a standalone WO that sent overage to stock and was rolled back to its first step
-  has no activity left, so `confirmDraft` accepts it as an `add-to-open-wo` target. The new
-  batch starts at `overageStockedQty` 0 while the WO keeps its own value, so the batch can
-  send that overage to stock again. The Batching page does not offer the merge (a standalone
-  Open row has no headroom); the API accepts it. Found by reading, not reproduced.
-- **Fix pattern:** none chosen. Either move the WO's value to the batch (set the
-  batch, zero the WO, or a later dissolution counts it twice), or refuse the merge.
-- **Provenance:** feat/paint-count build of Entry 52 (2026-12-22); Entry 52 does not cover it.
-- **Status:** Owed — owner decision.
+- **Was owed:** the new batch started at `overageStockedQty` 0 while the WO kept its own value,
+  so the batch could send that overage to stock again.
+- **Landed:** joining or forming a batch moves the WO's value to the batch and zeroes the WO's,
+  audited (DECISION_LOG Entry 52 addendum G2), with tests for all three join paths.
+- **Provenance:** reviewer R2 [Medium] on a8ebe5f; owner decision 2026-12-22.
+- **Status:** RESOLVED — 2026-12-22, feat/paint-count.
 
 ### Clearing a Paint or Distribution blocker to Started strands the step
 

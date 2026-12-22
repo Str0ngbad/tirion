@@ -783,7 +783,7 @@ Receipt (addendum):
 **Decision (owner, 2026-12-22):** `WorkOrder` and `ProductionBatch` each store `overageStockedQty`: the cumulative overage `distribute()` has sent to stock for that WO or batch. This replaces the carried count (Entry 51 addendum 2, F2, and the "carried" case in F1) and the earlier cap on an upstream step (Entry 51, addendum D3).
 
 - **Distribute:** to stock = max(0, produced − demand − `overageStockedQty`). The stock increase and the `overageStockedQty` increase happen in one transaction. Produced is still F1: the latest recorded count at or before Distribution, its own count first.
-- **Rollback:** a reopened Distribution step is cleared like any other reopened step. No count is edited for overage purposes anywhere. `overageStockedQty` and stock are untouched. `overageDetached` in the audit entry states the current `overageStockedQty` and demand.
+- **Rollback:** a reopened Distribution step is cleared like any other reopened step. No count is edited for overage purposes anywhere. Stock is untouched, and `overageStockedQty` is kept unless the target is Purchase or Receive (addendum G1). `overageDetached` in the audit entry states the current `overageStockedQty` and demand.
 - **Dissolution:** the batch's `overageStockedQty` is added to the survivor WO's and recorded in `BatchDissolved` (`overageStockedQtyTransferred`).
 - **Audit:** `DistributionCompleted.remainder` is the amount that distribution sent to stock; the entry also records the resulting `overageStockedQty`.
 - **Backfill:** the migration sums past `DistributionCompleted.remainder` values per WO or batch. A dissolved batch's entries go to its survivor. It raises on an entry with no usable remainder, or on a non-zero remainder without exactly one owner.
@@ -794,3 +794,18 @@ Receipt (addendum):
 - `prisma/migrations/20261222180000_overage_stocked_qty`, `prisma/schema.prisma`, `spec/schema.md`, `spec/distribution_lens_spec.md`
 - `lib/distribution/{produced,service}.ts`, `lib/primitives/rollback.ts`, `lib/batching/step-count.ts`
 - `tests/integration/paint-count.int.test.ts`, `tests/integration/batch-step-count-review.int.test.ts`
+
+### Entry 52 addendum — a fresh material run resets the stored overage; joining a batch moves it (owner, 2026-12-22)
+
+- **G1 — fresh material run:** a rollback whose target is a Purchase or Receive step resets the WO's or batch's `overageStockedQty` to 0. The rollback audit entry records the prior value (`previousValue.overageStockedQty`) and the new 0. It applies even when an earlier rollback had already reopened Distribution. A rollback to any later step leaves the value unchanged. Stock is never decremented.
+- **G2 — joining a batch (reviewer R2 on a8ebe5f):** when a WO with `overageStockedQty` > 0 joins or forms a batch, its value moves to the batch and the WO's becomes 0. The batch's `BatchCreated` or `WOAddedToOpenBatch` entry records each move (`overageStockedQtyMoved`). It is a move, not a copy, so a later dissolution returns the overage to the survivor once.
+
+| Scenario | Rollback target | What prevents a wrong stock count | `overageStockedQty` |
+|---|---|---|---|
+| Rework (same parts) | A step after Receive, before Distribution | The redone step recounts; no memory is needed when the recount equals demand. If it still includes the overage (35 for 30), the stored amount gives +0. | Kept |
+| Fresh run (new material) | Purchase or Receive | New parts are made, so new overage is real: 35 for 30 again sends +5 again. | Reset to 0 |
+| Distribution-only redo | Distribution | Nothing is recounted, so the earlier 35 is read again; the stored amount prevents a double send. | Kept |
+
+**Receipt:**
+- `lib/primitives/rollback.ts`, `lib/batching/step-count.ts` (`moveOverageStockedToBatch`), `lib/batching/service.ts`
+- `spec/schema.md`, `prisma/schema.prisma` (comments only), `tests/integration/paint-count.int.test.ts`
