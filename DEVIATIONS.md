@@ -4114,3 +4114,75 @@ correction, dissolution and the detail panel label; assertions that encoded the 
 count there and in batch-step-count-review.int.test.ts updated to the new rule.
 
 ---
+
+## 2026-12-22 — Action table lists MACH/3DPRINT/DIST; seeded codes differ
+
+**Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
+**Spec section:** spec/operations_lens_spec.md
+**Discovered by:** Claude Code, during feat/paint-count; confirmed on fix/ops-lens-action-codes
+**Status:** Resolved-Spec-Updated
+**Commit:** 11be6bdebf0520aa38abf1fb4c67e535a80e4fed
+
+### What was discovered
+
+The Current-Step Action Table lists `MACH`, `3DPRINT` and `DIST`. The seed and
+spec/schema.md use `MACHINE`, `PRINT_3D` and `DISTRIBUTION`. The action cell copied the
+table, so Machine and 3D Print rows had no Start or Complete button and Distribution rows
+had no link. The unit test copied the same codes, so it passed.
+
+The detail panel had a similar mismatch, not from this table: it used `ASSEMBLY` where the
+seed has `ASSEMBLE`. The Assembly section never rendered on the management surface
+(Operations, Project View). On the Assembly lens, the definition-flag Dismiss / Accept
+Change buttons were hidden (the 11be6bd commit message says they "did nothing"; hidden is
+correct).
+
+### Resolution
+
+The seeded codes win. Both places now use `PROCESS_CODES` from lib/process-types.ts, and an
+unseeded code fails typecheck. The detail API key `process.ASSEMBLY` is unchanged.
+
+The spec table now lists the seeded codes (approved 2026-12-22). The flag buttons show on the
+Assembly lens but are disabled with a hover reason, because their endpoint still returns 501
+(owed: BUILD_ALIGNMENT.md § Definition-change flag resolution is not built).
+
+### Files affected
+
+lib/process-types.ts; app/(operations-view)/operations/page.tsx and
+_components/current-step-action-cell.tsx; components/detail-panel/detail-panel.tsx and
+sections/{panel-process-section,panel-definition-flags}.tsx; spec/operations_lens_spec.md.
+
+### Tests reconciled?
+
+Yes — tests/operations-lens-actions.test.ts now renders the real action cell with the seeded
+codes, checks the shared codes against prisma/seed.ts, and covers the Assembly section.
+
+---
+
+## 2026-12-22 — Action table omitted the shortfall hold and the Blocked-step action
+
+**Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
+**Spec section:** spec/operations_lens_spec.md
+**Discovered by:** per-commit reviewer, on 8b54cc3
+**Status:** Resolved-Spec-Updated
+**Commit:** a397a034b05d314e1977c43d94f732fd5150493d
+
+### What was discovered
+
+The Current-Step Action Table section required goodQty ≥ demand and listed no action for
+Blocked steps. The build follows later decisions: a count below demand holds the step under a
+blocker (DECISION_LOG Entries 23 and 50), and Blocked steps show "Resolve…".
+
+### Resolution
+
+Spec updated to match the build and cite Entries 15, 23 and 50 (consultant decision
+2026-12-22). No code changed.
+
+### Files affected
+
+spec/operations_lens_spec.md.
+
+### Tests reconciled?
+
+None needed — documentation only.
+
+---

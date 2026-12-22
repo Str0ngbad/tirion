@@ -6,6 +6,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Button } from "@/components/ui/button";
 import { CollapsibleSection } from "./collapsible-section";
+import { PROCESS_CODES, type ProcessCode } from "@/lib/process-types";
 import type { ProcessLayerData, PurchaseProcessData, ReceiveProcessData, MachineProcessData, BlackenProcessData, PaintProcessData, Print3DProcessData, DistributionProcessData, AssemblyProcessData, StepNoteEntry } from "@/lib/detail/types";
 import {
   useMarkOnHand,
@@ -828,13 +829,13 @@ function MachiningContent({
 
 type Props = {
   process: ProcessLayerData;
-  activeProcessCode: string;
+  activeProcessCode: ProcessCode | null;
   workOrderId: number;
   batchId?: number | null;
 };
 
 export function PanelProcessSection({ process, activeProcessCode, workOrderId, batchId }: Props) {
-  if (activeProcessCode === "PURCHASE" && process.PURCHASE) {
+  if (activeProcessCode === PROCESS_CODES.PURCHASE && process.PURCHASE) {
     return (
       <CollapsibleSection id="section-purchasing" title="Purchasing" defaultExpanded={true}>
         <PurchasingContent
@@ -846,7 +847,7 @@ export function PanelProcessSection({ process, activeProcessCode, workOrderId, b
     );
   }
 
-  if (activeProcessCode === "RECEIVE" && process.RECEIVE) {
+  if (activeProcessCode === PROCESS_CODES.RECEIVE && process.RECEIVE) {
     return (
       <CollapsibleSection id="section-receiving" title="Receiving" defaultExpanded={true}>
         <ReceivingContent
@@ -858,7 +859,7 @@ export function PanelProcessSection({ process, activeProcessCode, workOrderId, b
     );
   }
 
-  if (activeProcessCode === "MACHINE" && process.MACHINE) {
+  if (activeProcessCode === PROCESS_CODES.MACHINE && process.MACHINE) {
     return (
       <CollapsibleSection id="section-machining" title="Machining" defaultExpanded={true}>
         <MachiningContent
@@ -870,7 +871,7 @@ export function PanelProcessSection({ process, activeProcessCode, workOrderId, b
     );
   }
 
-  if (activeProcessCode === "BLACKEN" && process.BLACKEN) {
+  if (activeProcessCode === PROCESS_CODES.BLACKEN && process.BLACKEN) {
     return (
       <CollapsibleSection id="section-blacken" title="Blacken" defaultExpanded={true}>
         <BlackenContent data={process.BLACKEN} workOrderId={workOrderId} />
@@ -878,7 +879,7 @@ export function PanelProcessSection({ process, activeProcessCode, workOrderId, b
     );
   }
 
-  if (activeProcessCode === "PAINT" && process.PAINT) {
+  if (activeProcessCode === PROCESS_CODES.PAINT && process.PAINT) {
     return (
       <CollapsibleSection id="section-paint" title="Paint" defaultExpanded={true}>
         <PaintContent data={process.PAINT} workOrderId={workOrderId} />
@@ -886,7 +887,7 @@ export function PanelProcessSection({ process, activeProcessCode, workOrderId, b
     );
   }
 
-  if (activeProcessCode === "PRINT_3D" && process.PRINT_3D) {
+  if (activeProcessCode === PROCESS_CODES.PRINT_3D && process.PRINT_3D) {
     return (
       <CollapsibleSection id="section-3d-print" title="3D Print" defaultExpanded={true}>
         <Print3DContent data={process.PRINT_3D} workOrderId={workOrderId} batchId={batchId} />
@@ -894,7 +895,7 @@ export function PanelProcessSection({ process, activeProcessCode, workOrderId, b
     );
   }
 
-  if (activeProcessCode === "DISTRIBUTION" && process.DISTRIBUTION) {
+  if (activeProcessCode === PROCESS_CODES.DISTRIBUTION && process.DISTRIBUTION) {
     return (
       <CollapsibleSection id="section-distribution" title="Distribution" defaultExpanded={true}>
         <DistributionContent
@@ -906,7 +907,7 @@ export function PanelProcessSection({ process, activeProcessCode, workOrderId, b
     );
   }
 
-  if (activeProcessCode === "ASSEMBLY" && process.ASSEMBLY) {
+  if (activeProcessCode === PROCESS_CODES.ASSEMBLE && process.ASSEMBLY) {
     return (
       <CollapsibleSection id="section-assembly" title="Assembly" defaultExpanded={true}>
         <AssemblyContent data={process.ASSEMBLY} workOrderId={workOrderId} />

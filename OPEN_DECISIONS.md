@@ -141,3 +141,35 @@ Option 3 (assert-and-fail) was chosen: `createBlocker` and `resolveCleared` now 
 non-cancelled member has the same `stepIndex` and `state` as the triggering WO's target step
 before any fan-out write. Divergence throws `409 BATCH_MEMBERS_DIVERGED`.
 Integration tests cover uniform batch (passes) and deliberately diverged batch (throws, no writes).
+
+---
+
+## OD-11 — Definition Change Flag system scope for Rev 1
+
+- **Trigger:** Before Phase 9 closes (BUILD_ROADMAP.md numbering).
+- **What's being decided:** How much of the Definition Change Flag system
+  (`spec/definition_change_flag_spec.md`) ships in Rev 1:
+  1. **Build per spec:** flag creation from Part, BOM, Routing Template and MaterialSpec
+     (`materialName`, `form`) edits, plus Dismiss / Accept Change for WOs and batches.
+  2. **Build a reduced scope:** which parts to keep is part of the decision.
+  3. **Defer to Rev 2.**
+- **What's already true:**
+  - **Creation is unbuilt.** No definition edit creates a flag. The only code that adds flags
+    is WO Split, which copies open flags to the new WO.
+  - **Edit-time dialogs exist in part, but create no flags.** The Part form warns about
+    downstream impact, then saves. The Routing Template dialog says open Work Orders "will be
+    flagged for review", but its count is hardcoded to 0. The BOM Editor and the
+    MaterialSpec sheet have no such dialog.
+  - **Resolution is unbuilt.** The one resolve endpoint is a 501 stub
+    (`POST /api/v1/assembly/wos/{id}/dcf/{flagId}/resolve`). Auto-dismiss when a WO is
+    cancelled is the only way a flag is resolved.
+  - **Display exists.** Detail panels list open flags, with Dismiss / Accept Change disabled,
+    and the Assembly, Weld, Project View and Operations grids mark flagged rows.
+- **If deferred:** the Routing Template dialog's "will be flagged" wording needs correcting, and
+  the disabled buttons need a keep-or-remove call.
+- **Related:** BUILD_ALIGNMENT.md § "Definition-change flag resolution is not built" (owed work).
+  The stub cites `DCF_SEAMS.md`, which does not exist; remove or replace that reference
+  whichever option is chosen.
+- **Roadmap anchor:** BUILD_ROADMAP.md Phase 9 close (reciprocal note added there).
+- **Numbering:** OD-10 is skipped because DEVIATIONS.md already uses it (priority Decimal).
+- **Provenance:** owner decision 2026-12-22, fix/ops-lens-action-codes.

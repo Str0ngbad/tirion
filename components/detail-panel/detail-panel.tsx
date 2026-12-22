@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useWorkOrderDetail, useBatchDetail } from "@/lib/api/detail-panel";
+import { PROCESS_CODES, isProcessCode, type ProcessCode } from "@/lib/process-types";
 import { PanelHeader } from "./sections/panel-header";
 import { PanelStatus } from "./sections/panel-status";
 import { PanelRoutingDetail } from "./sections/panel-routing-detail";
@@ -42,16 +43,16 @@ type Props = {
   initialSectionId?: string;
 };
 
-const SURFACE_PROCESS: Partial<Record<DetailPanelSurface, string>> = {
-  purchasing: "PURCHASE",
-  receiving: "RECEIVE",
-  machining: "MACHINE",
-  blacken: "BLACKEN",
-  paint: "PAINT",
-  "3d-print": "PRINT_3D",
-  assembly: "ASSEMBLY",
-  weld: "WELD",
-  distribution: "DISTRIBUTION",
+const SURFACE_PROCESS: Partial<Record<DetailPanelSurface, ProcessCode>> = {
+  purchasing: PROCESS_CODES.PURCHASE,
+  receiving: PROCESS_CODES.RECEIVE,
+  machining: PROCESS_CODES.MACHINE,
+  blacken: PROCESS_CODES.BLACKEN,
+  paint: PROCESS_CODES.PAINT,
+  "3d-print": PROCESS_CODES.PRINT_3D,
+  assembly: PROCESS_CODES.ASSEMBLE,
+  weld: PROCESS_CODES.WELD,
+  distribution: PROCESS_CODES.DISTRIBUTION,
 };
 
 function layersFor(surface: DetailPanelSurface) {
@@ -154,12 +155,12 @@ function WOPanel({
   }, [initialSectionId, data]);
 
   // For management surface, activeProcessCode comes from selected step
-  const activeProcessCode = useMemo(() => {
+  const activeProcessCode = useMemo((): ProcessCode | null => {
     if (isManagement && data) {
       const step = data.wo.routingSteps.find((s) => s.workOrderStepId === selectedStepId);
-      return step?.processCode ?? "";
+      return step && isProcessCode(step.processCode) ? step.processCode : null;
     }
-    return SURFACE_PROCESS[surface] ?? "";
+    return SURFACE_PROCESS[surface] ?? null;
   }, [isManagement, surface, data, selectedStepId]);
 
   if (isLoading) return <PanelSkeleton />;
@@ -172,13 +173,13 @@ function WOPanel({
   if (layers.wo) {
     sectionIds.push({ id: "section-routing", label: "Routing" });
   }
-  if (layers.process && activeProcessCode === "PURCHASE" && data.process.PURCHASE) {
+  if (layers.process && activeProcessCode === PROCESS_CODES.PURCHASE && data.process.PURCHASE) {
     sectionIds.push({ id: "section-purchasing", label: "Purchasing" });
   }
-  if (layers.process && activeProcessCode === "RECEIVE" && data.process.RECEIVE) {
+  if (layers.process && activeProcessCode === PROCESS_CODES.RECEIVE && data.process.RECEIVE) {
     sectionIds.push({ id: "section-receiving", label: "Receiving" });
   }
-  if (layers.process && activeProcessCode === "MACHINE" && data.process.MACHINE) {
+  if (layers.process && activeProcessCode === PROCESS_CODES.MACHINE && data.process.MACHINE) {
     sectionIds.push({ id: "section-machining", label: "Machining" });
   }
   if (wo.batchId) {
@@ -264,7 +265,6 @@ function WOPanel({
             {/* Section 7: Definition Flags — deferred */}
             <PanelDefinitionFlags
               flags={wo.definitionFlags}
-              workOrderId={wo.workOrderId}
               processCode={activeProcessCode}
             />
 
@@ -363,7 +363,7 @@ function BatchPanel({
 }) {
   const { data, isLoading, isError } = useBatchDetail(id);
   const layers = layersFor(surface);
-  const activeProcessCode = SURFACE_PROCESS[surface] ?? "";
+  const activeProcessCode = SURFACE_PROCESS[surface] ?? null;
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -379,13 +379,13 @@ function BatchPanel({
 
   const sectionIds: SectionEntry[] = [];
   sectionIds.push({ id: "section-routing", label: "Routing" });
-  if (layers.process && activeProcessCode === "PURCHASE" && data.process.PURCHASE) {
+  if (layers.process && activeProcessCode === PROCESS_CODES.PURCHASE && data.process.PURCHASE) {
     sectionIds.push({ id: "section-purchasing", label: "Purchasing" });
   }
-  if (layers.process && activeProcessCode === "RECEIVE" && data.process.RECEIVE) {
+  if (layers.process && activeProcessCode === PROCESS_CODES.RECEIVE && data.process.RECEIVE) {
     sectionIds.push({ id: "section-receiving", label: "Receiving" });
   }
-  if (layers.process && activeProcessCode === "MACHINE" && data.process.MACHINE) {
+  if (layers.process && activeProcessCode === PROCESS_CODES.MACHINE && data.process.MACHINE) {
     sectionIds.push({ id: "section-machining", label: "Machining" });
   }
   sectionIds.push({ id: "section-batch", label: "Batch" });

@@ -32,3 +32,27 @@ export const ALL_PROCESS_TYPES: ProcessTypeKey[] = [
   "Assemble",
   "Distribution",
 ];
+
+/**
+ * Seeded ProcessType.processCode values (prisma/seed.ts, spec/schema.md).
+ * Compare against these rather than string literals: processCode is a plain
+ * string in the database, so a misspelled literal compiles and never matches.
+ */
+export const PROCESS_CODES = {
+  PURCHASE: "PURCHASE",
+  RECEIVE: "RECEIVE",
+  MACHINE: "MACHINE",
+  WELD: "WELD",
+  BLACKEN: "BLACKEN",
+  PAINT: "PAINT",
+  PRINT_3D: "PRINT_3D",
+  ASSEMBLE: "ASSEMBLE",
+  DISTRIBUTION: "DISTRIBUTION",
+} as const;
+
+export type ProcessCode = (typeof PROCESS_CODES)[keyof typeof PROCESS_CODES];
+
+/** Narrows a database/API process code so comparisons with unknown codes fail typecheck. */
+export function isProcessCode(code: string): code is ProcessCode {
+  return Object.values<string>(PROCESS_CODES).includes(code);
+}

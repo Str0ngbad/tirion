@@ -52,6 +52,32 @@ artifact match the decision.
 
 - **Status:** Done — migration `20260710000001_rename_distributed_to_staged`. All source, tests, and spec docs reconciled.
 
+### State-edit modal is not built *(owed — WS3 Prompt 9)*
+
+- **Spec:** `operations_lens_spec.md` ("handled via the state-edit modal") and BUILD_ROADMAP
+  Phase 9 workstream 3 route corrective moves and blocker management through this modal.
+- **Build:** no such modal exists yet. "Resolve…" on a Blocked step opens the detail panel at its
+  Blocker section.
+- **Spec text:** leave it as written; it describes the planned surface.
+- **Provenance:** reviewer [Low] on a397a03; owner decision 2026-12-22.
+
+### Definition-change flag resolution is not built *(owed)*
+
+- **Spec:** `definition_change_flag_spec.md` § Resolution Workflows (Dismiss / Accept Change), from
+  the detail panel; batch flags resolve atomically for all members (DECISION_LOG Entry 49).
+- **Build:** `POST /api/v1/assembly/wos/{id}/dcf/{flagId}/resolve` is a 501 stub and the only
+  resolve endpoint. The WO panel shows Dismiss / Accept Change only when the Assemble step is
+  active, disabled with a hover reason. Other steps and the batch panel list flags without
+  buttons. Cancelling a WO auto-dismisses its flags; nothing else resolves them.
+- **Also missing:** Part, BOM, routing and MaterialSpec edits do not create flags yet. The only code that
+  writes them is WO split, which copies open flags to the new WO.
+- **Scope:** whether this is built in Rev 1 is open: OPEN_DECISIONS.md OD-11, due before Phase 9
+  closes.
+- **Owed (if built):** the resolve service and endpoint for WOs and batches, then enable the buttons in
+  `panel-definition-flags.tsx`. The stub cites `DCF_SEAMS.md`, which does not exist; drop that
+  reference when it is replaced.
+- **Provenance:** reviewer R2 on 11be6bd; owner decision 2026-12-22.
+
 ---
 
 ## Doc behind decision (doc owed)
@@ -403,3 +429,38 @@ fix pattern, and its provenance commit.
 - **Landed:** `completePaint` takes good and scrap counts with the Weld rules, including the shortfall hold; batch completion writes `ProductionBatchStepRecord`; the Operations Lens and `/paint` use `StepQuantityDialog`; the Paint section of `spec/process_lens_addendum.md` is amended.
 - **Provenance:** Owner decision 2026-12-21 (DECISION_LOG Entry 50).
 - **Status:** RESOLVED — 2026-12-22, feat/paint-count.
+
+### Test fixtures use process codes that are not in the seed
+
+- **Issue:** fixtures use codes such as `MACH`, so a test can pass on a code the app never sees.
+  That is how the hidden Operations Lens actions went unnoticed (fixed in 11be6bd).
+- **Where:** `anchor-layout.test.ts` (`PUR`, `RCV`, `MCH`, `WLD`, `ASSM`, `DIST`),
+  `detail-service.test.ts` (`MACHINING`), `operations-view-service.test.ts`,
+  `operations-view-shaping.test.ts` and `unit/pinned-area-grouping.test.ts` (`MACH`),
+  `work-order-sub-status.test.ts` (`DISTRIBUTE`).
+- **Fix pattern:** replace with `PROCESS_CODES` from `lib/process-types.ts`. Keep codes that are
+  unknown on purpose: `ANNEAL` / `ELECTROLYSIS` in `anchor-layout.test.ts`, and the rejected
+  codes in `operations-lens-actions.test.ts`.
+- **Provenance:** fix/ops-lens-action-codes report; owner decision 2026-12-22.
+- **Status:** Owed — fix before phase close.
+
+### Blacken short return cannot be recorded from Operations or the Blacken lens
+
+- **Issue:** `receiveFromBlackener` requires a shortfall note when received is below **demand**,
+  but both dialogs compare received with **sent**:
+  - **Operations Lens:** the receive dialog has no note field and rejects a count below sent, so
+    no short return can be recorded.
+  - **Blacken lens:** it asks for a note only below sent. If fewer than demand were sent (send 8
+    of 10, receive 8), no note is requested and the server rejects the receive. If more than
+    demand were sent (send 12 for 10, receive 11), the note is required and the button reads
+    "Hold with shortfall", but the server completes the step and discards the note. A return
+    below both sent and demand is held correctly.
+- **Fix pattern:** owner decision pending on the rule (is a return short against demand, against
+  sent, or both?). Then apply it in the service and both dialogs, and add a note field to the
+  Operations dialog.
+- **Spec:** correct `spec/operations_lens_spec.md` lines 239–240 with the fix. They say
+  receivedQty defaults to demand and may be 0; the dialog defaults to sent (demand if sent is
+  missing) and the API rejects 0.
+- **Provenance:** reviewer [Medium] ×2 on a397a03 (2026-12-22); predates that commit. Found by
+  reading the code, not reproduced.
+- **Status:** Owed — owner decision on the rule, then fix before phase close.
