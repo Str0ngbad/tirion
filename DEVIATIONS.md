@@ -4077,3 +4077,39 @@ on an earlier step, "Paint writes no record", and the one-click Paint action upd
 the new rules.
 
 ---
+
+## 2026-12-22 — overage sent to stock stored as overageStockedQty; replaces the carried count
+
+**Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
+**Spec section:** spec/schema.md
+**Discovered by:** build of feat/paint-count (both gaps reproduced); reviewer [High] on eab27d0; owner decision 2026-12-22
+**Status:** Resolved
+**Commit:** 755640368b5121dd3d2a1beb4e08093c8f925f26
+
+### What was discovered
+
+The carried count (Entry 51 addendum 2, F2) held "overage already sent" inside
+Distribution's own count. A second rollback cleared it, so overage went to stock twice. It
+also hid a later correction to an earlier step, so a WO could complete at 30 with 28 made.
+
+### Resolution
+
+DECISION_LOG Entry 52: `overageStockedQty` on `WorkOrder` and `ProductionBatch` stores the
+total sent to stock. `distribute()` subtracts it, rollback never touches it, and dissolution
+adds the batch's value to the survivor. The migration backfills past distributions. One case
+it does not cover, merging a rolled-back WO into a new batch, is owed in BUILD_ALIGNMENT.
+
+### Files affected
+
+prisma/schema.prisma and migration 20261222180000_overage_stocked_qty;
+lib/distribution/{produced,service,types}.ts, lib/primitives/{rollback,cancel,return-to-stock,skip-and-fulfill}.ts,
+lib/batching/step-count.ts, lib/detail, Distribution API and UI, detail panel;
+spec/{schema,distribution_lens_spec}.md, DECISION_LOG.md. Code in a8ebe5f.
+
+### Tests reconciled?
+
+Yes — new tests in tests/integration/paint-count.int.test.ts cover both gaps, an upward
+correction, dissolution and the detail panel label; assertions that encoded the carried
+count there and in batch-step-count-review.int.test.ts updated to the new rule.
+
+---

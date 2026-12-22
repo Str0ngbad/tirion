@@ -385,7 +385,8 @@ fix pattern, and its provenance commit.
   batch starts at `overageStockedQty` 0 while the WO keeps its own value, so the batch can
   send that overage to stock again. The Batching page does not offer the merge (a standalone
   Open row has no headroom); the API accepts it. Found by reading, not reproduced.
-- **Fix pattern:** none chosen. Either start the batch at the WO's value, or refuse the merge.
+- **Fix pattern:** none chosen. Either move the WO's value to the batch (set the
+  batch, zero the WO, or a later dissolution counts it twice), or refuse the merge.
 - **Provenance:** feat/paint-count build of Entry 52 (2026-12-22); Entry 52 does not cover it.
 - **Status:** Owed — owner decision.
 
