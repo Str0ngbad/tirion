@@ -4157,3 +4157,32 @@ Yes — tests/operations-lens-actions.test.ts now renders the real action cell w
 codes, checks the shared codes against prisma/seed.ts, and covers the Assembly section.
 
 ---
+
+## 2026-12-22 — Action table omitted the shortfall hold and the Blocked-step action
+
+**Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
+**Spec section:** spec/operations_lens_spec.md
+**Discovered by:** per-commit reviewer, on 8b54cc3
+**Status:** Resolved-Spec-Updated
+**Commit:** a397a034b05d314e1977c43d94f732fd5150493d
+
+### What was discovered
+
+The Current-Step Action Table section required goodQty ≥ demand and listed no action for
+Blocked steps. The build follows later decisions: a count below demand holds the step under a
+blocker (DECISION_LOG Entries 23 and 50), and Blocked steps show "Resolve…".
+
+### Resolution
+
+Spec updated to match the build and cite Entries 15, 23 and 50 (consultant decision
+2026-12-22). No code changed.
+
+### Files affected
+
+spec/operations_lens_spec.md.
+
+### Tests reconciled?
+
+None needed — documentation only.
+
+---
