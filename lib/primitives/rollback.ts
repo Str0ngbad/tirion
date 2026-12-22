@@ -9,8 +9,9 @@
  *   - Supply-order handling per DECISION_LOG Entry 25.
  *   - Parent Assembly handling per DECISION_LOG Entry 24.
  *   - A reopened Distribution step is cleared like any other. Overage already sent to stock
- *     stays there, and overageStockedQty (WO/batch) is untouched, so a redistribute sends
- *     nothing twice (Entry 52).
+ *     stays there, and overageStockedQty (WO/batch) is kept, so a redistribute sends
+ *     nothing twice (Entry 52). Exception: a Purchase or Receive target starts a fresh
+ *     material run, so overageStockedQty resets to 0 (Entry 52 addendum).
  *   - ONE audit entry scoped to the operated-on entity (UR6).
  *
  * As blocker resolution: rollbackToStep also accepts an optional blockerId.
@@ -188,6 +189,11 @@ export async function rollbackToStep(input: RollbackInput): Promise<RollbackResu
   const reopenedDistribution =
     stepsToReset.find((s) => s.state === "Complete" && codeByStepId.get(s.workOrderStepId) === "DISTRIBUTION") ?? null;
 
+  // Fresh material run: the overage already in stock came from earlier material, so it must
+  // not offset the new run's overage (Entry 52 addendum).
+  const targetCode = codeByStepId.get(targetStep.workOrderStepId);
+  const isFreshRun = targetCode === "PURCHASE" || targetCode === "RECEIVE";
+
   const reopensPurchase = reopenedCodes.has("PURCHASE");
   const reopensReceiveOnly = !reopensPurchase && reopenedCodes.has("RECEIVE");
 
@@ -287,8 +293,25 @@ export async function rollbackToStep(input: RollbackInput): Promise<RollbackResu
       ? await deleteBatchStepCountsFrom(tx, wo.batchId!, targetStep.stepIndex)
       : [];
 
-    // Distribution reopened: stock and overageStockedQty stay as they are. The audit states
-    // stored facts only (Entry 52).
+    const { overageStockedQty } = isBatched
+      ? await tx.productionBatch.findUniqueOrThrow({
+          where: { batchId: wo.batchId! },
+          select: { overageStockedQty: true },
+        })
+      : await tx.workOrder.findUniqueOrThrow({
+          where: { workOrderId },
+          select: { overageStockedQty: true },
+        });
+    // Independent of reopenedDistribution: an earlier rollback may already have reopened it.
+    const resetsOverage = isFreshRun && overageStockedQty.gt(0);
+    if (resetsOverage) {
+      const data = { overageStockedQty: 0 };
+      if (isBatched) await tx.productionBatch.update({ where: { batchId: wo.batchId! }, data });
+      else await tx.workOrder.update({ where: { workOrderId }, data });
+    }
+
+    // Distribution reopened: stock stays as it is. The audit states stored facts only, with
+    // overageStockedQty as it was before any reset (Entry 52).
     let overageDetached: {
       scope: string;
       distributionStepIndex: number;
@@ -298,15 +321,6 @@ export async function rollbackToStep(input: RollbackInput): Promise<RollbackResu
     } | null = null;
     if (reopenedDistribution) {
       const scope = isBatched ? `batch B-${wo.batchId}` : `WO-${workOrderId}`;
-      const { overageStockedQty } = isBatched
-        ? await tx.productionBatch.findUniqueOrThrow({
-            where: { batchId: wo.batchId! },
-            select: { overageStockedQty: true },
-          })
-        : await tx.workOrder.findUniqueOrThrow({
-            where: { workOrderId },
-            select: { overageStockedQty: true },
-          });
       overageDetached = {
         scope,
         distributionStepIndex: reopenedDistribution.stepIndex,
@@ -436,8 +450,10 @@ export async function rollbackToStep(input: RollbackInput): Promise<RollbackResu
           ...(isBatched ? { batchStepCounts: deletedBatchStepCounts } : {}),
           allocationsReleased,
           woStatus: wo.status,
+          ...(resetsOverage ? { overageStockedQty: overageStockedQty.toString() } : {}),
         },
         newValue: {
+          ...(resetsOverage ? { overageStockedQty: "0" } : {}),
           targetStepId,
           targetStepIndex: targetStep.stepIndex,
           reopenedWO: woReopened,

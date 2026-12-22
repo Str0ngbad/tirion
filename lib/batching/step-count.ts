@@ -203,3 +203,37 @@ export async function transferBatchCountsToSurvivor(
   }
   return { batchCountsTransferred: transfers, overageStockedQtyTransferred: overageStockedQty.toString() };
 }
+
+export type OverageMove = { workOrderId: number; overageStockedQty: string };
+
+/**
+ * WOs joining or forming a batch: moves each WO's overageStockedQty to the batch and zeroes
+ * the WO's, so the batch does not send that overage again and a later dissolution (which
+ * adds the batch's value to the survivor) does not count it twice (Entry 52 addendum).
+ * Returns the moves for the batch's audit entry; empty when no WO has any.
+ */
+export async function moveOverageStockedToBatch(
+  tx: Prisma.TransactionClient,
+  batchId: number,
+  workOrderIds: readonly number[],
+): Promise<OverageMove[]> {
+  const wos = await tx.workOrder.findMany({
+    where: { workOrderId: { in: [...workOrderIds] }, overageStockedQty: { gt: 0 } },
+    select: { workOrderId: true, overageStockedQty: true },
+    orderBy: { workOrderId: "asc" },
+  });
+  if (wos.length === 0) return [];
+  await tx.productionBatch.update({
+    where: { batchId },
+    data: {
+      overageStockedQty: {
+        increment: wos.reduce((sum, w) => sum.add(w.overageStockedQty), new Prisma.Decimal(0)),
+      },
+    },
+  });
+  await tx.workOrder.updateMany({
+    where: { workOrderId: { in: wos.map((w) => w.workOrderId) } },
+    data: { overageStockedQty: 0 },
+  });
+  return wos.map((w) => ({ workOrderId: w.workOrderId, overageStockedQty: w.overageStockedQty.toString() }));
+}

@@ -230,7 +230,8 @@ model WorkOrder {
   // Batched WOs use ProductionBatch.plannedQuantity instead.
   plannedQuantity             Decimal?
   /// Cumulative overage distribute() has sent to Part.stockCount for this WO while standalone
-  /// (plus any carried over from a dissolved batch). Never cleared by rollback; stock is never
+  /// (plus any carried over from a dissolved batch). Reset to 0 only by a rollback to
+  /// Purchase or Receive (fresh material); moved to the batch when the WO joins one. Stock is never
   /// decremented (DECISION_LOG Entries 51, 52). distribute() sends only what exceeds demand + this.
   overageStockedQty           Decimal   @default(0)
   stockFulfillmentReviewedAt  DateTime? // stamped when WO has a Stock Fulfillment decision recorded
@@ -300,9 +301,10 @@ model ProductionBatch {
   /// UNUSED for demand — derived on read via deriveBatchDemand (sum of non-Cancelled member quantities; Entry 30); column still written by batching service. Drop in Rev 2.
   totalQuantity     Decimal       // sum of member WO quantities
   plannedQuantity   Decimal?      // planner overage target; null = use totalQuantity
-  /// Cumulative overage distribute() has sent to Part.stockCount for this batch. Never cleared by
-  /// rollback; stock is never decremented (DECISION_LOG Entries 51, 52). Added to the survivor WO's
-  /// overageStockedQty on dissolution.
+  /// Cumulative overage distribute() has sent to Part.stockCount for this batch. Reset to 0
+  /// only by a rollback to Purchase or Receive (fresh material). Stock is never decremented
+  /// (DECISION_LOG Entries 51, 52). Receives the value of each WO that joins; added to the survivor
+  /// WO's overageStockedQty on dissolution.
   overageStockedQty Decimal       @default(0)
   /// UNUSED — derived on read via deriveBatchPriority (most urgent member); drop in Rev 2.
   priority          Int?

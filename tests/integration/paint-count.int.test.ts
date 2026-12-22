@@ -5,7 +5,8 @@
  *   - distribute() reads the latest count at or before Distribution, its own count first.
  *   - distribute() sends only overage not already sent (overageStockedQty). Rolling back
  *     Distribution clears its count like any step and never touches overageStockedQty,
- *     stock, or an earlier step (incl. Receive).
+ *     stock, or an earlier step (incl. Receive). Rolling back to Purchase or Receive (fresh
+ *     material) resets overageStockedQty to 0; joining a batch moves it to the batch.
  *   - Dissolution: a count past Machine reaches Distribution (E1 resolved); a Ready
  *     Distribution step (cleared hold) receives the batch's Distribution record (E3);
  *     the batch's overageStockedQty is added to the survivor's.
@@ -31,6 +32,7 @@ import { createBlocker, resolveCleared } from "@/lib/blockers/service";
 import { rollbackToStep } from "@/lib/primitives/rollback";
 import { cancelWorkOrder } from "@/lib/primitives/cancel";
 import { correctCompletedQty } from "@/lib/primitives/correct-quantity";
+import { confirmDraft } from "@/lib/batching/service";
 import { getBatchStepCount } from "@/lib/batching/step-count";
 import { getWorkOrderDetail } from "@/lib/detail/wo-detail-service";
 import { getBatchDetail } from "@/lib/detail/batch-detail-service";
@@ -87,6 +89,14 @@ describe.skipIf(!process.env.TIRION_TEST_DB)("Paint count and Distribution's own
     return { part, wo };
   }
 
+  /** A batching candidate for the same part: Unreleased, reviewed, demand 10. */
+  async function candidateFor(part: Awaited<ReturnType<typeof createPart>>, projectId: number) {
+    const project = await prisma.project.findUniqueOrThrow({ where: { projectId } });
+    const wo = await createWorkOrder({ part, project, quantity: 10, status: "Unreleased" });
+    await prisma.workOrder.update({ where: { workOrderId: wo.workOrderId }, data: { stockFulfillmentReviewedAt: new Date() } });
+    return wo.workOrderId;
+  }
+
   /** Two members, 15 + 15 = 30 demand. Stock starts at 0. */
   async function batched(processCodes: string[], stepStates: StepStates) {
     const project = await createProject(adminUserId);
@@ -100,7 +110,8 @@ describe.skipIf(!process.env.TIRION_TEST_DB)("Paint count and Distribution's own
 
   /** Purchase Complete, one supply order line for 30 per WO set; RECEIVE Ready. */
   async function withSupplyLine(partId: number, workOrderIds: number[], perWo: number) {
-    const vendor = await prisma.vendor.create({ data: { vendorName: `Paint Count Vendor ${partId}` } });
+    const vendorName = `Paint Count Vendor ${partId}`;
+    const vendor = await prisma.vendor.upsert({ where: { vendorName }, create: { vendorName }, update: {} });
     const so = await createSupplyOrder({ vendorId: vendor.vendorId, lines: [{ partId, orderedQty: 30 }] });
     const lineId = so.lines[0]!.supplyOrderLineId;
     for (const id of workOrderIds) await allocate(id, lineId, perWo);
@@ -427,6 +438,143 @@ describe.skipIf(!process.env.TIRION_TEST_DB)("Paint count and Distribution's own
     await completeMachining(wo.workOrderId, D(30), D(0), adminUserId);
     await distribute(wo.workOrderId, adminUserId);
     expect(await stockOf(part.partId)).toBe("5");
+  });
+
+  // ─── Fresh material run (Entry 52 addendum) ──────────────────────────────────
+
+  // Two full runs per test: over the default 10 s against the remote test DB.
+  describe.each(["standalone", "batch"] as const)("fresh run, %s", { timeout: 40_000 }, (kind) => {
+    const ROUTE = ["PURCHASE", "RECEIVE", "MACHINE", "DISTRIBUTION"];
+
+    /** Receive 35, machine 35, distribute (demand 30). */
+    async function run35(workOrderId: number, workOrderIds: number[]) {
+      await markReceived(workOrderId, D(35), null, adminUserId);
+      await machine35(workOrderId, workOrderIds);
+    }
+
+    async function machine35(workOrderId: number, workOrderIds: number[]) {
+      await prisma.workOrderStep.updateMany({
+        where: { workOrderId: { in: workOrderIds }, processType: { processCode: "MACHINE" } },
+        data: { state: "Started" },
+      });
+      await completeMachining(workOrderId, D(35), D(0), adminUserId);
+      await distribute(workOrderId, adminUserId);
+    }
+
+    async function firstRun() {
+      const made = kind === "standalone"
+        ? await standalone(ROUTE, PURCHASED).then(({ part, wo }) => ({ part, ids: [wo.workOrderId], batchId: null }))
+        : await batched(ROUTE, { ...PURCHASED, PURCHASE: { state: "Complete", completedQty: 15 } }).then(
+            ({ part, wo1, wo2, batch }) => ({ part, ids: [wo1.workOrderId, wo2.workOrderId], batchId: batch.batchId }));
+      const lead = made.ids[0]!;
+      const buy = () => withSupplyLine(made.part.partId, made.ids, 30 / made.ids.length);
+      await buy();
+      await run35(lead, made.ids);
+      expect(await stockOf(made.part.partId)).toBe("5");
+      const stocked = () => stockedOf(made.batchId === null ? { workOrderId: lead } : { batchId: made.batchId });
+      const audit = () => prisma.auditLog.findFirstOrThrow({
+        where: { action: { actionName: "RoutingRollback" } }, orderBy: { auditLogId: "desc" },
+      });
+      return { part: made.part, ids: made.ids, lead, buy, stocked, audit };
+    }
+
+    test("roll back to Purchase, buy and run 35/30 again → +5 again (stock 10); audit has the prior 5", async () => {
+      const { part, ids, lead, buy, stocked, audit } = await firstRun();
+      await rollbackTo(lead, "PURCHASE");
+      expect(await stocked()).toBe("0");
+      expect(await stockOf(part.partId)).toBe("5");
+      const entry = await audit();
+      expect(entry.previousValue).toMatchObject({ overageStockedQty: "5" });
+      expect(entry.newValue).toMatchObject({ overageStockedQty: "0", overageDetached: { overageStockedQty: "5" } });
+
+      await prisma.workOrderStep.updateMany({
+        where: { workOrderId: { in: ids }, processType: { processCode: "PURCHASE" } }, data: { state: "Complete" },
+      });
+      await prisma.workOrderStep.updateMany({
+        where: { workOrderId: { in: ids }, processType: { processCode: "RECEIVE" } }, data: { state: "Ready" },
+      });
+      await buy();
+      await run35(lead, ids);
+      expect(await stockOf(part.partId)).toBe("10");
+      expect(await stocked()).toBe("5");
+    });
+
+    test("roll back to Distribution, then to Receive → still resets; rerun 35/30 → +5 again", async () => {
+      const { part, ids, lead, stocked, audit } = await firstRun();
+      await rollbackTo(lead, "DISTRIBUTION");
+      expect(await stocked()).toBe("5");
+      await rollbackTo(lead, "RECEIVE");
+      expect(await stocked()).toBe("0");
+      expect((await audit()).previousValue).toMatchObject({ overageStockedQty: "5" });
+      await run35(lead, ids);
+      expect(await stockOf(part.partId)).toBe("10");
+    });
+
+    test("roll back to Machine instead, rerun 35/30 → +0; no reset in the audit", async () => {
+      const { part, ids, lead, stocked, audit } = await firstRun();
+      await rollbackTo(lead, "MACHINE");
+      expect(await stocked()).toBe("5");
+      expect((await audit()).previousValue).not.toHaveProperty("overageStockedQty");
+      await machine35(lead, ids);
+      expect(await stockOf(part.partId)).toBe("5");
+      expect(await stocked()).toBe("5");
+    });
+  });
+
+  // ─── Joining a batch (Entry 52 addendum) ─────────────────────────────────────
+
+  test("a rolled-back WO that sent 5 forms a batch: 5 moves to the batch, WO's becomes 0, audited; batch sends only the rest; dissolution returns it once", async () => {
+    const { part, wo } = await standalone(["MACHINE", "DISTRIBUTION"], MACHINING);
+    await completeMachining(wo.workOrderId, D(35), D(0), adminUserId);
+    await distribute(wo.workOrderId, adminUserId);
+    await rollbackTo(wo.workOrderId, "MACHINE");
+    const joiner = await candidateFor(part, wo.projectId);
+
+    await confirmDraft(
+      { assignments: [{ workOrderIds: [joiner], targetType: "add-to-open-wo", targetWorkOrderId: wo.workOrderId }] },
+      adminUserId,
+    );
+    const batchId = (await prisma.workOrder.findUniqueOrThrow({ where: { workOrderId: wo.workOrderId } })).batchId!;
+    expect(await stockedOf({ batchId })).toBe("5");
+    expect(await stockedOf({ workOrderId: wo.workOrderId })).toBe("0");
+    const created = await prisma.auditLog.findFirstOrThrow({ where: { entityId: batchId, action: { actionName: "BatchCreated" } } });
+    expect(created.newValue).toMatchObject({
+      overageStockedQtyMoved: [{ workOrderId: wo.workOrderId, overageStockedQty: "5" }],
+    });
+
+    // Batch demand 40, 47 made: 47 − 40 − 5 = 2 more.
+    await prisma.workOrderStep.updateMany({
+      where: { workOrder: { batchId }, processType: { processCode: "MACHINE" } }, data: { state: "Started" },
+    });
+    await completeMachining(wo.workOrderId, D(47), D(0), adminUserId);
+    await distribute(wo.workOrderId, adminUserId);
+    expect(await stockOf(part.partId)).toBe("7");
+
+    await rollbackTo(wo.workOrderId, "DISTRIBUTION");
+    await cancelWorkOrder(undefined, { workOrderId: joiner, note: "dropped", userId: adminUserId });
+    expect(await stockedOf({ workOrderId: wo.workOrderId })).toBe("7");
+  });
+
+  test("new batch and add to an open batch: joining WOs' values add to the batch and become 0", async () => {
+    const { part, wo } = await standalone(["MACHINE", "DISTRIBUTION"], {});
+    const ids: number[] = [];
+    for (const sent of [1, 2, 4]) {
+      const id = await candidateFor(part, wo.projectId);
+      await prisma.workOrder.update({ where: { workOrderId: id }, data: { overageStockedQty: sent } });
+      ids.push(id);
+    }
+    await confirmDraft(
+      { assignments: [{ workOrderIds: ids.slice(0, 2), targetType: "new-batch", plannedQty: 100 }] }, adminUserId,
+    );
+    const batchId = (await prisma.workOrder.findUniqueOrThrow({ where: { workOrderId: ids[0]! } })).batchId!;
+    expect(await stockedOf({ batchId })).toBe("3");
+    await confirmDraft(
+      { assignments: [{ workOrderIds: [ids[2]!], targetType: "add-to-open-batch", targetBatchId: batchId }] }, adminUserId,
+    );
+    expect(await stockedOf({ batchId })).toBe("7");
+    for (const id of ids) expect(await stockedOf({ workOrderId: id })).toBe("0");
+    const added = await prisma.auditLog.findFirstOrThrow({ where: { entityId: batchId, action: { actionName: "WOAddedToOpenBatch" } } });
+    expect(added.newValue).toMatchObject({ overageStockedQtyMoved: [{ workOrderId: ids[2], overageStockedQty: "4" }] });
   });
 
   // ─── Dissolution ─────────────────────────────────────────────────────────────

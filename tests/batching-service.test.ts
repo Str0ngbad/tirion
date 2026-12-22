@@ -3,6 +3,9 @@ import { Prisma } from "@prisma/client";
 
 const { Decimal } = Prisma;
 
+// Moving overage into a batch is covered by tests/integration/paint-count.int.test.ts.
+vi.mock("@/lib/batching/step-count", () => ({ moveOverageStockedToBatch: vi.fn().mockResolvedValue([]) }));
+
 vi.mock("@/lib/db/client", () => ({
   prisma: {
     workOrder: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
