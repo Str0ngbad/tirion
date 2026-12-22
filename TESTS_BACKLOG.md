@@ -1151,10 +1151,8 @@ For now the rejection is enforced; the test is deferred pending the batch-remove
 
 ---
 
-## Distribution carried count — two open gaps
+## Batch merge of a WO with overage already in stock
 
-Add once the owner decides the behavior (DECISION_LOG Entry 51 addendum 2, "Open"):
-- Roll back Distribution (carries 30 of 35), block it, roll it back again, redistribute:
-  overage must not reach stock twice.
-- Roll back Distribution, correct Machine below demand, clear the blocker, redistribute:
-  the correction must not be hidden by the carried count.
+Add once the owner decides the behavior (BUILD_ALIGNMENT "Merging a distributed, rolled-back WO"):
+- Distribute a standalone WO 35 for 30 (+5), roll back to its first step, merge it into a new
+  batch, distribute with overage: the first 5 must be handled as decided.

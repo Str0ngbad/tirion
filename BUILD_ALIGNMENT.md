@@ -368,17 +368,25 @@ fix pattern, and its provenance commit.
 - **Provenance:** 42114e9 reviewer finding R4 [Low] (2026-12-21).
 - **Status:** Owed — fix before phase close.
 
-### Distribution carried count: two gaps *(owner decision needed)*
+### Distribution carried count: two gaps *(resolved)*
 
-- **Issue 1, overage to stock twice:** after a Distribution rollback, blocking the reopened
-  step and rolling it back again clears the carried count, so `distribute()` reads the
-  earlier count and sends the overage to stock again (stock 10 instead of 5).
-- **Issue 2, later correction hidden:** with Distribution carrying 30, correcting Machine
-  35 → 28 raises a blocker, but clearing it and distributing completes the WO at 30.
-- **Fix pattern:** none chosen; both follow from the rule in DECISION_LOG Entry 51
-  addendum 2 (F1, F2).
-- **Provenance:** feat/paint-count, reproduced during the build; reviewer [High] on eab27d0
-  (2026-12-22).
+- **Was owed:** (1) a second Distribution rollback sent overage to stock twice; (2) a later
+  correction to an earlier step was hidden by the carried count. Both were regressions from
+  eab27d0 on the same branch, never merged.
+- **Landed:** the carried count is replaced by `overageStockedQty` on `WorkOrder` and
+  `ProductionBatch` (DECISION_LOG Entry 52), with a test for each gap, standalone and batch.
+- **Provenance:** reviewer [High] on eab27d0; owner decision 2026-12-22.
+- **Status:** RESOLVED — 2026-12-22, feat/paint-count.
+
+### Merging a distributed, rolled-back WO into a new batch ignores its overageStockedQty
+
+- **Issue:** a standalone WO that sent overage to stock and was rolled back to its first step
+  has no activity left, so `confirmDraft` accepts it as an `add-to-open-wo` target. The new
+  batch starts at `overageStockedQty` 0 while the WO keeps its own value, so the batch can
+  send that overage to stock again. The Batching page does not offer the merge (a standalone
+  Open row has no headroom); the API accepts it. Found by reading, not reproduced.
+- **Fix pattern:** none chosen. Either start the batch at the WO's value, or refuse the merge.
+- **Provenance:** feat/paint-count build of Entry 52 (2026-12-22); Entry 52 does not cover it.
 - **Status:** Owed — owner decision.
 
 ### Clearing a Paint or Distribution blocker to Started strands the step

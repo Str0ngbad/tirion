@@ -71,7 +71,8 @@ defined in Stock Fulfillment spec — same UX, same audit logging.
    shortfall only — see below. When produced ≥ demand every demanding WO/member is filled in full;
    order is irrelevant. Cross-project pooling across unrelated WOs is Rev-2 material-handling scope;
    see DEVIATIONS.md "Distribution demand semantics".)*
-2. Excess supply routes to stock (`Part.stockCount += remainder`)
+2. Excess supply routes to stock (`Part.stockCount += remainder`, where
+   remainder = max(0, produced − demand − overage already sent to stock for this WO/batch, `overageStockedQty`))
 3. ~~Operator confirms the distribution breakdown~~ *(Rev 1: single-click distribute action; no
    per-project breakdown confirmation UI. Confirmation UI is Cycle 2 / Phase 9.)*
 4. Row is marked Complete and removed from the lens
@@ -122,7 +123,7 @@ and Dependency Context per the shared structure):
 |-------|-------------|-------|
 | Distribution Breakdown | Read-only | List of destination projects with quantities allocated to each. Read-only summary; the completion modal handles workflow context |
 | Parent Ancestry | Read-only | Full ancestry chain (top-level → intermediate → immediate parent). See Ancestry Tree Display below |
-| Stock Remainder | Read-only | Quantity going to stock after demand is satisfied (if any) |
+| Stock Remainder | Read-only | Quantity going to stock after demand is satisfied (if any), less overage already sent for this WO/batch |
 | In Stock Quantity | Read-only display | Reference field showing current stock count for this Part — enables operator to notice discrepancies |
 | Reconcile Stock | Action button | Opens shared Reconcile Stock modal per Stock Fulfillment spec. Available when operator notices In Stock Quantity discrepancy |
 | Process Sub-Status | Editable per step state and permission | Per ProcessTypeSubStatus seed. May not apply meaningfully to Distribution; left in for consistency |

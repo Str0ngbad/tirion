@@ -3884,7 +3884,7 @@ batch tests updated to assert the record instead of the lead member's step.
 
 ## 2026-12-21 — Distribution rollback caps batch count at demand; overage stays in stock
 
-> **Cap superseded by feat/paint-count (Entry 51 addendum F2, 2026-12-22):** a rollback no longer caps an earlier step; the reopened Distribution step carries the count.
+> **Cap superseded by feat/paint-count (Entry 51 addendum F2, 2026-12-22):** a rollback no longer caps an earlier step; Entry 52 replaced the carried count that followed with a stored `overageStockedQty`.
 >
 > **Partly superseded by 4211038 (Entry 51 addendum D3):** the cap now applies whenever a rollback reopens a Complete Distribution step, not only when Distribution is the target; "rolling back to an earlier step is unchanged" below no longer holds.
 
@@ -4045,7 +4045,7 @@ Distribution step Blocked with 24; Correct Qty to 25 works. The Return-to-Stock 
 **Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
 **Spec section:** spec/schema.md
 **Discovered by:** reviewer finding [Medium] on bf398c5; owner decision 2026-12-21 (feat/paint-count prompt)
-**Status:** Resolved (two gaps open — BUILD_ALIGNMENT "Distribution carried count")
+**Status:** Resolved (carried count replaced by `overageStockedQty`, DECISION_LOG Entry 52)
 **Commit:** 6993fc2fe539af66ac0fc0b33dc6d16309e700bd
 
 ### What was discovered
@@ -4062,7 +4062,7 @@ DECISION_LOG Entry 50 (Q1 superseded) and Entry 51 addendum 2 (F1–F3): Paint c
 and scrap like Weld; produced is the latest recorded count at or before Distribution, its
 own count first; a rollback of a Complete Distribution step carries min(latest earlier
 count, demand) on that step and never edits an earlier step. Code in fb13a3a and eab27d0.
-Two gaps in the carried-count rule are open for an owner decision.
+The carried count left two gaps; Entry 52 replaced it with a stored `overageStockedQty`.
 
 ### Files affected
 
