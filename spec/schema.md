@@ -466,7 +466,7 @@ model WorkOrder {
   status                      WOStatus  @default(Unreleased)
   batchId                     Int?      // FK to ProductionBatch; null if unbatched
   plannedQuantity             Decimal?  // planner overage target for standalone WOs; null = use quantity (demand)
-  overageStockedQty           Decimal   @default(0) // cumulative overage distribute() sent to stock for this WO; reset only by rollback to Purchase/Receive
+  overageStockedQty           Decimal   @default(0) // cumulative overage distribute() sent to stock for this WO; reset only by rollback to Purchase/Receive, or moved to the batch on join
   stockFulfillmentReviewedAt  DateTime? // stamped when WO has a Stock Fulfillment decision recorded
   notes                       String?
   createdAt                   DateTime  @default(now())

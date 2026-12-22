@@ -4105,7 +4105,7 @@ joining a batch moves its value to the batch (addendum G2).
 prisma/schema.prisma and migration 20261222180000_overage_stocked_qty;
 lib/distribution/{produced,service,types}.ts, lib/primitives/{rollback,cancel,return-to-stock,skip-and-fulfill}.ts,
 lib/batching/step-count.ts, lib/detail, Distribution API and UI, detail panel;
-spec/{schema,distribution_lens_spec}.md, DECISION_LOG.md. Code in a8ebe5f.
+spec/{schema,distribution_lens_spec}.md, DECISION_LOG.md. Code in a8ebe5f and 4f860b2.
 
 ### Tests reconciled?
 
