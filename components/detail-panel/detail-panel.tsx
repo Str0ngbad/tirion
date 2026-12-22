@@ -265,7 +265,6 @@ function WOPanel({
             {/* Section 7: Definition Flags — deferred */}
             <PanelDefinitionFlags
               flags={wo.definitionFlags}
-              workOrderId={wo.workOrderId}
               processCode={activeProcessCode}
             />
 
