@@ -8,9 +8,9 @@
  *   - WO transitions Complete → Open if necessary.
  *   - Supply-order handling per DECISION_LOG Entry 25.
  *   - Parent Assembly handling per DECISION_LOG Entry 24.
- *   - Rolling back a Complete Distribution step leaves a carried count on that step so a
- *     redistribute sends nothing twice to stock (Entry 51 addendum F2). Earlier steps are
- *     never edited.
+ *   - A reopened Distribution step is cleared like any other. Overage already sent to stock
+ *     stays there, and overageStockedQty (WO/batch) is untouched, so a redistribute sends
+ *     nothing twice (Entry 52).
  *   - ONE audit entry scoped to the operated-on entity (UR6).
  *
  * As blocker resolution: rollbackToStep also accepts an optional blockerId.
@@ -19,12 +19,7 @@
  */
 
 import { Prisma } from "@prisma/client";
-import {
-  deleteBatchStepCountsFrom,
-  getBatchStepCountsForBatches,
-  recordBatchStepCount,
-} from "@/lib/batching/step-count";
-import { deriveProducedCount } from "@/lib/distribution/produced";
+import { deleteBatchStepCountsFrom } from "@/lib/batching/step-count";
 import { deriveBatchDemand } from "@/lib/work-orders/priority";
 import { prisma } from "@/lib/db/client";
 import { recomputeAssemblyFirstStepReadiness } from "@/lib/work-orders/step-completion";
@@ -152,14 +147,12 @@ export async function rollbackToStep(input: RollbackInput): Promise<RollbackResu
   // 5. Batch fan-out: determine members.
   let batchMemberWoIds: number[] = [];
   let batchDemand: Prisma.Decimal | null = null;
-  let batchMembers: Prisma.WorkOrderGetPayload<{ include: { steps: true } }>[] = [];
   let isBatched = wo.batchId !== null;
   if (isBatched) {
     const members = await prisma.workOrder.findMany({
       where: { batchId: wo.batchId!, status: { not: "Cancelled" } },
       include: { steps: { orderBy: { stepIndex: "asc" } } },
     });
-    batchMembers = members;
     batchMemberWoIds = members.map((m) => m.workOrderId);
     batchDemand = deriveBatchDemand(members);
 
@@ -189,9 +182,8 @@ export async function rollbackToStep(input: RollbackInput): Promise<RollbackResu
   });
   const reopenedCodes = new Set(stepDetails.map((s) => s.processType.processCode));
 
-  // Any rollback that reopens a Complete Distribution step (target = Distribution or an
-  // earlier step) detaches the overage it sent to stock (DECISION_LOG Entry 51). Only when
-  // Distribution itself is the target does it carry a count: see the transaction.
+  // A rollback that reopens a Complete Distribution step (target = Distribution or an
+  // earlier step) leaves the overage it sent in stock; the audit records it (Entries 51, 52).
   const codeByStepId = new Map(stepDetails.map((s) => [s.workOrderStepId, s.processType.processCode]));
   const reopenedDistribution =
     stepsToReset.find((s) => s.state === "Complete" && codeByStepId.get(s.workOrderStepId) === "DISTRIBUTION") ?? null;
@@ -289,77 +281,38 @@ export async function rollbackToStep(input: RollbackInput): Promise<RollbackResu
       receiveCompletedQtyByWo.set(id, receiveCompletedQty);
     }
 
-    // The count that reached Distribution, read before the target's records are deleted.
-    const latestEarlier = reopenedDistribution
-      ? deriveProducedCount(
-          isBatched
-            ? {
-                kind: "Batch",
-                counts: (await getBatchStepCountsForBatches(tx, [wo.batchId!])).get(wo.batchId!),
-                members: batchMembers,
-              }
-            : { kind: "WorkOrder", steps: wo.steps },
-          reopenedDistribution.stepIndex,
-          { before: true },
-        )
-      : null;
-
     // Batch: the batch's recorded counts at and after the target step no longer hold.
     // Deleted counts go into this rollback's audit entry (R2).
     const deletedBatchStepCounts = isBatched
       ? await deleteBatchStepCountsFrom(tx, wo.batchId!, targetStep.stepIndex)
       : [];
 
-    // Distribution reopened (Entry 51 + addendum F2): overage distribute() sent to stock
-    // stays in stock, detached from the WO/batch; stock is NOT decremented. When
-    // Distribution is the target, the reopened step carries min(latest earlier count,
-    // demand) as its own count, which distribute() reads first, so a redistribute sends
-    // nothing twice. Earlier steps keep their counts (a Receive count must match its
-    // supply order line). An earlier target carries nothing: the redone steps recount.
-    // The audit states stored facts only; it claims no amount sent to stock.
+    // Distribution reopened: stock and overageStockedQty stay as they are. The audit states
+    // stored facts only (Entry 52).
     let overageDetached: {
       scope: string;
       distributionStepIndex: number;
-      carriedCount: string | null;
+      overageStockedQty: string;
       demandAtRollback: string;
-      latestEarlierCount: string | null;
-      latestEarlierStepIndex: number | null;
       message: string;
     } | null = null;
     if (reopenedDistribution) {
       const scope = isBatched ? `batch B-${wo.batchId}` : `WO-${workOrderId}`;
-      const demand = isBatched ? batchDemand! : wo.quantity;
-      const carried =
-        reopenedDistribution.workOrderStepId === targetStep.workOrderStepId && latestEarlier
-          ? Prisma.Decimal.min(latestEarlier.qty, demand)
-          : null;
-
-      if (carried && isBatched) {
-        await recordBatchStepCount(tx, {
-          batchId: wo.batchId!,
-          stepIndex: reopenedDistribution.stepIndex,
-          processTypeId: reopenedDistribution.processTypeId,
-          goodQty: carried,
-          scrapQty: null,
-          userId,
-        });
-      } else if (carried) {
-        await tx.workOrderStep.update({
-          where: { workOrderStepId: reopenedDistribution.workOrderStepId },
-          data: { completedQty: carried },
-        });
-      }
-
+      const { overageStockedQty } = isBatched
+        ? await tx.productionBatch.findUniqueOrThrow({
+            where: { batchId: wo.batchId! },
+            select: { overageStockedQty: true },
+          })
+        : await tx.workOrder.findUniqueOrThrow({
+            where: { workOrderId },
+            select: { overageStockedQty: true },
+          });
       overageDetached = {
         scope,
         distributionStepIndex: reopenedDistribution.stepIndex,
-        carriedCount: carried?.toString() ?? null,
-        demandAtRollback: demand.toString(),
-        latestEarlierCount: latestEarlier?.qty.toString() ?? null,
-        latestEarlierStepIndex: latestEarlier?.stepIndex ?? null,
-        message: carried
-          ? `Distribution reopened on ${scope}: carries count ${carried.toString()}; stock unchanged`
-          : `Distribution reopened on ${scope}: no count carried; stock unchanged`,
+        overageStockedQty: overageStockedQty.toString(),
+        demandAtRollback: (isBatched ? batchDemand! : wo.quantity).toString(),
+        message: `Distribution reopened on ${scope}: stock unchanged; overage sent to stock so far ${overageStockedQty.toString()}`,
       };
     }
 

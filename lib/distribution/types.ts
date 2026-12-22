@@ -14,6 +14,7 @@ export type DistributionRow = {
   inStockQty: Decimal;
   totalProduced: Decimal;  // latest recorded count at or before DISTRIBUTION (see produced.ts)
   demandQty: Decimal;      // WO.quantity (standalone) or Σ member quantities (batch)
+  overageStockedQty: Decimal; // overage already sent to stock for this WO/batch
   priority: number | null;
   dueDate: Date | null;
   projectNumbers: string[];

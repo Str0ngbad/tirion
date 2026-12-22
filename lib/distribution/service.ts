@@ -15,7 +15,7 @@ import {
   ProducingStepNotFoundError,
   AdjustmentNoteRequiredError,
 } from "@/lib/errors/distribution-errors";
-import { deriveProducedCount } from "./produced";
+import { deriveProducedCount, overageToStock } from "./produced";
 import type { DistributionRow } from "./types";
 
 const DISTRIBUTION_CODE = "DISTRIBUTION";
@@ -47,7 +47,7 @@ export async function getDistributionViewData(): Promise<DistributionRow[]> {
         },
       },
       project: { select: { projectNumber: true, color: true } },
-      batch: { select: { batchId: true } },
+      batch: { select: { batchId: true, overageStockedQty: true } },
       steps: {
         include: {
           processType: { select: { processCode: true, processName: true } },
@@ -121,6 +121,7 @@ export async function getDistributionViewData(): Promise<DistributionRow[]> {
       inStockQty: first.part.stockCount ?? new Prisma.Decimal(0),
       totalProduced,
       demandQty: totalQty,
+      overageStockedQty: first.batch?.overageStockedQty ?? new Prisma.Decimal(0),
       priority,
       dueDate,
       projectNumbers: [...new Set(members.map((m) => m.project.projectNumber))],
@@ -162,6 +163,7 @@ export async function getDistributionViewData(): Promise<DistributionRow[]> {
       inStockQty: wo.part.stockCount ?? new Prisma.Decimal(0),
       totalProduced,
       demandQty: wo.quantity,
+      overageStockedQty: wo.overageStockedQty,
       priority: wo.priority !== null ? Number(wo.priority) : null,
       dueDate: wo.dueDate,
       projectNumbers: [wo.project.projectNumber],
@@ -179,7 +181,8 @@ export async function getDistributionViewData(): Promise<DistributionRow[]> {
 // ─── distribute ───────────────────────────────────────────────────────────────
 
 // The Complete action for Distribution.
-// produced >= demand: Part.stockCount += remainder + completeStepAndAdvance + ONE audit.
+// produced >= demand: completeStepAndAdvance + Part.stockCount and overageStockedQty += the
+// overage not already sent for this WO/batch (Entry 52) + ONE audit.
 // produced < demand: routes to Phase 9 blocker seam (shortfall).
 // Batch: per-member complete; Σ demand; ONE ProductionBatch-scoped audit.
 export async function distribute(
@@ -273,22 +276,11 @@ export async function distribute(
     return;
   }
 
-  // produced >= demand: remainder goes to stock.
-  const remainder = totalProduced.sub(totalDemand);
-
   const distributionCompletedAction = await prisma.auditAction.findUniqueOrThrow({
     where: { actionName: "DistributionCompleted" },
   });
 
   await prisma.$transaction(async (tx) => {
-    // Increment Part.stockCount by remainder.
-    if (remainder.gt(0)) {
-      await tx.part.update({
-        where: { partId: wo.partId },
-        data: { stockCount: { increment: remainder } },
-      });
-    }
-
     // Cascade: complete each member's DISTRIBUTION step via completeStepAndAdvance.
     // DISTRIBUTION is the last step → completing it triggers WOStatus → Complete.
     // completeStepAndAdvance uses a CAS (state IN [Ready, Started]) so a concurrent
@@ -306,6 +298,33 @@ export async function distribute(
         actingUserId,
       });
     }
+
+    // Overage already sent is read after the CAS above, so it includes any distribute()
+    // that committed first. The amount sent and its running total move together.
+    const { overageStockedQty: alreadyStocked } = isBatch
+      ? await tx.productionBatch.findUniqueOrThrow({
+          where: { batchId: wo.batchId! },
+          select: { overageStockedQty: true },
+        })
+      : await tx.workOrder.findUniqueOrThrow({
+          where: { workOrderId },
+          select: { overageStockedQty: true },
+        });
+    const toStock = overageToStock(totalProduced, totalDemand, alreadyStocked);
+    if (toStock.gt(0)) {
+      await tx.part.update({
+        where: { partId: wo.partId },
+        data: { stockCount: { increment: toStock } },
+      });
+      const data = { overageStockedQty: { increment: toStock } };
+      if (isBatch) await tx.productionBatch.update({ where: { batchId: wo.batchId! }, data });
+      else await tx.workOrder.update({ where: { workOrderId }, data });
+    }
+    // remainder = the amount this distribution sent to stock.
+    const stockFields = {
+      remainder: toStock.toString(),
+      overageStockedQty: alreadyStocked.add(toStock).toString(),
+    };
 
     // ONE audit entry — batch-scoped for batch, step-scoped for standalone.
     const adjustmentFields =
@@ -339,7 +358,7 @@ export async function distribute(
             state: "Complete",
             totalProduced: totalProduced.toString(),
             totalDemand: totalDemand.toString(),
-            remainder: remainder.toString(),
+            ...stockFields,
             memberCount: members.length,
             ...adjustmentFields,
           },
@@ -357,7 +376,7 @@ export async function distribute(
             state: "Complete",
             totalProduced: totalProduced.toString(),
             demand: wo.quantity.toString(),
-            remainder: remainder.toString(),
+            ...stockFields,
             ...adjustmentFields,
           },
         },

@@ -1295,9 +1295,7 @@ function DistributionContent({
   const totalProduced = data.totalProduced ? Number(data.totalProduced) : null;
   const demand = Number(data.demandQty);
   const inStock = Number(data.inStockQty);
-  const remainder = totalProduced !== null && totalProduced > demand
-    ? totalProduced - demand
-    : null;
+  const alreadyStocked = Number(data.overageStockedQty);
 
   function handleReconcileConfirm(newStockCount: number, reason: string) {
     reconcileStock.mutate(
@@ -1330,7 +1328,7 @@ function DistributionContent({
 
       <SubGroupLabel label="Distribution Breakdown" />
       {data.producingStepName && (
-        <FieldRow label="Produced By">
+        <FieldRow label={data.producingStepLabel}>
           <span className="text-xs">{data.producingStepName}</span>
         </FieldRow>
       )}
@@ -1340,9 +1338,14 @@ function DistributionContent({
       <FieldRow label="Demand">
         <span className="font-mono tabular-nums text-xs">{demand}</span>
       </FieldRow>
-      {remainder !== null && (
+      {alreadyStocked > 0 && (
+        <FieldRow label="Overage in Stock">
+          <span className="font-mono tabular-nums text-xs">{alreadyStocked}</span>
+        </FieldRow>
+      )}
+      {data.pendingToStockQty !== null && (
         <FieldRow label="Remainder →Stock">
-          <span className="font-mono tabular-nums text-xs text-emerald-600 dark:text-emerald-400">+{remainder}</span>
+          <span className="font-mono tabular-nums text-xs text-emerald-600 dark:text-emerald-400">+{Number(data.pendingToStockQty)}</span>
         </FieldRow>
       )}
 

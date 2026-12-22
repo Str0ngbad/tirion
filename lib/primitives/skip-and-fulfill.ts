@@ -264,7 +264,8 @@ export async function skipAndFulfill(input: SkipAndFulfillInput): Promise<SkipAn
         await tx.workOrder.update({ where: { workOrderId: survivorId }, data: { batchId: null } });
         // Batch counts live only in the batch records, which cascade away with the batch: copy
         // every one (held partial included) onto the survivor's steps first (review R1/D2).
-        const batchCountsTransferred = await transferBatchCountsToSurvivor(tx, wo.batchId!, survivorId);
+        // The overage already sent to stock moves with them (Entry 52).
+        const transferred = await transferBatchCountsToSurvivor(tx, wo.batchId!, survivorId);
         await tx.productionBatch.delete({ where: { batchId: wo.batchId! } });
         batchDissolved = true;
 
@@ -279,7 +280,7 @@ export async function skipAndFulfill(input: SkipAndFulfillInput): Promise<SkipAn
               reason: "SkipAndFulfillMember",
               skippedWoId: workOrderId,
               survivorWoId: survivorId,
-              batchCountsTransferred,
+              ...transferred,
             }),
           },
         });

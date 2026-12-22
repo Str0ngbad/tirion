@@ -1,13 +1,15 @@
 /**
- * Integration tests: feat/paint-count (DECISION_LOG Entry 50, Entry 51 addendum F1–F3).
+ * Integration tests: feat/paint-count (DECISION_LOG Entries 50, 51 addendum F1/F3, 52).
  *   - Paint completion records the real count (standalone: on the step; batch: in
  *     ProductionBatchStepRecord, members keep demand); below demand it holds.
  *   - distribute() reads the latest count at or before Distribution, its own count first.
- *   - Rolling back a Complete Distribution step carries min(latest earlier count, demand)
- *     on that step; earlier steps (incl. Receive) are never edited; an earlier target
- *     carries nothing.
+ *   - distribute() sends only overage not already sent (overageStockedQty). Rolling back
+ *     Distribution clears its count like any step and never touches overageStockedQty,
+ *     stock, or an earlier step (incl. Receive).
  *   - Dissolution: a count past Machine reaches Distribution (E1 resolved); a Ready
- *     Distribution step (cleared hold) receives the batch's Distribution record (E3).
+ *     Distribution step (cleared hold) receives the batch's Distribution record (E3);
+ *     the batch's overageStockedQty is added to the survivor's.
+ *   - The detail panel names the step whose count it shows.
  */
 
 import { describe, test, beforeAll, beforeEach, expect } from "vitest";
@@ -25,10 +27,13 @@ import { completeMachining } from "@/lib/machining/service";
 import { completePaint } from "@/lib/paint/service";
 import { markReceived } from "@/lib/receiving/service";
 import { distribute, getDistributionViewData } from "@/lib/distribution/service";
-import { resolveCleared } from "@/lib/blockers/service";
+import { createBlocker, resolveCleared } from "@/lib/blockers/service";
 import { rollbackToStep } from "@/lib/primitives/rollback";
 import { cancelWorkOrder } from "@/lib/primitives/cancel";
+import { correctCompletedQty } from "@/lib/primitives/correct-quantity";
 import { getBatchStepCount } from "@/lib/batching/step-count";
+import { getWorkOrderDetail } from "@/lib/detail/wo-detail-service";
+import { getBatchDetail } from "@/lib/detail/batch-detail-service";
 import { ShortfallNoteRequiredError } from "@/lib/errors/blocker-errors";
 
 const D = (n: number) => new Prisma.Decimal(n);
@@ -56,6 +61,13 @@ describe.skipIf(!process.env.TIRION_TEST_DB)("Paint count and Distribution's own
 
   async function stockOf(partId: number) {
     return ((await prisma.part.findUniqueOrThrow({ where: { partId } })).stockCount ?? D(0)).toString();
+  }
+
+  async function stockedOf(where: { workOrderId: number } | { batchId: number }) {
+    const row = "batchId" in where
+      ? await prisma.productionBatch.findUniqueOrThrow({ where })
+      : await prisma.workOrder.findUniqueOrThrow({ where });
+    return row.overageStockedQty.toString();
   }
 
   async function overageAudit(entityType: "Batch" | "WorkOrder", entityId: number) {
@@ -221,9 +233,9 @@ describe.skipIf(!process.env.TIRION_TEST_DB)("Paint count and Distribution's own
     expect(await stockOf(part.partId)).toBe("3");
   });
 
-  // ─── Rollback: carried count on Distribution only ────────────────────────────
+  // ─── Rollback and redistribute: overageStockedQty (Entry 52) ─────────────────
 
-  test("Purchase → Receive → Machine → Distribution, 35 for 30: roll back Distribution → Receive and Machine unchanged, carries 30, redistribute +0", async () => {
+  test("Purchase → Receive → Machine → Distribution, 35 for 30: roll back Distribution → Receive and Machine unchanged, Distribution cleared, redistribute +0", async () => {
     const { part, wo } = await standalone(["PURCHASE", "RECEIVE", "MACHINE", "DISTRIBUTION"], PURCHASED);
     const lineId = await withSupplyLine(part.partId, [wo.workOrderId], 30);
     await markReceived(wo.workOrderId, D(35), null, adminUserId);
@@ -239,16 +251,15 @@ describe.skipIf(!process.env.TIRION_TEST_DB)("Paint count and Distribution's own
     expect(await qtyOf(wo.workOrderId, "RECEIVE")).toBe("35");
     expect(await receivedOf(lineId)).toBe("35");
     expect(await qtyOf(wo.workOrderId, "MACHINE")).toBe("35");
-    expect(await qtyOf(wo.workOrderId, "DISTRIBUTION")).toBe("30");
+    expect(await qtyOf(wo.workOrderId, "DISTRIBUTION")).toBeNull();
     expect((await stepOf(wo.workOrderId, "DISTRIBUTION")).state).toBe("Ready");
+    expect(await stockedOf({ workOrderId: wo.workOrderId })).toBe("5");
     expect(await overageAudit("WorkOrder", wo.workOrderId)).toEqual({
       scope: `WO-${wo.workOrderId}`,
       distributionStepIndex: 4,
-      carriedCount: "30",
+      overageStockedQty: "5",
       demandAtRollback: "30",
-      latestEarlierCount: "35",
-      latestEarlierStepIndex: 3,
-      message: `Distribution reopened on WO-${wo.workOrderId}: carries count 30; stock unchanged`,
+      message: `Distribution reopened on WO-${wo.workOrderId}: stock unchanged; overage sent to stock so far 5`,
     });
 
     await distribute(wo.workOrderId, adminUserId);
@@ -265,7 +276,7 @@ describe.skipIf(!process.env.TIRION_TEST_DB)("Paint count and Distribution's own
     await rollbackTo(wo.workOrderId, "DISTRIBUTION");
     expect(await qtyOf(wo.workOrderId, "RECEIVE")).toBe("35");
     expect(await receivedOf(lineId)).toBe("35");
-    expect(await qtyOf(wo.workOrderId, "DISTRIBUTION")).toBe("30");
+    expect(await qtyOf(wo.workOrderId, "DISTRIBUTION")).toBeNull();
 
     await distribute(wo.workOrderId, adminUserId);
     expect(await stockOf(part.partId)).toBe("5");
@@ -274,7 +285,7 @@ describe.skipIf(!process.env.TIRION_TEST_DB)("Paint count and Distribution's own
     expect(await receivedOf(lineId)).toBe("0");
   });
 
-  test("batch, Purchase → Receive → Machine → Distribution: earlier counts unchanged, Distribution record carries 30, redistribute +0", async () => {
+  test("batch, Purchase → Receive → Machine → Distribution: earlier counts unchanged, Distribution record cleared, redistribute +0", async () => {
     const { part, wo1, wo2, batch } = await batched(["PURCHASE", "RECEIVE", "MACHINE", "DISTRIBUTION"], {
       ...PURCHASED, PURCHASE: { state: "Complete", completedQty: 15 },
     });
@@ -292,31 +303,108 @@ describe.skipIf(!process.env.TIRION_TEST_DB)("Paint count and Distribution's own
     expect(await receivedOf(lineId)).toBe("35");
     expect(await qtyOf(wo1.workOrderId, "RECEIVE")).toBe("15");
     expect((await getBatchStepCount(prisma, batch.batchId, 3))?.goodQty.toString()).toBe("35");
-    expect((await getBatchStepCount(prisma, batch.batchId, 4))?.goodQty.toString()).toBe("30");
+    expect(await getBatchStepCount(prisma, batch.batchId, 4)).toBeNull();
     expect(await qtyOf(wo1.workOrderId, "DISTRIBUTION")).toBeNull();
-    expect(await overageAudit("Batch", batch.batchId)).toMatchObject({
-      carriedCount: "30", demandAtRollback: "30", latestEarlierCount: "35", latestEarlierStepIndex: 3,
-    });
+    expect(await stockedOf({ batchId: batch.batchId })).toBe("5");
+    expect(await overageAudit("Batch", batch.batchId)).toMatchObject({ overageStockedQty: "5", demandAtRollback: "30" });
 
     await distribute(wo1.workOrderId, adminUserId);
     expect(await stockOf(part.partId)).toBe("5");
   });
 
-  test("batch with no recorded count (Purchase → Receive → Distribution): carries the members' sum", async () => {
+  test("batch, Purchase → Receive → Distribution, produced entered 35 for 30 (+5): roll back → Receive unchanged, redistribute 35 → +0", async () => {
     const { part, wo1, wo2, batch } = await batched(["PURCHASE", "RECEIVE", "DISTRIBUTION"], {
       ...PURCHASED, PURCHASE: { state: "Complete", completedQty: 15 },
     });
-    await withSupplyLine(part.partId, [wo1.workOrderId, wo2.workOrderId], 15);
-    await markReceived(wo1.workOrderId, D(30), null, adminUserId);
-    await distribute(wo1.workOrderId, adminUserId);
+    const lineId = await withSupplyLine(part.partId, [wo1.workOrderId, wo2.workOrderId], 15);
+    await markReceived(wo1.workOrderId, D(35), null, adminUserId);
+    // A batch Receive writes no batch count and members hold demand, so 35 is entered at Distribution.
+    const produced35 = { confirmedProducedQty: 35, adjustmentNote: "vendor sent 5 extra" };
+    await distribute(wo1.workOrderId, adminUserId, produced35);
+    expect(await stockOf(part.partId)).toBe("5");
 
     await rollbackTo(wo1.workOrderId, "DISTRIBUTION");
-    expect((await getBatchStepCount(prisma, batch.batchId, 3))?.goodQty.toString()).toBe("30");
-    await distribute(wo1.workOrderId, adminUserId);
-    expect(await stockOf(part.partId)).toBe("0");
+    expect(await receivedOf(lineId)).toBe("35");
+    expect(await qtyOf(wo1.workOrderId, "RECEIVE")).toBe("15");
+    expect(await getBatchStepCount(prisma, batch.batchId, 3)).toBeNull();
+    expect(await stockedOf({ batchId: batch.batchId })).toBe("5");
+
+    await distribute(wo1.workOrderId, adminUserId, produced35);
+    expect(await stockOf(part.partId)).toBe("5");
   });
 
-  test("roll back to Machine: no carried count, Receive unchanged; re-machine 30 → distribute +0", async () => {
+  /** Machine 35 for 30, distributed: 5 to stock. Standalone or a two-member batch. */
+  async function distributed35(kind: "standalone" | "batch") {
+    const made = kind === "standalone"
+      ? await standalone(["MACHINE", "DISTRIBUTION"], MACHINING).then(({ part, wo }) => ({ part, wo, batchId: null }))
+      : await batched(["MACHINE", "DISTRIBUTION"], MACHINING).then(({ part, wo1, batch }) => ({ part, wo: wo1, batchId: batch.batchId }));
+    const { part, wo, batchId } = made;
+    await completeMachining(wo.workOrderId, D(35), D(0), adminUserId);
+    await distribute(wo.workOrderId, adminUserId);
+    expect(await stockOf(part.partId)).toBe("5");
+    const entity = batchId === null
+      ? { type: "WorkOrder" as const, id: wo.workOrderId, stocked: () => stockedOf({ workOrderId: wo.workOrderId }) }
+      : { type: "Batch" as const, id: batchId, stocked: () => stockedOf({ batchId }) };
+    return { part, workOrderId: wo.workOrderId, entity };
+  }
+
+  async function correctMachine(workOrderId: number, goodQty: number) {
+    const machine = await stepOf(workOrderId, "MACHINE");
+    await correctCompletedQty({
+      workOrderId, stepId: machine.workOrderStepId, goodQty, scrapQty: 0, note: "recount", userId: adminUserId,
+    });
+  }
+
+  describe.each(["standalone", "batch"] as const)("%s", (kind) => {
+    test("gap 1: roll back Distribution, block it, roll back again, redistribute → stock +5 in total, not 10", async () => {
+      const { part, workOrderId, entity } = await distributed35(kind);
+      await rollbackTo(workOrderId, "DISTRIBUTION");
+      await createBlocker({ workOrderId, note: "bin label wrong", category: "Local", userId: adminUserId });
+      expect((await stepOf(workOrderId, "DISTRIBUTION")).state).toBe("Blocked");
+      const blocker = await prisma.blocker.findFirstOrThrow({ where: { entityType: entity.type, entityId: entity.id, resolvedAt: null } });
+      await rollbackToStep({
+        workOrderId, targetStepId: (await stepOf(workOrderId, "DISTRIBUTION")).workOrderStepId,
+        note: "redo", userId: adminUserId, blockerId: blocker.blockerId,
+      });
+
+      await distribute(workOrderId, adminUserId);
+      expect(await stockOf(part.partId)).toBe("5");
+      expect(await entity.stocked()).toBe("5");
+    });
+
+    test("gap 2: Machine corrected 35 → 28 after a Distribution rollback → shortfall hold at 28, no completion at 30", async () => {
+      const { part, workOrderId, entity } = await distributed35(kind);
+      await rollbackTo(workOrderId, "DISTRIBUTION");
+      await correctMachine(workOrderId, 28);
+      expect((await stepOf(workOrderId, "DISTRIBUTION")).state).toBe("Blocked");
+      await clearHold(entity.type, entity.id);
+
+      await expect(distribute(workOrderId, adminUserId)).rejects.toThrow(ShortfallNoteRequiredError);
+      await distribute(workOrderId, adminUserId, { shortfallNote: "2 short" });
+      expect((await stepOf(workOrderId, "DISTRIBUTION")).state).toBe("Blocked");
+      expect((await prisma.workOrder.findUniqueOrThrow({ where: { workOrderId } })).status).toBe("Open");
+      expect(await stockOf(part.partId)).toBe("5");
+      expect(await entity.stocked()).toBe("5");
+    });
+
+    test("Machine corrected 35 → 37 after distributing: roll back, redistribute → +2; audit and lens state it", async () => {
+      const { part, workOrderId, entity } = await distributed35(kind);
+      await correctMachine(workOrderId, 37);
+      await rollbackTo(workOrderId, "DISTRIBUTION");
+      const row = (await getDistributionViewData())[0]!;
+      expect([row.totalProduced.toString(), row.overageStockedQty.toString()]).toEqual(["37", "5"]);
+
+      await distribute(workOrderId, adminUserId);
+      expect(await stockOf(part.partId)).toBe("7");
+      expect(await entity.stocked()).toBe("7");
+      const audit = await prisma.auditLog.findFirstOrThrow({
+        where: { action: { actionName: "DistributionCompleted" } }, orderBy: { auditLogId: "desc" },
+      });
+      expect(audit.newValue).toMatchObject({ remainder: "2", overageStockedQty: "7" });
+    });
+  });
+
+  test("roll back to Machine: Receive unchanged; re-machine 30 → distribute +0", async () => {
     const { part, wo } = await standalone(["PURCHASE", "RECEIVE", "MACHINE", "DISTRIBUTION"], PURCHASED);
     const lineId = await withSupplyLine(part.partId, [wo.workOrderId], 30);
     await markReceived(wo.workOrderId, D(35), null, adminUserId);
@@ -333,7 +421,7 @@ describe.skipIf(!process.env.TIRION_TEST_DB)("Paint count and Distribution's own
     expect(await receivedOf(lineId)).toBe("35");
     expect(await qtyOf(wo.workOrderId, "MACHINE")).toBeNull();
     expect(await qtyOf(wo.workOrderId, "DISTRIBUTION")).toBeNull();
-    expect(await overageAudit("WorkOrder", wo.workOrderId)).toMatchObject({ carriedCount: null, latestEarlierCount: "35" });
+    expect(await overageAudit("WorkOrder", wo.workOrderId)).toMatchObject({ overageStockedQty: "5", demandAtRollback: "30" });
 
     await startMachine();
     await completeMachining(wo.workOrderId, D(30), D(0), adminUserId);
@@ -367,5 +455,68 @@ describe.skipIf(!process.env.TIRION_TEST_DB)("Paint count and Distribution's own
     expect(dist.completedQty?.toString()).toBe("24");
     await distribute(wo1.workOrderId, adminUserId);
     expect(await stockOf(part.partId)).toBe("9");
+  });
+
+  test("dissolution adds the batch's overageStockedQty to the survivor's own; audited; redistribute sends only the rest", async () => {
+    const { part, wo1, wo2, batch } = await batched(["MACHINE", "DISTRIBUTION"], MACHINING);
+    await completeMachining(wo1.workOrderId, D(35), D(0), adminUserId);
+    await distribute(wo1.workOrderId, adminUserId);
+    await prisma.workOrder.update({ where: { workOrderId: wo1.workOrderId }, data: { overageStockedQty: 1 } });
+    await rollbackTo(wo1.workOrderId, "DISTRIBUTION");
+    await cancelWorkOrder(undefined, { workOrderId: wo2.workOrderId, note: "dropped", userId: adminUserId });
+
+    expect(await stockedOf({ workOrderId: wo1.workOrderId })).toBe("6");
+    const dissolved = await prisma.auditLog.findFirstOrThrow({ where: { entityId: batch.batchId, action: { actionName: "BatchDissolved" } } });
+    expect(JSON.parse(dissolved.newValue as string)).toMatchObject({ overageStockedQtyTransferred: "5" });
+
+    // 35 produced − 15 demand − 6 already sent = 14 more.
+    await distribute(wo1.workOrderId, adminUserId);
+    expect(await stockOf(part.partId)).toBe("19");
+  });
+
+  test("dissolution of a batch with no recorded count still carries overageStockedQty", async () => {
+    const { part, wo1, wo2 } = await batched(["PURCHASE", "RECEIVE", "DISTRIBUTION"], {
+      ...PURCHASED, PURCHASE: { state: "Complete", completedQty: 15 },
+    });
+    await withSupplyLine(part.partId, [wo1.workOrderId, wo2.workOrderId], 15);
+    await markReceived(wo1.workOrderId, D(35), null, adminUserId);
+    await distribute(wo1.workOrderId, adminUserId, { confirmedProducedQty: 35, adjustmentNote: "vendor sent 5 extra" });
+    await rollbackTo(wo1.workOrderId, "DISTRIBUTION");
+    await cancelWorkOrder(undefined, { workOrderId: wo2.workOrderId, note: "dropped", userId: adminUserId });
+    expect(await stockedOf({ workOrderId: wo1.workOrderId })).toBe("5");
+  });
+
+  // ─── Detail panel ────────────────────────────────────────────────────────────
+
+  test("detail panel: names the step whose count it shows; a held Distribution count is 'Counted At', never 'Produced By'", async () => {
+    const { wo } = await standalone(["MACHINE", "PAINT", "DISTRIBUTION"], {
+      MACHINE: { state: "Complete", completedQty: 35 },
+      PAINT: { state: "Skipped" },
+      DISTRIBUTION: { state: "Ready" },
+    });
+    const section = async () => (await getWorkOrderDetail(wo.workOrderId)).process.DISTRIBUTION!;
+    const machineName = (await prisma.processType.findFirstOrThrow({ where: { processCode: "MACHINE" } })).processName;
+    const distName = (await prisma.processType.findFirstOrThrow({ where: { processCode: "DISTRIBUTION" } })).processName;
+
+    const fromMachine = { producingStepLabel: "Produced By", producingStepName: machineName, totalProduced: "35" };
+    expect(await section()).toMatchObject({ ...fromMachine, pendingToStockQty: "5", overageStockedQty: "0" });
+
+    await distribute(wo.workOrderId, adminUserId, HOLD_24);
+    expect(await section()).toMatchObject({
+      producingStepLabel: "Counted At", producingStepName: distName, totalProduced: "24", pendingToStockQty: null,
+    });
+
+    await clearHold("WorkOrder", wo.workOrderId);
+    await distribute(wo.workOrderId, adminUserId, { confirmedProducedQty: 35, adjustmentNote: "all found" });
+    expect(await section()).toMatchObject({ ...fromMachine, pendingToStockQty: null, overageStockedQty: "5" });
+  });
+
+  test("detail panel, batch: a held Distribution count is 'Counted At'", async () => {
+    const { wo1, batch } = await batched(["MACHINE", "DISTRIBUTION"], MACHINING);
+    await completeMachining(wo1.workOrderId, D(30), D(0), adminUserId);
+    const section = async () => (await getBatchDetail(batch.batchId)).process.DISTRIBUTION!;
+    expect(await section()).toMatchObject({ producingStepLabel: "Produced By", totalProduced: "30" });
+    await distribute(wo1.workOrderId, adminUserId, HOLD_24);
+    expect(await section()).toMatchObject({ producingStepLabel: "Counted At", totalProduced: "24" });
   });
 });

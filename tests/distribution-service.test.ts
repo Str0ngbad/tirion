@@ -19,7 +19,8 @@ vi.mock("@/lib/batching/step-count", async (importOriginal) => ({
 
 vi.mock("@/lib/db/client", () => ({
   prisma: {
-    workOrder: { findUnique: vi.fn(), findMany: vi.fn() },
+    workOrder: { findUnique: vi.fn(), findMany: vi.fn(), findUniqueOrThrow: vi.fn(), update: vi.fn() },
+    productionBatch: { findUniqueOrThrow: vi.fn(), update: vi.fn() },
     workOrderStep: { update: vi.fn() },
     part: { update: vi.fn() },
     auditAction: { findUniqueOrThrow: vi.fn() },
@@ -107,6 +108,7 @@ function setupTransactionMock() {
   mockPrisma.$transaction.mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => {
     return fn({
       workOrder: mockPrisma.workOrder,
+      productionBatch: mockPrisma.productionBatch,
       workOrderStep: mockPrisma.workOrderStep,
       part: mockPrisma.part,
       auditLog: mockPrisma.auditLog,
@@ -121,6 +123,9 @@ beforeEach(() => {
   mockPrisma.auditAction.findUniqueOrThrow.mockResolvedValue(AUDIT_ACTION);
   mockPrisma.auditLog.create.mockResolvedValue({});
   mockPrisma.part.update.mockResolvedValue({});
+  // No overage sent to stock yet.
+  mockPrisma.workOrder.findUniqueOrThrow.mockResolvedValue({ overageStockedQty: new Prisma.Decimal(0) });
+  mockPrisma.productionBatch.findUniqueOrThrow.mockResolvedValue({ overageStockedQty: new Prisma.Decimal(0) });
 });
 
 // ─── distribute — happy path ──────────────────────────────────────────────────

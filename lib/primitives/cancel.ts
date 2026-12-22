@@ -223,7 +223,8 @@ async function _cancelOne(
       });
       // Batch counts live only in the batch records, which cascade away with the batch: copy
       // every one (held partial included) onto the survivor's steps first (review R1/D2).
-      const batchCountsTransferred = await transferBatchCountsToSurvivor(tx, batchId, survivorId);
+      // The overage already sent to stock moves with them (Entry 52).
+      const transferred = await transferBatchCountsToSurvivor(tx, batchId, survivorId);
       await tx.productionBatch.delete({
         where: { batchId },
       });
@@ -241,7 +242,7 @@ async function _cancelOne(
             reason: "CancelledMember",
             cancelledWoId: workOrderId,
             survivorWoId: survivorId,
-            batchCountsTransferred,
+            ...transferred,
           }),
         },
       });

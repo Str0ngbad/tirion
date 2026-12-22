@@ -164,9 +164,12 @@ export type DistributionProcessData = {
   distributionStepState: string;
   totalProduced: Decimal | null;   // completedQty from the producing step
   demandQty: Decimal;              // WO.quantity
+  pendingToStockQty: Decimal | null; // overage the next distribute() would send; null when none
+  overageStockedQty: Decimal;      // overage already sent to stock for this WO/batch
   inStockQty: Decimal;             // Part.stockCount at query time
   inventoryLocation: string | null;
   completedAt: Date | null;
+  producingStepLabel: "Produced By" | "Counted At"; // "Counted At" when the count is Distribution's own
   producingStepName: string | null;
   // Panel enrichment — part identity and ancestry for Reconcile Stock + breadcrumb
   partId: number;

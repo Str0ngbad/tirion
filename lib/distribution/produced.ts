@@ -21,8 +21,8 @@ function latestStepCount(steps: readonly CountedStep[], maxStepIndex: number): P
 
 /**
  * The count Distribution works from: the latest recorded count at or before the
- * Distribution step (DECISION_LOG Entry 51 addendum F1). Distribution's own count — held,
- * cleared, or carried by a rollback — takes precedence over any earlier step.
+ * Distribution step (DECISION_LOG Entry 51 addendum F1). Distribution's own count — a held
+ * or cleared partial — takes precedence over any earlier step.
  * Skipped steps are excluded. Returns null when nothing is recorded.
  *
  * - Standalone WO: counts are the steps' completedQty.
@@ -65,4 +65,17 @@ export function deriveProducedCount(
     stepIndex: latest[0]!.stepIndex,
     qty: latest.reduce((sum, c) => sum.add(c.qty), new Prisma.Decimal(0)),
   };
+}
+
+/**
+ * Overage to send to stock now: what exceeds demand and has not already been sent for this
+ * WO or batch (overageStockedQty, DECISION_LOG Entry 52). Never negative: stock is never
+ * decremented.
+ */
+export function overageToStock(
+  produced: Prisma.Decimal,
+  demand: Prisma.Decimal,
+  overageStockedQty: Prisma.Decimal,
+): Prisma.Decimal {
+  return Prisma.Decimal.max(0, produced.sub(demand).sub(overageStockedQty));
 }

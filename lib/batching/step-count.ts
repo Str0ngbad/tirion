@@ -151,19 +151,34 @@ export type BatchCountTransfer = {
  * (consultant decision D2, 2026-12-21). The Distribution step's record is skipped only
  * when the survivor's Distribution step is Complete — it keeps its own value (demand).
  * In any other state it receives the record (E3, narrowed): Blocked (held partial, as R1
- * requires) or Ready (a cleared hold, or a count carried by a Distribution rollback). Returns the transfers for the BatchDissolved audit payload.
+ * requires) or Ready (a cleared hold).
+ *
+ * The batch's overageStockedQty is added to the survivor's own, so a later distribute()
+ * does not send that overage to stock again (Entry 52).
+ *
+ * Returns both transfers, keyed for the BatchDissolved audit payload.
  */
 export async function transferBatchCountsToSurvivor(
   tx: Prisma.TransactionClient,
   batchId: number,
   survivorWoId: number,
-): Promise<BatchCountTransfer[]> {
+): Promise<{ batchCountsTransferred: BatchCountTransfer[]; overageStockedQtyTransferred: string }> {
+  const { overageStockedQty } = await tx.productionBatch.findUniqueOrThrow({
+    where: { batchId },
+    select: { overageStockedQty: true },
+  });
+  if (overageStockedQty.gt(0)) {
+    await tx.workOrder.update({
+      where: { workOrderId: survivorWoId },
+      data: { overageStockedQty: { increment: overageStockedQty } },
+    });
+  }
+
   const records = await tx.productionBatchStepRecord.findMany({
     where: { batchId },
     orderBy: { stepIndex: "asc" },
     select: { stepIndex: true, goodQty: true, scrapQty: true, processType: { select: { processCode: true } } },
   });
-  if (records.length === 0) return [];
   const steps = await tx.workOrderStep.findMany({
     where: { workOrderId: survivorWoId, stepIndex: { in: records.map((r) => r.stepIndex) } },
     select: { workOrderStepId: true, stepIndex: true, completedQty: true, state: true },
@@ -186,5 +201,5 @@ export async function transferBatchCountsToSurvivor(
       scrapQty: r.scrapQty.toString(),
     });
   }
-  return transfers;
+  return { batchCountsTransferred: transfers, overageStockedQtyTransferred: overageStockedQty.toString() };
 }

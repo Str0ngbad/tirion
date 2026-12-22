@@ -411,7 +411,9 @@ export async function getWorkOrderDetail(
               processType: { processName: distProducingStep.processType.processName },
             }
           : null,
+        countedAtDistribution: distProduced?.stepIndex === distributionStep.stepIndex,
         demandQty: wo.quantity,
+        overageStockedQty: wo.overageStockedQty,
         inStockQty: wo.part.stockCount ?? new Prisma.Decimal(0),
         inventoryLocation: wo.part.inventoryLocation ?? null,
         partId: wo.part.partId,

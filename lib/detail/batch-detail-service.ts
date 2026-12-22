@@ -306,7 +306,9 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
               processType: { processName: distProducingStep.processType.processName },
             }
           : null,
+        countedAtDistribution: distProduced?.stepIndex === distributionStep.stepIndex,
         demandQty: totalBatchQty,
+        overageStockedQty: batch.overageStockedQty,
         inStockQty: batch.part.stockCount ?? new Prisma.Decimal(0),
         inventoryLocation: batch.part.inventoryLocation ?? null,
         partId: batch.part.partId,
