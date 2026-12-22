@@ -149,8 +149,8 @@ Integration tests cover uniform batch (passes) and deliberately diverged batch (
 - **Trigger:** Before Phase 9 closes (BUILD_ROADMAP.md numbering).
 - **What's being decided:** How much of the Definition Change Flag system
   (`spec/definition_change_flag_spec.md`) ships in Rev 1:
-  1. **Build per spec:** flag creation from Part, BOM and Routing Template edits, plus
-     Dismiss / Accept Change for WOs and batches.
+  1. **Build per spec:** flag creation from Part, BOM, Routing Template and MaterialSpec
+     (`materialName`, `form`) edits, plus Dismiss / Accept Change for WOs and batches.
   2. **Build a reduced scope:** which parts to keep is part of the decision.
   3. **Defer to Rev 2.**
 - **What's already true:**
@@ -158,7 +158,8 @@ Integration tests cover uniform batch (passes) and deliberately diverged batch (
     is WO Split, which copies open flags to the new WO.
   - **Edit-time dialogs exist in part, but create no flags.** The Part form warns about
     downstream impact, then saves. The Routing Template dialog says open Work Orders "will be
-    flagged for review", but its count is hardcoded to 0. The BOM Editor has no dialog.
+    flagged for review", but its count is hardcoded to 0. The BOM Editor and the
+    MaterialSpec sheet have no such dialog.
   - **Resolution is unbuilt.** The one resolve endpoint is a 501 stub
     (`POST /api/v1/assembly/wos/{id}/dcf/{flagId}/resolve`). Auto-dismiss when a WO is
     cancelled is the only way a flag is resolved.

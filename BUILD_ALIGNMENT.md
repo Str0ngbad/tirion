@@ -60,7 +60,7 @@ artifact match the decision.
   resolve endpoint. The WO panel shows Dismiss / Accept Change only when the Assemble step is
   active, disabled with a hover reason. Other steps and the batch panel list flags without
   buttons. Cancelling a WO auto-dismisses its flags; nothing else resolves them.
-- **Also missing:** Part, BOM and routing edits do not create flags yet. The only code that
+- **Also missing:** Part, BOM, routing and MaterialSpec edits do not create flags yet. The only code that
   writes them is WO split, which copies open flags to the new WO.
 - **Scope:** whether this is built in Rev 1 is open: OPEN_DECISIONS.md OD-11, due before Phase 9
   closes.
