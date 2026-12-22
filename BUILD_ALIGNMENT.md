@@ -368,6 +368,29 @@ fix pattern, and its provenance commit.
 - **Provenance:** 42114e9 reviewer finding R4 [Low] (2026-12-21).
 - **Status:** Owed — fix before phase close.
 
+### Distribution carried count: two gaps *(owner decision needed)*
+
+- **Issue 1, overage to stock twice:** after a Distribution rollback, blocking the reopened
+  step and rolling it back again clears the carried count, so `distribute()` reads the
+  earlier count and sends the overage to stock again (stock 10 instead of 5).
+- **Issue 2, later correction hidden:** with Distribution carrying 30, correcting Machine
+  35 → 28 raises a blocker, but clearing it and distributing completes the WO at 30.
+- **Fix pattern:** none chosen; both follow from the rule in DECISION_LOG Entry 51
+  addendum 2 (F1, F2).
+- **Provenance:** feat/paint-count, reproduced during the build; reviewer [High] on eab27d0
+  (2026-12-22).
+- **Status:** Owed — owner decision.
+
+### Clearing a Paint or Distribution blocker to Started strands the step
+
+- **Issue:** the resolve form offers Ready or Started for every process, but
+  `completePaint` and `distribute()` accept only Ready, so a step cleared to Started has no
+  forward action. The form defaults to the pre-blocker state (Ready).
+- **Fix pattern:** offer only Ready for processes with no Started stage, and enforce it in
+  `resolveCleared`.
+- **Provenance:** fb13a3a reviewer finding [Medium] (2026-12-22); predates that commit.
+- **Status:** Owed — fix before phase close.
+
 ### Paint count confirmation *(resolved)*
 
 - **Was owed:** good/scrap confirmation on Paint completion, and a batch record once counted.

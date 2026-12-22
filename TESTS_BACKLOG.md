@@ -1148,3 +1148,13 @@ When Batch Adjustment lands, add an integration test that:
 3. Verifies batch membership is unaffected on remaining batch members.
 
 For now the rejection is enforced; the test is deferred pending the batch-remove path.
+
+---
+
+## Distribution carried count — two open gaps
+
+Add once the owner decides the behavior (DECISION_LOG Entry 51 addendum 2, "Open"):
+- Roll back Distribution (carries 30 of 35), block it, roll it back again, redistribute:
+  overage must not reach stock twice.
+- Roll back Distribution, correct Machine below demand, clear the blocker, redistribute:
+  the correction must not be hidden by the carried count.

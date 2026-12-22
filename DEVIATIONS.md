@@ -4039,3 +4039,41 @@ Distribution step Blocked with 24; Correct Qty to 25 works. The Return-to-Stock 
 (Complete Distribution step kept) still passes.
 
 ---
+
+## 2026-12-22 — Distribution reads its own count first; rollback cap moves onto Distribution
+
+**Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
+**Spec section:** spec/schema.md
+**Discovered by:** reviewer finding [Medium] on bf398c5; owner decision 2026-12-21 (feat/paint-count prompt)
+**Status:** Resolved (two gaps open — BUILD_ALIGNMENT "Distribution carried count")
+**Commit:** 6993fc2fe539af66ac0fc0b33dc6d16309e700bd
+
+### What was discovered
+
+(1) The standalone rollback cap edited the latest earlier step, including Receive, whose
+count must match its supply order line (35 became 30 while the line stayed at 35).
+(2) `distribute()` ignored Distribution's own count, so a cleared hold (Machine 30,
+Distribution 24) distributed 30. (3) Paint took no count, so counts could not pass through
+it to Distribution (E1).
+
+### Resolution
+
+DECISION_LOG Entry 50 (Q1 superseded) and Entry 51 addendum 2 (F1–F3): Paint counts good
+and scrap like Weld; produced is the latest recorded count at or before Distribution, its
+own count first; a rollback of a Complete Distribution step carries min(latest earlier
+count, demand) on that step and never edits an earlier step. Code in fb13a3a and eab27d0.
+Two gaps in the carried-count rule are open for an owner decision.
+
+### Files affected
+
+lib/paint/service.ts, lib/distribution/{produced,service}.ts, lib/primitives/rollback.ts,
+lib/batching/step-count.ts, lib/detail/{batch,wo}-detail-service.ts, Paint API and UI,
+spec/{schema,process_lens_addendum,operations_lens_spec}.md, DECISION_LOG.md.
+
+### Tests reconciled?
+
+Yes — new tests/integration/paint-count.int.test.ts; assertions that encoded the old cap
+on an earlier step, "Paint writes no record", and the one-click Paint action updated to
+the new rules.
+
+---

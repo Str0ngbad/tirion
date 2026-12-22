@@ -681,6 +681,7 @@ model ProductionBatchStepRecord {
   stock stays there, detached (Entry 51 + addendum F2). The rollback audit entry carries
   the deleted counts and, in `overageDetached`, only stored facts: the carried count,
   demand at rollback, and the latest earlier count. It states no amount sent to stock.
+  Two known gaps in this rule are open: see Entry 51 addendum 2, "Open".
 - Dissolution copies every record onto the surviving WO's step at the same index
   (completedQty/scrapQty, uncapped) before the batch is deleted, recorded in the
   BatchDissolved audit entry. Exception: the Distribution record is skipped when the
