@@ -382,8 +382,19 @@ export async function getWorkOrderDetail(
 
   // DISTRIBUTION process layer
   const distributionStep = wo.steps.find((s) => s.processType.processCode === DISTRIBUTION_CODE);
+  // Same count distribute() uses. Once Complete, a standalone step holds demand, so show
+  // what reached Distribution instead.
+  const distProduced = distributionStep
+    ? deriveProducedCount(
+        { kind: "WorkOrder", steps: wo.steps },
+        distributionStep.stepIndex,
+        { before: distributionStep.state === "Complete" },
+      )
+    : null;
+  // The step whose count is shown; the step before Distribution when nothing is recorded.
   const distProducingStep = distributionStep
-    ? wo.steps
+    ? wo.steps.find((s) => s.stepIndex === distProduced?.stepIndex) ??
+      wo.steps
         .filter((s) => s.stepIndex < distributionStep.stepIndex)
         .sort((a, b) => b.stepIndex - a.stepIndex)[0]
     : null;
@@ -396,14 +407,7 @@ export async function getWorkOrderDetail(
         },
         producingStep: distProducingStep
           ? {
-              // Same count distribute() uses. Once Complete the step holds demand, so show
-              // what reached Distribution.
-              completedQty:
-                deriveProducedCount(
-                  { kind: "WorkOrder", steps: wo.steps },
-                  distributionStep!.stepIndex,
-                  { before: distributionStep!.state === "Complete" },
-                )?.qty ?? null,
+              completedQty: distProduced?.qty ?? null,
               processType: { processName: distProducingStep.processType.processName },
             }
           : null,
