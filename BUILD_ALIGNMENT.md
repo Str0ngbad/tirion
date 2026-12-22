@@ -62,7 +62,9 @@ artifact match the decision.
   buttons. Cancelling a WO auto-dismisses its flags; nothing else resolves them.
 - **Also missing:** Part, BOM and routing edits do not create flags yet. The only code that
   writes them is WO split, which copies open flags to the new WO.
-- **Owed:** the resolve service and endpoint for WOs and batches, then enable the buttons in
+- **Scope:** whether this is built in Rev 1 is open: OPEN_DECISIONS.md OD-11, due before Phase 9
+  closes.
+- **Owed (if built):** the resolve service and endpoint for WOs and batches, then enable the buttons in
   `panel-definition-flags.tsx`. The stub cites `DCF_SEAMS.md`, which does not exist; drop that
   reference when it is replaced.
 - **Provenance:** reviewer R2 on 11be6bd; owner decision 2026-12-22.
