@@ -4,11 +4,10 @@
  * The batch's physical output per step is recorded state; members keep demand.
  *   - Each counting lens's batch completion records the real count (35 good for 30
  *     demand) while member completedQty stays demand.
- *   - Paint records nothing (owed: DECISION_LOG Entry 50).
  *   - A batch shortfall hold records the partial; member steps stay null.
  *   - Routing Rollback deletes records at and after the target step index.
  *   - Correct Completed Qty reads "previous" from, and writes to, the record.
- *   - getLatestCountedBatchStep returns the highest counted step (Paint skipped).
+ *   - getLatestCountedBatchStep returns the highest counted step.
  *   - Distribution derives batch produced from the record: overage reaches stock.
  */
 
@@ -73,6 +72,7 @@ describe.skipIf(!process.env.TIRION_TEST_DB)("batch step count record", () => {
     { lens: "Weld", code: "WELD", partType: "Part", complete: (id, u) => completeWeld(id, D(35), D(2), u), expectScrap: "2" },
     { lens: "Assembly", code: "ASSEMBLE", partType: "Assembly", complete: (id, u) => completeAssembly(id, D(35), D(2), u), expectScrap: "2" },
     { lens: "3D Print", code: "PRINT_3D", partType: "Part", complete: (id, u) => completePrint3D(id, D(35), D(2), u), expectScrap: "2" },
+    { lens: "Paint", code: "PAINT", partType: "Part", complete: (id, u) => completePaint(id, D(35), D(2), u), expectScrap: "2" },
     { lens: "Blacken", code: "BLACKEN", partType: "Part", complete: (id, u) => receiveFromBlackener(id, D(35), u), expectScrap: "0" },
   ];
 
@@ -81,7 +81,8 @@ describe.skipIf(!process.env.TIRION_TEST_DB)("batch step count record", () => {
       const { wo1, wo2, batch } = await makeBatch({
         partType: c.partType,
         processCodes: [c.code, "DISTRIBUTION"],
-        stepStates: { [c.code]: { state: "Started" } },
+        // Paint is single-stage (Ready → Complete); the others complete from Started.
+        stepStates: { [c.code]: { state: c.code === "PAINT" ? "Ready" : "Started" } },
       });
 
       await c.complete(wo1.workOrderId, adminUserId);
@@ -133,22 +134,20 @@ describe.skipIf(!process.env.TIRION_TEST_DB)("batch step count record", () => {
     expect(members.every((m) => m.status === "Complete")).toBe(true);
   });
 
-  test("Paint batch completion writes no record; latest counted step skips Paint", async () => {
+  test("Paint batch completion writes a record; latest counted step is Paint", async () => {
     const { wo1, batch } = await makeBatch({
       processCodes: ["MACHINE", "PAINT", "DISTRIBUTION"],
       stepStates: { MACHINE: { state: "Started" } },
     });
     await completeMachining(wo1.workOrderId, D(35), D(1), adminUserId);
-    await completePaint(wo1.workOrderId, adminUserId);
+    await completePaint(wo1.workOrderId, D(33), D(2), adminUserId);
 
     const paint = await stepOf(wo1.workOrderId, "PAINT");
     expect(paint.state).toBe("Complete");
-    expect(await getBatchStepCount(prisma, batch.batchId, paint.stepIndex)).toBeNull();
-
-    const machine = await stepOf(wo1.workOrderId, "MACHINE");
     const latest = await getLatestCountedBatchStep(prisma, batch.batchId);
-    expect(latest?.stepIndex).toBe(machine.stepIndex);
-    expect(latest?.goodQty.toString()).toBe("35");
+    expect(latest?.stepIndex).toBe(paint.stepIndex);
+    expect(latest?.goodQty.toString()).toBe("33");
+    expect(latest?.scrapQty.toString()).toBe("2");
   });
 
   // ─── Shortfall hold ──────────────────────────────────────────────────────────

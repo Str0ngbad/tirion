@@ -29,7 +29,10 @@ export type PaintRow = {
   nextProcess: string | null;
   projectNumbers: string[];
   projectColors: Record<string, string | null>;
-  quantity: Decimal;
+  quantity: Decimal; // effective planned quantity (display)
+  demandQty: Decimal; // completion below this is a shortfall
+  stepCompletedQty: Decimal | null; // held partial, if any
+  stepScrapQty: Decimal | null;
   priority: number | null;
   dueDate: Date | null;
   paintStepId: number;

@@ -11,6 +11,7 @@ export async function GET(_request: NextRequest) {
       inStockQty: row.inStockQty.toString(),
       totalProduced: row.totalProduced.toString(),
       demandQty: row.demandQty.toString(),
+      overageStockedQty: row.overageStockedQty.toString(),
       dueDate: row.dueDate?.toISOString() ?? null,
     }));
 

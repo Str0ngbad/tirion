@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
 import { transitionWorkOrdersToOpen } from "@/lib/work-orders/step-completion";
 import { deriveBatchDemand } from "@/lib/work-orders/priority";
+import { moveOverageStockedToBatch } from "@/lib/batching/step-count";
 import {
   BatchNotFoundError,
   BatchWOPartMismatchError,
@@ -415,6 +416,7 @@ export async function confirmDraft(
             data: { batchId: batch.batchId },
           });
           await transitionWorkOrdersToOpen(tx, workOrderIds);
+          const overageMoved = await moveOverageStockedToBatch(tx, batch.batchId, workOrderIds);
           await tx.auditLog.create({
             data: {
               entityType: "ProductionBatch",
@@ -425,6 +427,7 @@ export async function confirmDraft(
               newValue: {
                 workOrderIds,
                 totalQuantity: totalDemand.toFixed(),
+                ...(overageMoved.length > 0 ? { overageStockedQtyMoved: overageMoved } : {}),
               },
             },
           });
@@ -485,6 +488,7 @@ export async function confirmDraft(
             data: { batchId: targetBatchId },
           });
           await transitionWorkOrdersToOpen(tx, workOrderIds);
+          const overageMoved = await moveOverageStockedToBatch(tx, targetBatchId, workOrderIds);
           await tx.auditLog.create({
             data: {
               entityType: "ProductionBatch",
@@ -495,6 +499,7 @@ export async function confirmDraft(
               newValue: {
                 addedWorkOrderIds: workOrderIds,
                 newTotalQuantity: newTotal.toFixed(),
+                ...(overageMoved.length > 0 ? { overageStockedQtyMoved: overageMoved } : {}),
               },
             },
           });
@@ -574,6 +579,7 @@ export async function confirmDraft(
             data: { batchId: batch.batchId },
           });
           await transitionWorkOrdersToOpen(tx, workOrderIds);
+          const overageMoved = await moveOverageStockedToBatch(tx, batch.batchId, [targetWorkOrderId, ...workOrderIds]);
           await tx.auditLog.create({
             data: {
               entityType: "ProductionBatch",
@@ -583,6 +589,7 @@ export async function confirmDraft(
               timestamp: now,
               newValue: {
                 mergedFromOpenWoId: targetWorkOrderId,
+                ...(overageMoved.length > 0 ? { overageStockedQtyMoved: overageMoved } : {}),
                 addedWorkOrderIds: workOrderIds,
                 totalQuantity: newTotal.toFixed(),
               },

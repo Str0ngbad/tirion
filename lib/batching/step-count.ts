@@ -43,8 +43,8 @@ export async function getBatchStepCount(
 }
 
 /**
- * The highest-index step that has a recorded count (Paint, Purchase and Receive write
- * none, so they are skipped naturally), or null if the batch has no count yet.
+ * The highest-index step that has a recorded count (Purchase and Receive write none, so
+ * they are skipped naturally), or null if the batch has no count yet.
  * beforeStepIndex restricts to steps strictly before that index.
  */
 export async function getLatestCountedBatchStep(
@@ -133,18 +133,6 @@ export async function getBatchStepCountsForBatches(
   return out;
 }
 
-/** Pure counterpart of getLatestCountedBatchStep over counts already loaded in bulk. */
-export function latestCountedBefore(
-  counts: Map<number, BatchStepCount> | undefined,
-  beforeStepIndex: number,
-): BatchStepCount | null {
-  let best: BatchStepCount | null = null;
-  for (const c of counts?.values() ?? []) {
-    if (c.stepIndex < beforeStepIndex && (best === null || c.stepIndex > best.stepIndex)) best = c;
-  }
-  return best;
-}
-
 export type BatchCountTransfer = {
   workOrderStepId: number;
   stepIndex: number;
@@ -161,21 +149,36 @@ export type BatchCountTransfer = {
  * becomes overage at Distribution. This also carries a held partial (the Blocked step's
  * record) and a below-demand count left by Correct Qty on an earlier step
  * (consultant decision D2, 2026-12-21). The Distribution step's record is skipped only
- * when the survivor's Distribution step is Complete — it keeps its own value (demand);
- * a Blocked Distribution step (held partial) receives the record as R1 requires (E3,
- * narrowed). Returns the transfers for the BatchDissolved audit payload.
+ * when the survivor's Distribution step is Complete — it keeps its own value (demand).
+ * In any other state it receives the record (E3, narrowed): Blocked (held partial, as R1
+ * requires) or Ready (a cleared hold).
+ *
+ * The batch's overageStockedQty is added to the survivor's own, so a later distribute()
+ * does not send that overage to stock again (Entry 52).
+ *
+ * Returns both transfers, keyed for the BatchDissolved audit payload.
  */
 export async function transferBatchCountsToSurvivor(
   tx: Prisma.TransactionClient,
   batchId: number,
   survivorWoId: number,
-): Promise<BatchCountTransfer[]> {
+): Promise<{ batchCountsTransferred: BatchCountTransfer[]; overageStockedQtyTransferred: string }> {
+  const { overageStockedQty } = await tx.productionBatch.findUniqueOrThrow({
+    where: { batchId },
+    select: { overageStockedQty: true },
+  });
+  if (overageStockedQty.gt(0)) {
+    await tx.workOrder.update({
+      where: { workOrderId: survivorWoId },
+      data: { overageStockedQty: { increment: overageStockedQty } },
+    });
+  }
+
   const records = await tx.productionBatchStepRecord.findMany({
     where: { batchId },
     orderBy: { stepIndex: "asc" },
     select: { stepIndex: true, goodQty: true, scrapQty: true, processType: { select: { processCode: true } } },
   });
-  if (records.length === 0) return [];
   const steps = await tx.workOrderStep.findMany({
     where: { workOrderId: survivorWoId, stepIndex: { in: records.map((r) => r.stepIndex) } },
     select: { workOrderStepId: true, stepIndex: true, completedQty: true, state: true },
@@ -198,27 +201,39 @@ export async function transferBatchCountsToSurvivor(
       scrapQty: r.scrapQty.toString(),
     });
   }
-  return transfers;
+  return { batchCountsTransferred: transfers, overageStockedQtyTransferred: overageStockedQty.toString() };
 }
 
+export type OverageMove = { workOrderId: number; overageStockedQty: string };
+
 /**
- * Routing Rollback of a Complete Distribution step (owner decision 2026-12-21,
- * DECISION_LOG Entry 51): overage already sent to stock stays there, detached from the
- * batch, so the latest counted step before Distribution is capped at the batch's current
- * demand — a redistribute then sends nothing more to stock. Returns the before/after
- * count when a cap was applied, else null (no record, or count already ≤ demand).
+ * WOs joining or forming a batch: moves each WO's overageStockedQty to the batch and zeroes
+ * the WO's, so the batch does not send that overage again and a later dissolution (which
+ * adds the batch's value to the survivor) does not count it twice (Entry 52 addendum).
+ * Returns the moves for the batch's audit entry; empty when no WO has any.
  */
-export async function capLatestCountedBefore(
+export async function moveOverageStockedToBatch(
   tx: Prisma.TransactionClient,
   batchId: number,
-  beforeStepIndex: number,
-  cap: Prisma.Decimal,
-): Promise<{ stepIndex: number; countBefore: Prisma.Decimal; countAfter: Prisma.Decimal } | null> {
-  const latest = await getLatestCountedBatchStep(tx, batchId, { beforeStepIndex });
-  if (!latest || latest.goodQty.lte(cap)) return null;
-  await tx.productionBatchStepRecord.update({
-    where: { batchId_stepIndex: { batchId, stepIndex: latest.stepIndex } },
-    data: { goodQty: cap },
+  workOrderIds: readonly number[],
+): Promise<OverageMove[]> {
+  const wos = await tx.workOrder.findMany({
+    where: { workOrderId: { in: [...workOrderIds] }, overageStockedQty: { gt: 0 } },
+    select: { workOrderId: true, overageStockedQty: true },
+    orderBy: { workOrderId: "asc" },
   });
-  return { stepIndex: latest.stepIndex, countBefore: latest.goodQty, countAfter: cap };
+  if (wos.length === 0) return [];
+  await tx.productionBatch.update({
+    where: { batchId },
+    data: {
+      overageStockedQty: {
+        increment: wos.reduce((sum, w) => sum.add(w.overageStockedQty), new Prisma.Decimal(0)),
+      },
+    },
+  });
+  await tx.workOrder.updateMany({
+    where: { workOrderId: { in: wos.map((w) => w.workOrderId) } },
+    data: { overageStockedQty: 0 },
+  });
+  return wos.map((w) => ({ workOrderId: w.workOrderId, overageStockedQty: w.overageStockedQty.toString() }));
 }

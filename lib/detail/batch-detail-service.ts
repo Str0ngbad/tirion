@@ -15,7 +15,8 @@ import { buildPaintProcess } from "./process-builders/paint";
 import { buildPrint3DProcess } from "./process-builders/print-3d";
 import { buildDistributionProcess } from "./process-builders/distribution";
 import { fetchMachineHistory } from "@/lib/queries/machine-history";
-import { getBatchStepCountsForBatches, latestCountedBefore } from "@/lib/batching/step-count";
+import { getBatchStepCountsForBatches } from "@/lib/batching/step-count";
+import { deriveProducedCount } from "@/lib/distribution/produced";
 import type { BatchDetail, DetailRoutingStep } from "./types";
 import { Prisma } from "@prisma/client";
 import { deriveBatchPriority, deriveBatchDueDate, deriveBatchDemand } from "@/lib/work-orders/priority";
@@ -272,8 +273,19 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
 
   // DISTRIBUTION process layer — use first member's distribution step
   const distributionStep = first.steps.find((s) => s.processType.processCode === DISTRIBUTION_CODE);
+  // Same count distribute() uses. Once Complete, a standalone step holds demand, so show
+  // what reached Distribution instead.
+  const distProduced = distributionStep
+    ? deriveProducedCount(
+        { kind: "Batch", counts, members: batch.memberWOs.filter((m) => m.status !== "Cancelled") },
+        distributionStep.stepIndex,
+        { before: distributionStep.state === "Complete" },
+      )
+    : null;
+  // The step whose count is shown; the step before Distribution when nothing is recorded.
   const distProducingStep = distributionStep
-    ? first.steps
+    ? first.steps.find((s) => s.stepIndex === distProduced?.stepIndex) ??
+      first.steps
         .filter((s) => s.stepIndex < distributionStep.stepIndex)
         .sort((a, b) => b.stepIndex - a.stepIndex)[0]
     : null;
@@ -290,14 +302,13 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
         },
         producingStep: distProducingStep
           ? {
-              completedQty:
-                latestCountedBefore(counts, distributionStep!.stepIndex)?.goodQty ??
-                distProducingStep.completedQty ??
-                null,
+              completedQty: distProduced?.qty ?? null,
               processType: { processName: distProducingStep.processType.processName },
             }
           : null,
+        countedAtDistribution: distProduced?.stepIndex === distributionStep.stepIndex,
         demandQty: totalBatchQty,
+        overageStockedQty: batch.overageStockedQty,
         inStockQty: batch.part.stockCount ?? new Prisma.Decimal(0),
         inventoryLocation: batch.part.inventoryLocation ?? null,
         partId: batch.part.partId,

@@ -15,6 +15,7 @@ export type DistributionRowWire = {
   inStockQty: string;      // Decimal serialized
   totalProduced: string;   // Decimal serialized
   demandQty: string;       // Decimal serialized
+  overageStockedQty: string; // Decimal serialized
   priority: number | null;
   dueDate: string | null;
   projectNumbers: string[];

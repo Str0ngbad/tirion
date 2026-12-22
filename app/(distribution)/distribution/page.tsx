@@ -60,6 +60,7 @@ function DistributeDialog({
 }) {
   const derivedProduced = parseFloat(row.totalProduced);
   const demand = parseFloat(row.demandQty);
+  const alreadyStocked = parseFloat(row.overageStockedQty);
 
   const [producedInput, setProducedInput] = React.useState(derivedProduced.toString());
   const [note, setNote] = React.useState("");
@@ -70,7 +71,7 @@ function DistributeDialog({
   const isEdited = !isNaN(confirmedQty) && confirmedQty !== derivedProduced;
   const isValid = !isNaN(confirmedQty) && confirmedQty > 0;
   const noteRequired = isEdited && note.trim().length === 0;
-  const remainder = isValid ? Math.max(0, confirmedQty - demand) : 0;
+  const remainder = isValid ? Math.max(0, confirmedQty - demand - alreadyStocked) : 0;
   const isShortfall = isValid && confirmedQty < demand;
   const shortfallNoteRequired = isShortfall && shortfallNote.trim().length === 0;
   const canSubmit = isValid && !noteRequired && !shortfallNoteRequired;
@@ -129,6 +130,12 @@ function DistributeDialog({
               <span className="text-muted-foreground">Demand</span>
               <span className="font-mono tabular-nums">{demand}</span>
             </div>
+            {alreadyStocked > 0 && (
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Overage already in stock</span>
+                <span className="font-mono tabular-nums">{alreadyStocked}</span>
+              </div>
+            )}
             {remainder > 0 && (
               <div className="flex justify-between border-t border-border/40 pt-1.5 mt-0.5">
                 <span className="text-muted-foreground">Remainder to stock</span>

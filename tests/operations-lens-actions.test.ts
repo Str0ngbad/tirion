@@ -14,7 +14,6 @@ type ProcessCode = "MACH" | "3DPRINT" | "ASSEMBLE" | "WELD" | "PAINT" | "BLACKEN
 type ActionKind =
   | { kind: "start" }
   | { kind: "complete-dialog" }
-  | { kind: "paint-complete" }
   | { kind: "send-dialog" }
   | { kind: "receive-dialog" }
   | { kind: "link"; href: string }
@@ -28,7 +27,7 @@ function dispatchAction(processCode: ProcessCode, state: StepState): ActionKind 
   if (processCode === "RECEIVE") return { kind: "link", href: "/receiving" };
 
   if (processCode === "PAINT") {
-    return state === "Ready" ? { kind: "paint-complete" } : { kind: "none" };
+    return state === "Ready" ? { kind: "complete-dialog" } : { kind: "none" };
   }
 
   if (processCode === "BLACKEN") {
@@ -64,8 +63,8 @@ describe("dispatchAction — processCode × state → action", () => {
     });
   }
 
-  it("PAINT Ready → paint-complete (no dialog)", () => {
-    expect(dispatchAction("PAINT", "Ready")).toEqual({ kind: "paint-complete" });
+  it("PAINT Ready → complete-dialog (good/scrap count, no Start)", () => {
+    expect(dispatchAction("PAINT", "Ready")).toEqual({ kind: "complete-dialog" });
   });
   it("PAINT Started → none (PAINT has no Started state in practice)", () => {
     expect(dispatchAction("PAINT", "Started")).toEqual({ kind: "none" });

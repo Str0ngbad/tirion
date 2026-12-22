@@ -1,5 +1,8 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
+import { getBatchStepCountsForBatches, recordBatchStepCount } from "@/lib/batching/step-count";
+import { holdStepWithShortfall } from "@/lib/blockers/service";
+import { ShortfallNoteRequiredError } from "@/lib/errors/blocker-errors";
 import { deriveBatchPriority, deriveBatchDueDate } from "@/lib/work-orders/priority";
 import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
 import { effectivePlanned } from "@/lib/work-orders/planned-quantity";
@@ -84,6 +87,9 @@ export async function getPaintViewData(): Promise<PaintRow[]> {
     }
   }
 
+  // Batch held partials live in ProductionBatchStepRecord, not on member steps.
+  const batchCounts = await getBatchStepCountsForBatches(prisma, [...batchGroups.keys()]);
+
   for (const [batchId, members] of batchGroups) {
     const first = members[0]!;
     const paintStep = first.steps.find((s) => s.processType.processCode === PAINT_CODE);
@@ -109,6 +115,9 @@ export async function getPaintViewData(): Promise<PaintRow[]> {
       projectNumbers: [...new Set(members.map((m) => m.project.projectNumber))],
       projectColors: Object.fromEntries(members.map((m) => [m.project.projectNumber, m.project.color ?? null])),
       quantity: effectivePlanned(first, first.batch ?? null),
+      demandQty: totalQty,
+      stepCompletedQty: batchCounts.get(batchId)?.get(paintStep.stepIndex)?.goodQty ?? null,
+      stepScrapQty: batchCounts.get(batchId)?.get(paintStep.stepIndex)?.scrapQty ?? null,
       priority,
       dueDate,
       paintStepId: paintStep.workOrderStepId,
@@ -146,6 +155,9 @@ export async function getPaintViewData(): Promise<PaintRow[]> {
       projectNumbers: [wo.project.projectNumber],
       projectColors: { [wo.project.projectNumber]: wo.project.color ?? null },
       quantity: effectivePlanned(wo, null),
+      demandQty: wo.quantity,
+      stepCompletedQty: paintStep.completedQty ?? null,
+      stepScrapQty: paintStep.scrapQty ?? null,
       priority: wo.priority !== null ? Number(wo.priority) : null,
       dueDate: wo.dueDate,
       paintStepId: paintStep.workOrderStepId,
@@ -199,12 +211,18 @@ function deriveMaterialEta(wo: WOWithAllocations): Date | null {
 
 // ─── completePaint ────────────────────────────────────────────────────────────
 
-// Transitions Paint step Ready → Complete in a single action. No qty, no scrap.
-// completeStepAndAdvance does not enforce Started precondition, so Ready works directly.
-// Batch: all member Paint steps. ONE batch-scoped audit entry.
+// Single-stage: Ready → Complete with a good/scrap count (no Started precondition).
+// Same count rules as completeWeld:
+// completedQty >= demand → Complete via completeStepAndAdvance (HR7).
+// completedQty < demand → step held Blocked with the partial (DECISION_LOG Entry 23).
+// Batch: per-member completedQty = member.quantity, scrap on the lead member only; the
+// batch's physical count goes to ProductionBatchStepRecord. ONE batch-scoped audit entry.
 export async function completePaint(
   workOrderId: number,
-  actingUserId: number
+  completedQty: Prisma.Decimal,
+  scrapQty: Prisma.Decimal,
+  actingUserId: number,
+  shortfallOpts?: { shortfallNote: string; shortfallCategory?: "Local" | "Escalated" },
 ): Promise<void> {
   const wo = await prisma.workOrder.findUnique({
     where: { workOrderId },
@@ -240,30 +258,60 @@ export async function completePaint(
       })
     : [wo as typeof wo];
 
+  const totalDemand = isBatch
+    ? members.reduce((sum, m) => sum.add(m.quantity), new Prisma.Decimal(0))
+    : wo.quantity;
+
+  if (completedQty.lt(totalDemand)) {
+    if (!shortfallOpts?.shortfallNote) throw new ShortfallNoteRequiredError();
+    const leadMember = isBatch ? members[0]! : wo;
+    const leadStep = leadMember.steps.find((s) => s.processType.processCode === PAINT_CODE)!;
+    await prisma.$transaction(async (tx) => {
+      await holdStepWithShortfall(tx, {
+        entityType: isBatch ? "Batch" : "WorkOrder",
+        entityId: isBatch ? wo.batchId! : workOrderId,
+        leadStepId: leadStep.workOrderStepId,
+        goodQty: completedQty,
+        scrapQty,
+        note: shortfallOpts.shortfallNote,
+        category: shortfallOpts.shortfallCategory,
+        userId: actingUserId,
+      });
+    }, { timeout: 30_000 });
+    return;
+  }
+
   const paintCompletedAction = await prisma.auditAction.findUniqueOrThrow({
     where: { actionName: "PaintCompleted" },
   });
 
   await prisma.$transaction(async (tx) => {
-    for (const member of members) {
-      const memberStep = member.steps.find((s) => s.processType.processCode === PAINT_CODE);
-      if (!memberStep || TERMINAL_STEP_STATES.has(memberStep.state)) continue;
-
-      await completeStepAndAdvance(tx, {
-        workOrderStepId: memberStep.workOrderStepId,
-        completedQty: member.quantity,
-        scrapQty: null,
-        clearSubStatus: false,
-        actingUserId,
-      });
-    }
-
     if (isBatch) {
-      // OWED (DECISION_LOG Entry 50; BUILD_ALIGNMENT "Paint count confirmation"): Paint
-      // takes no count yet, so a batch Paint completion writes no ProductionBatchStepRecord
-      // and getLatestCountedBatchStep skips it. Paint is countable (owner, 2026-12-21):
-      // once StepQuantityDialog lands here, record the counted good/scrap via
-      // recordBatchStepCount in this transaction, like the other lenses.
+      for (let i = 0; i < members.length; i++) {
+        const member = members[i]!;
+        const memberStep = member.steps.find((s) => s.processType.processCode === PAINT_CODE);
+        if (!memberStep || TERMINAL_STEP_STATES.has(memberStep.state)) continue;
+
+        await completeStepAndAdvance(tx, {
+          workOrderStepId: memberStep.workOrderStepId,
+          completedQty: member.quantity,
+          scrapQty: i === 0 ? scrapQty : null,
+          clearSubStatus: true,
+          actingUserId,
+        });
+      }
+
+      const leadStep = members[0]!.steps.find((s) => s.processType.processCode === PAINT_CODE)!;
+      // The batch's physical output (members above are credited their demand).
+      await recordBatchStepCount(tx, {
+        batchId: wo.batchId!,
+        stepIndex: paintStep.stepIndex,
+        processTypeId: paintStep.processTypeId,
+        goodQty: completedQty,
+        scrapQty,
+        userId: actingUserId,
+      });
+
       await tx.auditLog.create({
         data: {
           entityType: "ProductionBatch",
@@ -271,10 +319,24 @@ export async function completePaint(
           auditActionId: paintCompletedAction.auditActionId,
           changedByUserId: actingUserId,
           previousValue: { state: "Ready" },
-          newValue: { state: "Complete", memberCount: members.length },
+          newValue: {
+            state: "Complete",
+            completedQty: completedQty.toString(),
+            scrapQty: scrapQty.toString(),
+            memberCount: members.length,
+            leadStepId: leadStep.workOrderStepId,
+          },
         },
       });
     } else {
+      await completeStepAndAdvance(tx, {
+        workOrderStepId: paintStep.workOrderStepId,
+        completedQty,
+        scrapQty,
+        clearSubStatus: true,
+        actingUserId,
+      });
+
       await tx.auditLog.create({
         data: {
           entityType: "WorkOrderStep",
@@ -282,11 +344,13 @@ export async function completePaint(
           auditActionId: paintCompletedAction.auditActionId,
           changedByUserId: actingUserId,
           previousValue: { state: "Ready" },
-          newValue: { state: "Complete" },
+          newValue: {
+            state: "Complete",
+            completedQty: completedQty.toString(),
+            scrapQty: scrapQty.toString(),
+          },
         },
       });
     }
   }, { timeout: 30_000 });
 }
-
-

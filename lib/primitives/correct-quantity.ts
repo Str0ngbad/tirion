@@ -157,7 +157,7 @@ export async function correctCompletedQtyInTx(
 
   // ─── 4. Previous recorded quantities (must exist) ────────────────────────────
   // Batch: the batch's recorded count at this step. A step with no record (Purchase,
-  // Receive, Paint, or a batch completed before counts were recorded) falls back to the
+  // Receive, or a batch step completed before counts were recorded) falls back to the
   // sum of members' credited completedQty; the correction then records a count.
 
   let prevGoodQty: Prisma.Decimal | null;

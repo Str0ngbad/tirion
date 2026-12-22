@@ -34,7 +34,8 @@ Phase 9 wires a checklist rather than re-deriving each lens cold.
 
 - **blockPaint, operator-initiated** ✅ WIRED (WS3 Prompt 3a): Block button added to Paint
   lens in Ready state (paint has no Start step); calls shared `BlockDialog` → `POST /api/v1/blockers`.
-  `blockPaint` and per-lens `/block` route deleted; `requirePaintBlocker` retained for future shortfall.
+  `blockPaint` and per-lens `/block` route deleted.
+- **shortfall** ✅ WIRED (feat/paint-count): `completePaint` below demand calls `holdStepWithShortfall`.
 - **candidacy filter** ✅ WIRED (WS3 Prompt 3a): `Blocked` added to `PIPELINE_STEP_STATES`.
 
 ---

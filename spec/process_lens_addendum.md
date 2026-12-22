@@ -40,18 +40,27 @@ to the next state.
 
 ## Paint Lens
 
-**Nature:** Single-stage internal process — mark done when complete.
+**Nature:** Single-stage internal process, counted on completion. Paint operators do not
+use the tool; completion is entered from the Operations Lens, like Weld. The `/paint`
+page offers the same completion.
 
 **State flow:**
 ```
 Ready → Complete
 ```
 
-- **Ready → Complete:** One action — "Mark Done". No qty, no cycle. No scrap.
+- **Ready → Complete:** One action, "Complete", which opens the shared
+  `StepQuantityDialog` (good qty, scrap qty), as for Weld. There is no Started stage.
+  _Amended 2026-12-21 (owner; DECISION_LOG Entry 50): previously no qty and no scrap._
+- **Good ≥ demand:** the step completes. A standalone WO's step stores the real count. On
+  a batch, members are credited their demand and the batch's count is recorded in
+  `ProductionBatchStepRecord`; scrap goes on the lead member's step and the record.
+- **Good < demand:** the step is held Blocked with the partial count and a shortfall
+  blocker; a note is required (DECISION_LOG Entry 23). Same for standalone and batch.
 - **Raw Material column:** Not applicable (no stock consumed).
 
-**Card/grid shape:** Minimal status region — single "Mark Done" button when Ready;
-"Complete" badge when done.
+**Card/grid shape:** Minimal status region — single completion button when Ready
+(opens the count dialog); "Resolve…" when Blocked.
 
 ---
 

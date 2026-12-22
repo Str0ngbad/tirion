@@ -229,6 +229,11 @@ model WorkOrder {
   // Planner overage target for standalone WOs. null = use WO demand (quantity).
   // Batched WOs use ProductionBatch.plannedQuantity instead.
   plannedQuantity             Decimal?
+  /// Cumulative overage distribute() has sent to Part.stockCount for this WO while standalone
+  /// (plus any carried over from a dissolved batch). Reset to 0 only by a rollback to
+  /// Purchase or Receive (fresh material); moved to the batch when the WO joins one. Stock is never
+  /// decremented (DECISION_LOG Entries 51, 52). distribute() sends only what exceeds demand + this.
+  overageStockedQty           Decimal   @default(0)
   stockFulfillmentReviewedAt  DateTime? // stamped when WO has a Stock Fulfillment decision recorded
   bomPath                     String[]  // leaf-first ancestry chain: "{partNumber} {partName}" per ancestor. Index 0 = immediate parent, last = top-level ref. Empty for top-level WOs.
   createdAt                   DateTime  @default(now())
@@ -296,6 +301,11 @@ model ProductionBatch {
   /// UNUSED for demand — derived on read via deriveBatchDemand (sum of non-Cancelled member quantities; Entry 30); column still written by batching service. Drop in Rev 2.
   totalQuantity     Decimal       // sum of member WO quantities
   plannedQuantity   Decimal?      // planner overage target; null = use totalQuantity
+  /// Cumulative overage distribute() has sent to Part.stockCount for this batch. Reset to 0
+  /// only by a rollback to Purchase or Receive (fresh material). Stock is never decremented
+  /// (DECISION_LOG Entries 51, 52). Receives the value of each WO that joins; added to the survivor
+  /// WO's overageStockedQty on dissolution.
+  overageStockedQty Decimal       @default(0)
   /// UNUSED — derived on read via deriveBatchPriority (most urgent member); drop in Rev 2.
   priority          Int?
   /// UNUSED — derived on read via deriveBatchDueDate (earliest member due date); drop in Rev 2.
@@ -317,7 +327,7 @@ model ProductionBatch {
 /// member is credited its own quantity), so the real batch count (e.g. 35 good for
 /// 30 demand) has nowhere else to live. One row per batch step, upserted on every
 /// count change; history stays in AuditLog. Read only via lib/batching/step-count.ts.
-/// Not written for Paint (no count entered yet), Purchase or Receive.
+/// Not written for Purchase or Receive.
 model ProductionBatchStepRecord {
   recordId         Int      @id @default(autoincrement())
   batchId          Int

@@ -3884,6 +3884,8 @@ batch tests updated to assert the record instead of the lead member's step.
 
 ## 2026-12-21 — Distribution rollback caps batch count at demand; overage stays in stock
 
+> **Cap superseded by feat/paint-count (Entry 51 addendum F2, 2026-12-22):** a rollback no longer caps an earlier step; Entry 52 replaced the carried count that followed with a stored `overageStockedQty`.
+>
 > **Partly superseded by 4211038 (Entry 51 addendum D3):** the cap now applies whenever a rollback reopens a Complete Distribution step, not only when Distribution is the target; "rolling back to an earlier step is unchanged" below no longer holds.
 
 **Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
@@ -3922,6 +3924,8 @@ rollback-past-Distribution cases).
 
 ## 2026-12-21 — Dissolution copies all batch counts; cap on any Distribution reopen
 
+> **D3 superseded by feat/paint-count (Entry 51 addendum F2, 2026-12-22).**
+>
 > **Partly superseded by dacbe71 (Entry 51 addendum E2, E3):** dissolution no longer copies the Distribution record onto a Complete Distribution step (E3, as narrowed in c1d51f1), and the rollback audit no longer states an amount sent to stock (E2 replaces D1).
 
 **Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
@@ -3961,6 +3965,8 @@ Return-to-Stock / Skip-and-Fulfill including uncapped 35, D3 Paint rollback).
 
 ## 2026-12-21 — Rollback overage audit states stored facts only; Distribution record kept
 
+> **E1 resolved and E2 payload fields replaced by feat/paint-count (Entry 51 addendum F2, F3, 2026-12-22).**
+>
 > **Partly superseded by c1d51f1 (E3 narrowed):** the Distribution record is skipped only when the survivor's Distribution step is Complete; otherwise (Blocked or Ready) it is copied.
 
 **Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
@@ -4018,8 +4024,8 @@ and Correct Qty failed with `CorrectQtyStepNoRecordedQtyError` — a regression 
 ### Resolution
 
 E3 narrowed: the Distribution record is skipped only when the survivor's Distribution
-step is Complete (it keeps its own value, demand); a Blocked Distribution step receives
-the record. Entry 51 addendum E3 line and spec/schema.md updated.
+step is Complete (it keeps its own value, demand); in any other state, Blocked (held
+partial) or Ready (cleared hold), it receives the record. Entry 51 addendum E3 line and spec/schema.md updated.
 
 ### Files affected
 
@@ -4031,5 +4037,80 @@ tests/integration/batch-step-count-review.int.test.ts.
 Yes — new test: batch distributed 24 for 30 and held, member cancelled → survivor's
 Distribution step Blocked with 24; Correct Qty to 25 works. The Return-to-Stock test
 (Complete Distribution step kept) still passes.
+
+---
+
+## 2026-12-22 — Distribution reads its own count first; rollback cap moves onto Distribution
+
+**Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
+**Spec section:** spec/schema.md
+**Discovered by:** reviewer finding [Medium] on bf398c5; owner decision 2026-12-21 (feat/paint-count prompt)
+**Status:** Resolved (carried count replaced by `overageStockedQty`, DECISION_LOG Entry 52)
+**Commit:** 6993fc2fe539af66ac0fc0b33dc6d16309e700bd
+
+### What was discovered
+
+(1) The standalone rollback cap edited the latest earlier step, including Receive, whose
+count must match its supply order line (35 became 30 while the line stayed at 35).
+(2) `distribute()` ignored Distribution's own count, so a cleared hold (Machine 30,
+Distribution 24) distributed 30. (3) Paint took no count, so counts could not pass through
+it to Distribution (E1).
+
+### Resolution
+
+DECISION_LOG Entry 50 (Q1 superseded) and Entry 51 addendum 2 (F1–F3): Paint counts good
+and scrap like Weld; produced is the latest recorded count at or before Distribution, its
+own count first; a rollback of a Complete Distribution step carries min(latest earlier
+count, demand) on that step and never edits an earlier step. Code in fb13a3a and eab27d0.
+The carried count left two gaps; Entry 52 replaced it with a stored `overageStockedQty`.
+
+### Files affected
+
+lib/paint/service.ts, lib/distribution/{produced,service}.ts, lib/primitives/rollback.ts,
+lib/batching/step-count.ts, lib/detail/{batch,wo}-detail-service.ts, Paint API and UI,
+spec/{schema,process_lens_addendum,operations_lens_spec}.md, DECISION_LOG.md.
+
+### Tests reconciled?
+
+Yes — new tests/integration/paint-count.int.test.ts; assertions that encoded the old cap
+on an earlier step, "Paint writes no record", and the one-click Paint action updated to
+the new rules.
+
+---
+
+## 2026-12-22 — overage sent to stock stored as overageStockedQty; replaces the carried count
+
+**Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
+**Spec section:** spec/schema.md
+**Discovered by:** build of feat/paint-count (both gaps reproduced); reviewer [High] on eab27d0; owner decision 2026-12-22
+**Status:** Resolved
+**Commit:** 755640368b5121dd3d2a1beb4e08093c8f925f26
+
+### What was discovered
+
+The carried count (Entry 51 addendum 2, F2) held "overage already sent" inside
+Distribution's own count. A second rollback cleared it, so overage went to stock twice. It
+also hid a later correction to an earlier step, so a WO could complete at 30 with 28 made.
+
+### Resolution
+
+DECISION_LOG Entry 52: `overageStockedQty` on `WorkOrder` and `ProductionBatch` stores the
+total sent to stock. `distribute()` subtracts it, rollback keeps it (a Purchase or Receive
+target resets it to 0, addendum G1), and dissolution
+adds the batch's value to the survivor. The migration backfills past distributions. A WO
+joining a batch moves its value to the batch (addendum G2).
+
+### Files affected
+
+prisma/schema.prisma and migration 20261222180000_overage_stocked_qty;
+lib/distribution/{produced,service,types}.ts, lib/primitives/{rollback,cancel,return-to-stock,skip-and-fulfill}.ts,
+lib/batching/step-count.ts, lib/detail, Distribution API and UI, detail panel;
+spec/{schema,distribution_lens_spec}.md, DECISION_LOG.md. Code in a8ebe5f and 4f860b2.
+
+### Tests reconciled?
+
+Yes — new tests in tests/integration/paint-count.int.test.ts cover both gaps, an upward
+correction, dissolution and the detail panel label; assertions that encoded the carried
+count there and in batch-step-count-review.int.test.ts updated to the new rule.
 
 ---
