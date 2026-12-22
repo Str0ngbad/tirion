@@ -4120,7 +4120,7 @@ count there and in batch-step-count-review.int.test.ts updated to the new rule.
 **Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
 **Spec section:** spec/operations_lens_spec.md
 **Discovered by:** Claude Code, during feat/paint-count; confirmed on fix/ops-lens-action-codes
-**Status:** Open (code fixed; spec table correction awaits owner approval)
+**Status:** Resolved-Spec-Updated
 **Commit:** 11be6bdebf0520aa38abf1fb4c67e535a80e4fed
 
 ### What was discovered
@@ -4141,14 +4141,15 @@ correct).
 The seeded codes win. Both places now use `PROCESS_CODES` from lib/process-types.ts, and an
 unseeded code fails typecheck. The detail API key `process.ASSEMBLY` is unchanged.
 
-Owed, needs owner approval: correct the three codes in the spec table. The flag buttons now
-show on the Assembly lens, but their endpoint still returns 501 (not yet available).
+The spec table now lists the seeded codes (approved 2026-12-22). The flag buttons show on the
+Assembly lens but are disabled with a hover reason, because their endpoint still returns 501
+(owed: BUILD_ALIGNMENT.md § Definition-change flag resolution is not built).
 
 ### Files affected
 
 lib/process-types.ts; app/(operations-view)/operations/page.tsx and
 _components/current-step-action-cell.tsx; components/detail-panel/detail-panel.tsx and
-sections/{panel-process-section,panel-definition-flags}.tsx. Spec not edited.
+sections/{panel-process-section,panel-definition-flags}.tsx; spec/operations_lens_spec.md.
 
 ### Tests reconciled?
 

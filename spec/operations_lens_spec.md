@@ -226,13 +226,13 @@ Action control is rendered inside the Current Step cell. Dispatch is by
 
 | processCode | state=Ready | state=Started | state=Waiting/Blocked |
 |-------------|-------------|---------------|-----------------------|
-| MACH        | Start (1-click) | Complete (dialog: goodQty, scrapQty) | — |
-| 3DPRINT     | Start (1-click) | Complete (dialog: goodQty, scrapQty) | — |
+| MACHINE     | Start (1-click) | Complete (dialog: goodQty, scrapQty) | — |
+| PRINT_3D    | Start (1-click) | Complete (dialog: goodQty, scrapQty) | — |
 | ASSEMBLE    | Start (1-click) | Complete (dialog: goodQty, scrapQty) | — |
 | WELD        | Start (1-click) | Complete (dialog: goodQty, scrapQty) | — |
 | PAINT       | Complete (dialog: goodQty, scrapQty) | — | — |
 | BLACKEN     | Send (dialog: sentQty) | Receive (dialog: receivedQty) | — |
-| DIST        | Link → /distribution | — | — |
+| DISTRIBUTION | Link → /distribution | — | — |
 | PURCHASE    | Link → /purchasing | — | — |
 | RECEIVE     | Link → /receiving | — | — |
 

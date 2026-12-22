@@ -52,6 +52,21 @@ artifact match the decision.
 
 - **Status:** Done — migration `20260710000001_rename_distributed_to_staged`. All source, tests, and spec docs reconciled.
 
+### Definition-change flag resolution is not built *(owed)*
+
+- **Spec:** `definition_change_flag_spec.md` § Resolution Workflows (Dismiss / Accept Change), from
+  the detail panel; batch flags resolve atomically for all members (DECISION_LOG Entry 49).
+- **Build:** `POST /api/v1/assembly/wos/{id}/dcf/{flagId}/resolve` is a 501 stub and the only
+  resolve endpoint. The WO panel shows Dismiss / Accept Change only when the Assemble step is
+  active, disabled with a hover reason. Other steps and the batch panel list flags without
+  buttons. Cancelling a WO auto-dismisses its flags; nothing else resolves them.
+- **Also missing:** Part, BOM and routing edits do not create flags yet. The only code that
+  writes them is WO split, which copies open flags to the new WO.
+- **Owed:** the resolve service and endpoint for WOs and batches, then enable the buttons in
+  `panel-definition-flags.tsx`. The stub cites `DCF_SEAMS.md`, which does not exist; drop that
+  reference when it is replaced.
+- **Provenance:** reviewer R2 on 11be6bd; owner decision 2026-12-22.
+
 ---
 
 ## Doc behind decision (doc owed)
@@ -403,3 +418,17 @@ fix pattern, and its provenance commit.
 - **Landed:** `completePaint` takes good and scrap counts with the Weld rules, including the shortfall hold; batch completion writes `ProductionBatchStepRecord`; the Operations Lens and `/paint` use `StepQuantityDialog`; the Paint section of `spec/process_lens_addendum.md` is amended.
 - **Provenance:** Owner decision 2026-12-21 (DECISION_LOG Entry 50).
 - **Status:** RESOLVED — 2026-12-22, feat/paint-count.
+
+### Test fixtures use process codes that are not in the seed
+
+- **Issue:** fixtures use codes such as `MACH`, so a test can pass on a code the app never sees.
+  That is how the hidden Operations Lens actions went unnoticed (fixed in 11be6bd).
+- **Where:** `anchor-layout.test.ts` (`PUR`, `RCV`, `MCH`, `WLD`, `ASSM`, `DIST`),
+  `detail-service.test.ts` (`MACHINING`), `operations-view-service.test.ts`,
+  `operations-view-shaping.test.ts` and `unit/pinned-area-grouping.test.ts` (`MACH`),
+  `work-order-sub-status.test.ts` (`DISTRIBUTE`).
+- **Fix pattern:** replace with `PROCESS_CODES` from `lib/process-types.ts`. Keep codes that are
+  unknown on purpose: `ANNEAL` / `ELECTROLYSIS` in `anchor-layout.test.ts`, and the rejected
+  codes in `operations-lens-actions.test.ts`.
+- **Provenance:** fix/ops-lens-action-codes report; owner decision 2026-12-22.
+- **Status:** Owed — fix before phase close.
