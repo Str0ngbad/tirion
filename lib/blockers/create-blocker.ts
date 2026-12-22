@@ -34,6 +34,8 @@ export type CreateBlockerInTxInput = {
   note: string;
   category?: "Local" | "Escalated";
   userId: number;
+  /** Optional structured payload for the BlockerCreated audit entry (e.g. a shortfall partial). */
+  auditNewValue?: Prisma.InputJsonValue;
 };
 
 type CurrentStep = {
@@ -83,7 +85,7 @@ export async function createBlockerInTx(
   tx: Prisma.TransactionClient,
   input: CreateBlockerInTxInput,
 ): Promise<Blocker> {
-  const { entityType, entityId, note, category = "Local", userId } = input;
+  const { entityType, entityId, note, category = "Local", userId, auditNewValue } = input;
 
   // 1. One open blocker per entity.
   const existing = await tx.blocker.findFirst({
@@ -136,6 +138,7 @@ export async function createBlockerInTx(
       entityType, entityId,
       changedByUserId: userId,
       note,
+      ...(auditNewValue !== undefined ? { newValue: auditNewValue } : {}),
     },
   });
 

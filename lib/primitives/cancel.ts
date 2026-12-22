@@ -16,6 +16,7 @@
  */
 
 import { Prisma } from "@prisma/client";
+import { transferBatchCountsToSurvivor } from "@/lib/batching/step-count";
 import { prisma } from "@/lib/db/client";
 import {
   CancelWorkOrderNotFoundError,
@@ -220,6 +221,9 @@ async function _cancelOne(
         where: { workOrderId: survivorId },
         data: { batchId: null },
       });
+      // Batch counts live only in the batch records, which cascade away with the batch: copy
+      // every one (held partial included) onto the survivor's steps first (review R1/D2).
+      const batchCountsTransferred = await transferBatchCountsToSurvivor(tx, batchId, survivorId);
       await tx.productionBatch.delete({
         where: { batchId },
       });
@@ -237,6 +241,7 @@ async function _cancelOne(
             reason: "CancelledMember",
             cancelledWoId: workOrderId,
             survivorWoId: survivorId,
+            batchCountsTransferred,
           }),
         },
       });

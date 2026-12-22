@@ -16,7 +16,8 @@
  */
 
 import { Prisma } from "@prisma/client";
-import { deleteBatchStepCountsFrom } from "@/lib/batching/step-count";
+import { capLatestCountedBefore, deleteBatchStepCountsFrom } from "@/lib/batching/step-count";
+import { deriveBatchDemand } from "@/lib/work-orders/priority";
 import { prisma } from "@/lib/db/client";
 import { recomputeAssemblyFirstStepReadiness } from "@/lib/work-orders/step-completion";
 import { StateConcurrentlyChangedError } from "@/lib/errors/concurrent-errors";
@@ -142,6 +143,7 @@ export async function rollbackToStep(input: RollbackInput): Promise<RollbackResu
 
   // 5. Batch fan-out: determine members.
   let batchMemberWoIds: number[] = [];
+  let batchDemand: Prisma.Decimal | null = null;
   let isBatched = wo.batchId !== null;
   if (isBatched) {
     const members = await prisma.workOrder.findMany({
@@ -149,6 +151,7 @@ export async function rollbackToStep(input: RollbackInput): Promise<RollbackResu
       include: { steps: { orderBy: { stepIndex: "asc" } } },
     });
     batchMemberWoIds = members.map((m) => m.workOrderId);
+    batchDemand = deriveBatchDemand(members);
 
     // OD-9: all non-cancelled members must be at the same routing position as the
     // triggering WO's target step index.
@@ -175,6 +178,13 @@ export async function rollbackToStep(input: RollbackInput): Promise<RollbackResu
     include: { processType: { select: { processCode: true } } },
   });
   const reopenedCodes = new Set(stepDetails.map((s) => s.processType.processCode));
+
+  // Any rollback that reopens a Complete Distribution step (target = Distribution or an
+  // earlier step) detaches the overage it sent to stock: see the cap in the transaction
+  // (DECISION_LOG Entry 51 and addendum D3).
+  const codeByStepId = new Map(stepDetails.map((s) => [s.workOrderStepId, s.processType.processCode]));
+  const reopenedDistribution =
+    stepsToReset.find((s) => s.state === "Complete" && codeByStepId.get(s.workOrderStepId) === "DISTRIBUTION") ?? null;
 
   const reopensPurchase = reopenedCodes.has("PURCHASE");
   const reopensReceiveOnly = !reopensPurchase && reopenedCodes.has("RECEIVE");
@@ -270,8 +280,62 @@ export async function rollbackToStep(input: RollbackInput): Promise<RollbackResu
     }
 
     // Batch: the batch's recorded counts at and after the target step no longer hold.
-    if (isBatched) {
-      await deleteBatchStepCountsFrom(tx, wo.batchId!, targetStep.stepIndex);
+    // Deleted counts go into this rollback's audit entry (R2).
+    const deletedBatchStepCounts = isBatched
+      ? await deleteBatchStepCountsFrom(tx, wo.batchId!, targetStep.stepIndex)
+      : [];
+
+    // Distribution reopened (Entry 51 + addendum): overage distribute() sent to stock stays
+    // in stock, detached from the WO/batch; stock is NOT decremented. To prevent double
+    // counting on redistribute, cap the latest counted step that survives this rollback
+    // (stepIndex < target) at current demand (D3). The audit states only stored facts
+    // (E2): the batch's Distribution record goodQty (null for a standalone WO), demand at
+    // rollback, and the cap; it makes no claim about how much went to stock.
+    let overageDetached: {
+      scope: string;
+      distributionStepIndex: number;
+      distributionRecordGoodQty: string | null;
+      demandAtRollback: string;
+      cappedStepIndex: number | null;
+      countBefore: string | null;
+      countAfter: string | null;
+      message: string;
+    } | null = null;
+    if (reopenedDistribution) {
+      const scope = isBatched ? `batch B-${wo.batchId}` : `WO-${workOrderId}`;
+      const demand = isBatched ? batchDemand! : wo.quantity;
+      const distRecord = isBatched
+        ? deletedBatchStepCounts.find((c) => c.stepIndex === reopenedDistribution.stepIndex) ?? null
+        : null;
+
+      let capped: { stepIndex: number; countBefore: Prisma.Decimal; countAfter: Prisma.Decimal } | null = null;
+      if (isBatched) {
+        capped = await capLatestCountedBefore(tx, wo.batchId!, targetStep.stepIndex, demand);
+      } else {
+        const surviving = wo.steps
+          .filter((s) => s.stepIndex < targetStep.stepIndex && s.completedQty !== null)
+          .sort((a, b) => b.stepIndex - a.stepIndex)[0];
+        if (surviving && surviving.completedQty!.gt(demand)) {
+          await tx.workOrderStep.update({
+            where: { workOrderStepId: surviving.workOrderStepId },
+            data: { completedQty: demand },
+          });
+          capped = { stepIndex: surviving.stepIndex, countBefore: surviving.completedQty!, countAfter: demand };
+        }
+      }
+
+      overageDetached = {
+        scope,
+        distributionStepIndex: reopenedDistribution.stepIndex,
+        distributionRecordGoodQty: distRecord?.goodQty ?? null,
+        demandAtRollback: demand.toString(),
+        cappedStepIndex: capped?.stepIndex ?? null,
+        countBefore: capped?.countBefore.toString() ?? null,
+        countAfter: capped?.countAfter.toString() ?? null,
+        message: capped
+          ? `Distribution reopened on ${scope}: count at step ${capped.stepIndex} capped ${capped.countBefore.toString()} → ${capped.countAfter.toString()} (demand); stock unchanged`
+          : `Distribution reopened on ${scope}: no count capped; stock unchanged`,
+      };
     }
 
     // Supply-order handling.
@@ -391,6 +455,7 @@ export async function rollbackToStep(input: RollbackInput): Promise<RollbackResu
         note,
         previousValue: {
           steps: previousStepValues,
+          ...(isBatched ? { batchStepCounts: deletedBatchStepCounts } : {}),
           allocationsReleased,
           woStatus: wo.status,
         },
@@ -398,6 +463,7 @@ export async function rollbackToStep(input: RollbackInput): Promise<RollbackResu
           targetStepId,
           targetStepIndex: targetStep.stepIndex,
           reopenedWO: woReopened,
+          ...(overageDetached ? { overageDetached } : {}),
           ...(lineAdjustments.length > 0 ? { lineAdjustments } : {}),
         },
       },

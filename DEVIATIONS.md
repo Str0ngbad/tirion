@@ -3881,3 +3881,155 @@ Yes — new tests/integration/batch-step-count.int.test.ts; shortfall and correc
 batch tests updated to assert the record instead of the lead member's step.
 
 ---
+
+## 2026-12-21 — Distribution rollback caps batch count at demand; overage stays in stock
+
+> **Partly superseded by 4211038 (Entry 51 addendum D3):** the cap now applies whenever a rollback reopens a Complete Distribution step, not only when Distribution is the target; "rolling back to an earlier step is unchanged" below no longer holds.
+
+**Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
+**Spec section:** spec/schema.md
+**Discovered by:** 42114e9 reviewer finding R3 [Medium]; owner decision 2026-12-21
+**Status:** Resolved
+**Commit:** 50f3d666568d88b8b493d103fd38f5e8f1139fcc (docs); code in 37825c9
+
+### What was discovered
+
+After 42114e9, batch overage flows to stock by default. Routing Rollback never
+reversed the stock increase from `distribute()`, so rolling back only Distribution kept
+the earlier count (e.g. 35 for 30 demand) and a redistribute added the same overage
+to stock again.
+
+### Resolution
+
+Owner decision (DECISION_LOG Entry 51), replacing the prompt's original proposal of a
+conditional stock decrement with a 409: overage stays in stock, detached from the
+WO/batch; rollback of a Complete Distribution step caps the latest counted step before
+Distribution at current demand (batch record, or the standalone step's completedQty)
+and audits the cap in `newValue.overageDetached`. Stock is never decremented; no schema
+change. Rolling back to an earlier step is unchanged. Accepted trade-off: a mistaken
+Distribution leaves stock overstated until an audited stock count edit.
+
+### Files affected
+
+lib/primitives/rollback.ts, lib/batching/step-count.ts, DECISION_LOG.md, spec/schema.md.
+
+### Tests reconciled?
+
+Yes — tests/integration/batch-step-count-review.int.test.ts (batch, standalone, and
+rollback-past-Distribution cases).
+
+---
+
+## 2026-12-21 — Dissolution copies all batch counts; cap on any Distribution reopen
+
+> **Partly superseded by dacbe71 (Entry 51 addendum E2, E3):** dissolution no longer copies the Distribution record onto a Complete Distribution step (E3, as narrowed in c1d51f1), and the rollback audit no longer states an amount sent to stock (E2 replaces D1).
+
+**Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
+**Spec section:** spec/schema.md
+**Discovered by:** reviewer findings on 37825c9 / 50f3d66 / 8c6d1fd; consultant decisions D1–D3 (2026-12-21)
+**Status:** Resolved
+**Commit:** 42110388fc1fb4e1366063d77e4987be6c357d81 (docs); code in 8c89872
+
+### What was discovered
+
+(1) Dissolution moved only the held step's partial, so a below-demand count left by
+Correct Qty on an earlier step was deleted with the batch. (2) The Distribution-rollback
+cap applied only when the target was Distribution itself, so a rollback to Paint on a
+Machine → Paint → Distribution routing could double count overage. (3) The rollback audit
+derived "overage left in stock" from the pre-Distribution count, which differs from what
+`distribute()` sent when the operator entered a different produced quantity.
+
+### Resolution
+
+Entry 51 addendum: dissolution copies every batch record to the survivor's matching step,
+uncapped (D2); the cap applies whenever a rollback reopens a Complete Distribution step,
+on the latest counted step surviving the rollback (D3); the audit states stock sent only
+from state — the batch's deleted Distribution record minus demand — and otherwise states
+only the cap (D1).
+
+### Files affected
+
+lib/batching/step-count.ts, lib/primitives/{cancel,return-to-stock,skip-and-fulfill,rollback}.ts,
+DECISION_LOG.md, spec/schema.md.
+
+### Tests reconciled?
+
+Yes — tests/integration/batch-step-count-review.int.test.ts (D1 override, D2 on Cancel /
+Return-to-Stock / Skip-and-Fulfill including uncapped 35, D3 Paint rollback).
+
+---
+
+## 2026-12-21 — Rollback overage audit states stored facts only; Distribution record kept
+
+> **Partly superseded by c1d51f1 (E3 narrowed):** the Distribution record is skipped only when the survivor's Distribution step is Complete; otherwise (Blocked or Ready) it is copied.
+
+**Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
+**Spec section:** spec/schema.md
+**Discovered by:** reviewer findings on 8c89872 / 4211038; consultant decisions E1–E3 (2026-12-21)
+**Status:** Resolved (E1 accepted as an interim limitation)
+**Commit:** dacbe710ff27b4573657d6fc3aa1fbab4015091e
+
+### What was discovered
+
+(1) With Paint between the last counted step and Distribution, a standalone WO's
+Distribution reads Paint (= demand), so counts transferred on dissolution or capped on
+rollback do not reach Distribution. (2) D1's "stock sent" figure (Distribution record −
+current demand) is wrong once batch membership changes after Distribution. (3) D2 copied
+the batch's Distribution record onto the survivor, so its standalone Distribution step
+held the batch total instead of its demand.
+
+### Resolution
+
+E1: accepted interim limitation, resolved by the owed Paint count confirmation branch
+(BUILD_ALIGNMENT); no change here. E2: `overageDetached` states only stored facts —
+Distribution record goodQty (batch; null standalone), demand at rollback, the cap — and
+no stock amount; `stockSentAtDistribution` removed. E3: dissolution skips the
+Distribution record; the survivor keeps its own Distribution value. DECISION_LOG Entry 51
+addendum records all three.
+
+### Files affected
+
+lib/batching/step-count.ts, lib/primitives/rollback.ts, DECISION_LOG.md, spec/schema.md,
+tests/integration/batch-step-count-review.int.test.ts.
+
+### Tests reconciled?
+
+Yes — audit-shape assertions updated (batch, standalone, override, first-step and Paint
+rollbacks); Return-to-Stock test asserts the survivor's Distribution step is unchanged
+and only the Machine count is transferred.
+
+---
+
+## 2026-12-21 — Dissolution skips the Distribution record only on a Complete step
+
+**Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
+**Spec section:** spec/schema.md
+**Discovered by:** reviewer finding [Medium] on dacbe71; consultant approval to narrow E3 (2026-12-21)
+**Status:** Resolved
+**Commit:** c1d51f171bd2ff1df3dc12ddfee8b22b7ecd294b
+
+### What was discovered
+
+E3 as first written (dacbe71) skipped the batch's Distribution record on every
+dissolution. A batch held at Distribution (produced below demand) keeps its partial only
+in that record, so dissolving it left the survivor Blocked at Distribution with no count,
+and Correct Qty failed with `CorrectQtyStepNoRecordedQtyError` — a regression of R1.
+
+### Resolution
+
+E3 narrowed: the Distribution record is skipped only when the survivor's Distribution
+step is Complete (it keeps its own value, demand); a Blocked Distribution step receives
+the record. Entry 51 addendum E3 line and spec/schema.md updated.
+
+### Files affected
+
+lib/batching/step-count.ts, DECISION_LOG.md, spec/schema.md,
+tests/integration/batch-step-count-review.int.test.ts.
+
+### Tests reconciled?
+
+Yes — new test: batch distributed 24 for 30 and held, member cancelled → survivor's
+Distribution step Blocked with 24; Correct Qty to 25 works. The Return-to-Stock test
+(Complete Distribution step kept) still passes.
+
+---
