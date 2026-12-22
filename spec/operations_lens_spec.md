@@ -224,20 +224,31 @@ context view. From this panel, managers can:
 Action control is rendered inside the Current Step cell. Dispatch is by
 `currentStep.processCode × currentStep.state`.
 
-| processCode | state=Ready | state=Started | state=Waiting/Blocked |
-|-------------|-------------|---------------|-----------------------|
-| MACHINE     | Start (1-click) | Complete (dialog: goodQty, scrapQty) | — |
-| PRINT_3D    | Start (1-click) | Complete (dialog: goodQty, scrapQty) | — |
-| ASSEMBLE    | Start (1-click) | Complete (dialog: goodQty, scrapQty) | — |
-| WELD        | Start (1-click) | Complete (dialog: goodQty, scrapQty) | — |
-| PAINT       | Complete (dialog: goodQty, scrapQty) | — | — |
-| BLACKEN     | Send (dialog: sentQty) | Receive (dialog: receivedQty) | — |
-| DISTRIBUTION | Link → /distribution | — | — |
-| PURCHASE    | Link → /purchasing | — | — |
-| RECEIVE     | Link → /receiving | — | — |
+| processCode | state=Ready | state=Started | state=Waiting | state=Blocked |
+|-------------|-------------|---------------|-----------------------|---------------|
+| MACHINE     | Start (1-click) | Complete (dialog: goodQty, scrapQty) | — | Resolve… |
+| PRINT_3D    | Start (1-click) | Complete (dialog: goodQty, scrapQty) | — | Resolve… |
+| ASSEMBLE    | Start (1-click) | Complete (dialog: goodQty, scrapQty) | — | Resolve… |
+| WELD        | Start (1-click) | Complete (dialog: goodQty, scrapQty) | — | Resolve… |
+| PAINT       | Complete (dialog: goodQty, scrapQty) | — | — | Resolve… |
+| BLACKEN     | Send (dialog: sentQty) | Receive (dialog: receivedQty) | — | Resolve… |
+| DISTRIBUTION | Link → /distribution | — | — | Resolve… |
+| PURCHASE    | Link → /purchasing | — | — | Resolve… |
+| RECEIVE     | Link → /receiving | — | — | Resolve… |
 
 Dialog defaults: goodQty = demand, scrapQty = 0, sentQty = demand, receivedQty = demand.
-Validation: goodQty ≥ demand; sentQty > 0; receivedQty ≥ 0.
+Validation: goodQty ≥ 0; sentQty > 0; receivedQty ≥ 0.
+
+**Shortfall hold (Complete dialogs):** when goodQty is below demand, the dialog requires a
+note (category optional) and the confirm button reads "Hold with shortfall". The step is not
+completed: the good and scrap counts are recorded as a partial, the step is held in Blocked
+under a shortfall blocker, and downstream steps stay Waiting (DECISION_LOG Entry 23). For a
+batch, the partial is recorded in `ProductionBatchStepRecord`, not on a member's step
+(DECISION_LOG Entry 50). Paint follows the same rule (Entry 50).
+
+**Blocked steps:** "Resolve…" shows for every process and opens the detail panel at its Blocker
+section. When the blocker is cleared, the user picks the step's state, with its state before the
+blocker pre-selected (DECISION_LOG Entry 15).
 
 Shared `StepQuantityDialog` (`components/lens/step-quantity-dialog.tsx`) is config-driven
 with three variants: `complete`, `send`, `receive`.
