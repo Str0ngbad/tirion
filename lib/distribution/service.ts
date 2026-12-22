@@ -2,9 +2,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
 import {
   getBatchStepCountsForBatches,
-  latestCountedBefore,
   recordBatchStepCount,
-  type BatchStepCount,
 } from "@/lib/batching/step-count";
 import { completeStepAndAdvance } from "@/lib/work-orders/step-completion";
 import { deriveBatchPriority, deriveBatchDueDate } from "@/lib/work-orders/priority";
@@ -17,55 +15,11 @@ import {
   ProducingStepNotFoundError,
   AdjustmentNoteRequiredError,
 } from "@/lib/errors/distribution-errors";
+import { deriveProducedCount } from "./produced";
 import type { DistributionRow } from "./types";
 
 const DISTRIBUTION_CODE = "DISTRIBUTION";
 const TERMINAL_STEP_STATES = new Set(["Complete", "Skipped"]);
-
-type StepWithProcess = {
-  stepIndex: number;
-  processType: { processCode: string };
-  completedQty: Prisma.Decimal | null;
-};
-
-// Returns completedQty of the terminal pre-DISTRIBUTION step, or null if ungrounded.
-// A null result means the row should be excluded from the lens (data inconsistency).
-function deriveProduced(steps: StepWithProcess[], distStepIndex: number): Prisma.Decimal | null {
-  const producing = steps
-    .filter((s) => s.stepIndex < distStepIndex)
-    .sort((a, b) => b.stepIndex - a.stepIndex)[0];
-  return producing?.completedQty ?? null;
-}
-
-// Batch produced = the batch's recorded count at the latest counted step before
-// DISTRIBUTION (ProductionBatchStepRecord via lib/batching/step-count), so batch overage
-// reaches stock without a manual confirmed-quantity edit. Paint writes no count, so a
-// Machine→Paint→Distribution routing reads the Machine count. Fallback when no step
-// before DISTRIBUTION is counted (e.g. Purchase→Receive→Distribution): sum of members'
-// terminal pre-DISTRIBUTION completedQty (demand attribution). Returns null if that
-// fallback is needed and ANY member's terminal completedQty is null (whole batch excluded).
-function deriveBatchProduced(
-  counts: Map<number, BatchStepCount> | undefined,
-  members: Array<{ workOrderId: number; steps: StepWithProcess[] }>,
-  distStepIndex: number
-): Prisma.Decimal | null {
-  const counted = latestCountedBefore(counts, distStepIndex);
-  if (counted) return counted.goodQty;
-
-  let total = new Prisma.Decimal(0);
-  for (const member of members) {
-    const qty = deriveProduced(member.steps, distStepIndex);
-    if (qty === null) {
-      console.warn(
-        `[distribution] WO-${member.workOrderId}: terminal step completedQty is null (Complete); ` +
-          `batch excluded from distribution lens until data is corrected.`
-      );
-      return null;
-    }
-    total = total.add(qty);
-  }
-  return total;
-}
 
 // ─── getDistributionViewData ──────────────────────────────────────────────────
 
@@ -133,9 +87,19 @@ export async function getDistributionViewData(): Promise<DistributionRow[]> {
     if (!distStep) continue;
 
     const totalQty = members.reduce((sum, m) => sum.add(m.quantity), new Prisma.Decimal(0));
-    // Sum produced across all batch members; exclude whole batch if any member's qty is null.
-    const totalProduced = deriveBatchProduced(batchCounts.get(batchId), members, distStep.stepIndex);
-    if (totalProduced === null) continue;
+    // Exclude the batch when no count is recorded (data inconsistency).
+    const produced = deriveProducedCount(
+      { kind: "Batch", counts: batchCounts.get(batchId), members },
+      distStep.stepIndex,
+    );
+    if (produced === null) {
+      console.warn(
+        `[distribution] B-${batchId}: no recorded count at or before Distribution; ` +
+          `excluded from distribution lens until data is corrected.`
+      );
+      continue;
+    }
+    const totalProduced = produced.qty;
 
     const priority = deriveBatchPriority(members);
     const dueDate = deriveBatchDueDate(members);
@@ -175,15 +139,16 @@ export async function getDistributionViewData(): Promise<DistributionRow[]> {
     const distStep = wo.steps.find((s) => s.processType.processCode === DISTRIBUTION_CODE);
     if (!distStep) continue;
 
-    // Exclude rows where terminal completedQty is null (data inconsistency).
-    const totalProduced = deriveProduced(wo.steps, distStep.stepIndex);
-    if (totalProduced === null) {
+    // Exclude rows with no recorded count (data inconsistency).
+    const produced = deriveProducedCount({ kind: "WorkOrder", steps: wo.steps }, distStep.stepIndex);
+    if (produced === null) {
       console.warn(
-        `[distribution] WO-${wo.workOrderId}: terminal step completedQty is null; ` +
+        `[distribution] WO-${wo.workOrderId}: no recorded count at or before Distribution; ` +
           `excluded from distribution lens until data is corrected.`
       );
       continue;
     }
+    const totalProduced = produced.qty;
 
     rows.push({
       rowId: `WO-${wo.workOrderId}`,
@@ -260,17 +225,18 @@ export async function distribute(
     ? members.reduce((sum, m) => sum.add(m.quantity), new Prisma.Decimal(0))
     : wo.quantity;
 
-  // Derive produced: sum all members for batch, single step for standalone.
+  // Produced = latest recorded count at or before Distribution (its own count first).
   const batchCounts = isBatch
     ? (await getBatchStepCountsForBatches(prisma, [wo.batchId!])).get(wo.batchId!)
     : undefined;
-  const derivedProduced = isBatch
-    ? deriveBatchProduced(batchCounts, members, distStep.stepIndex)
-    : deriveProduced(wo.steps, distStep.stepIndex);
-
-  if (derivedProduced === null) {
+  const produced = deriveProducedCount(
+    isBatch ? { kind: "Batch", counts: batchCounts, members } : { kind: "WorkOrder", steps: wo.steps },
+    distStep.stepIndex,
+  );
+  if (produced === null) {
     throw new ProducingStepNotFoundError(workOrderId);
   }
+  const derivedProduced = produced.qty;
 
   // confirmedProducedQty overrides derived when operator edits the quantity.
   // If the override differs from derived, an adjustment note is required (DIST-NOTE-1).

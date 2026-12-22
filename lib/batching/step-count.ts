@@ -43,8 +43,8 @@ export async function getBatchStepCount(
 }
 
 /**
- * The highest-index step that has a recorded count (Paint, Purchase and Receive write
- * none, so they are skipped naturally), or null if the batch has no count yet.
+ * The highest-index step that has a recorded count (Purchase and Receive write none, so
+ * they are skipped naturally), or null if the batch has no count yet.
  * beforeStepIndex restricts to steps strictly before that index.
  */
 export async function getLatestCountedBatchStep(
@@ -133,18 +133,6 @@ export async function getBatchStepCountsForBatches(
   return out;
 }
 
-/** Pure counterpart of getLatestCountedBatchStep over counts already loaded in bulk. */
-export function latestCountedBefore(
-  counts: Map<number, BatchStepCount> | undefined,
-  beforeStepIndex: number,
-): BatchStepCount | null {
-  let best: BatchStepCount | null = null;
-  for (const c of counts?.values() ?? []) {
-    if (c.stepIndex < beforeStepIndex && (best === null || c.stepIndex > best.stepIndex)) best = c;
-  }
-  return best;
-}
-
 export type BatchCountTransfer = {
   workOrderStepId: number;
   stepIndex: number;
@@ -161,9 +149,9 @@ export type BatchCountTransfer = {
  * becomes overage at Distribution. This also carries a held partial (the Blocked step's
  * record) and a below-demand count left by Correct Qty on an earlier step
  * (consultant decision D2, 2026-12-21). The Distribution step's record is skipped only
- * when the survivor's Distribution step is Complete — it keeps its own value (demand);
- * a Blocked Distribution step (held partial) receives the record as R1 requires (E3,
- * narrowed). Returns the transfers for the BatchDissolved audit payload.
+ * when the survivor's Distribution step is Complete — it keeps its own value (demand).
+ * In any other state it receives the record (E3, narrowed): Blocked (held partial, as R1
+ * requires) or Ready (a cleared hold, or a count carried by a Distribution rollback). Returns the transfers for the BatchDissolved audit payload.
  */
 export async function transferBatchCountsToSurvivor(
   tx: Prisma.TransactionClient,
@@ -199,26 +187,4 @@ export async function transferBatchCountsToSurvivor(
     });
   }
   return transfers;
-}
-
-/**
- * Routing Rollback of a Complete Distribution step (owner decision 2026-12-21,
- * DECISION_LOG Entry 51): overage already sent to stock stays there, detached from the
- * batch, so the latest counted step before Distribution is capped at the batch's current
- * demand — a redistribute then sends nothing more to stock. Returns the before/after
- * count when a cap was applied, else null (no record, or count already ≤ demand).
- */
-export async function capLatestCountedBefore(
-  tx: Prisma.TransactionClient,
-  batchId: number,
-  beforeStepIndex: number,
-  cap: Prisma.Decimal,
-): Promise<{ stepIndex: number; countBefore: Prisma.Decimal; countAfter: Prisma.Decimal } | null> {
-  const latest = await getLatestCountedBatchStep(tx, batchId, { beforeStepIndex });
-  if (!latest || latest.goodQty.lte(cap)) return null;
-  await tx.productionBatchStepRecord.update({
-    where: { batchId_stepIndex: { batchId, stepIndex: latest.stepIndex } },
-    data: { goodQty: cap },
-  });
-  return { stepIndex: latest.stepIndex, countBefore: latest.goodQty, countAfter: cap };
 }

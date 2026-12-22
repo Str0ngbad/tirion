@@ -19,6 +19,7 @@ import { buildDistributionProcess } from "./process-builders/distribution";
 import { buildAssemblyProcess } from "./process-builders/assembly";
 import { fetchMachineHistory } from "@/lib/queries/machine-history";
 import { getBatchStepCountsForBatches } from "@/lib/batching/step-count";
+import { deriveProducedCount } from "@/lib/distribution/produced";
 import type { WorkOrderDetail, DetailRoutingStep, BatchContextData, ReleasedAllocationEntry } from "./types";
 import { Prisma } from "@prisma/client";
 import { effectivePlanned } from "@/lib/work-orders/planned-quantity";
@@ -395,7 +396,14 @@ export async function getWorkOrderDetail(
         },
         producingStep: distProducingStep
           ? {
-              completedQty: distProducingStep.completedQty ?? null,
+              // Same count distribute() uses. Once Complete the step holds demand, so show
+              // what reached Distribution.
+              completedQty:
+                deriveProducedCount(
+                  { kind: "WorkOrder", steps: wo.steps },
+                  distributionStep!.stepIndex,
+                  { before: distributionStep!.state === "Complete" },
+                )?.qty ?? null,
               processType: { processName: distProducingStep.processType.processName },
             }
           : null,

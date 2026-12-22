@@ -12,7 +12,7 @@ export type DistributionRow = {
   partName: string;
   inventoryLocation: string | null;
   inStockQty: Decimal;
-  totalProduced: Decimal;  // completedQty from the producing step (last step before DISTRIBUTION)
+  totalProduced: Decimal;  // latest recorded count at or before DISTRIBUTION (see produced.ts)
   demandQty: Decimal;      // WO.quantity (standalone) or Σ member quantities (batch)
   priority: number | null;
   dueDate: Date | null;

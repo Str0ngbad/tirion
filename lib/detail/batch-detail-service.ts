@@ -15,7 +15,8 @@ import { buildPaintProcess } from "./process-builders/paint";
 import { buildPrint3DProcess } from "./process-builders/print-3d";
 import { buildDistributionProcess } from "./process-builders/distribution";
 import { fetchMachineHistory } from "@/lib/queries/machine-history";
-import { getBatchStepCountsForBatches, latestCountedBefore } from "@/lib/batching/step-count";
+import { getBatchStepCountsForBatches } from "@/lib/batching/step-count";
+import { deriveProducedCount } from "@/lib/distribution/produced";
 import type { BatchDetail, DetailRoutingStep } from "./types";
 import { Prisma } from "@prisma/client";
 import { deriveBatchPriority, deriveBatchDueDate, deriveBatchDemand } from "@/lib/work-orders/priority";
@@ -290,10 +291,13 @@ export async function getBatchDetail(batchId: number): Promise<BatchDetail> {
         },
         producingStep: distProducingStep
           ? {
+              // Same count distribute() uses. Once Complete, show what reached Distribution.
               completedQty:
-                latestCountedBefore(counts, distributionStep!.stepIndex)?.goodQty ??
-                distProducingStep.completedQty ??
-                null,
+                deriveProducedCount(
+                  { kind: "Batch", counts, members: batch.memberWOs.filter((m) => m.status !== "Cancelled") },
+                  distributionStep!.stepIndex,
+                  { before: distributionStep!.state === "Complete" },
+                )?.qty ?? null,
               processType: { processName: distProducingStep.processType.processName },
             }
           : null,
