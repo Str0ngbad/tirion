@@ -230,7 +230,7 @@ Action control is rendered inside the Current Step cell. Dispatch is by
 | 3DPRINT     | Start (1-click) | Complete (dialog: goodQty, scrapQty) | — |
 | ASSEMBLE    | Start (1-click) | Complete (dialog: goodQty, scrapQty) | — |
 | WELD        | Start (1-click) | Complete (dialog: goodQty, scrapQty) | — |
-| PAINT       | Complete (1-click, no dialog) | — | — |
+| PAINT       | Complete (dialog: goodQty, scrapQty) | — | — |
 | BLACKEN     | Send (dialog: sentQty) | Receive (dialog: receivedQty) | — |
 | DIST        | Link → /distribution | — | — |
 | PURCHASE    | Link → /purchasing | — | — |

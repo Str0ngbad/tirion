@@ -723,6 +723,8 @@ Receipt (addendum):
 
 **Decision (owner, 2026-12-21):** A batch's actual step output is stored as state in `ProductionBatchStepRecord` (one row per batch step, current count, upserted; history in AuditLog). Member `WorkOrderStep.completedQty` stays demand attribution. Consultant decisions on the build: a batch shortfall partial lives only in the record (member steps stay null while held — supersedes Entry 23's lead-member partial); Correct Completed Qty on a batch reads "previous" from and writes to the record (supersedes Entry 27's lead-member write) — where a batch step has no record yet (Purchase, Receive, Paint, or a batch completed before records existed and not backfilled), "previous" is the sum of the members' credited completedQty and the correction creates the record; Distribution derives batch produced from the latest counted step before Distribution, so batch overage reaches stock; Purchase and Receive write no record.
 
+> **Q1 superseded (feat/paint-count, 2026-12-22):** "Paint writes no record" no longer holds. Paint completion takes good and scrap counts through `StepQuantityDialog`, follows the shortfall hold path below demand (Entry 23), and a batch completion writes its `ProductionBatchStepRecord`. The no-record fallback for Correct Completed Qty now applies to Purchase, Receive, and batch steps completed before records existed.
+
 **Paint (owner, 2026-12-21):** Paint work is countable — it applies to the same units as other processes and should get the same count confirmation as the other lenses. Not built in feat/batch-step-count: Paint writes no record yet, so "latest counted step" skips it. Owed next branch (BUILD_ALIGNMENT "Paint count confirmation").
 
 **Reasoning:** The real batch count (e.g. 35 good for 30 demand) existed only in an audit entry's JSON, which is history, not state; readers (Distribution produced, held-partial display, corrections) were reading demand or a lead member's step. A single record with one reader module makes the count authoritative.
@@ -730,11 +732,13 @@ Receipt (addendum):
 **Receipt:**
 - `prisma/schema.prisma`, `spec/schema.md` — ProductionBatchStepRecord
 - `lib/batching/step-count.ts` — the only read/write path
-- `lib/paint/service.ts` — owed-change comment at batch Paint completion
+- `lib/paint/service.ts` — batch Paint completion writes the record (feat/paint-count)
 
 ---
 
 ## Entry 51 — Distribution rollback leaves overage in stock, detached (2026-12-21)
+
+> **Cap superseded by addendum F2 (2026-12-22):** a rollback no longer caps an earlier step. The reopened Distribution step carries the count instead. Overage staying in stock, detached, is unchanged.
 
 **Decision (owner, 2026-12-21):** Overage that `distribute()` sent to stock stays in stock when the Distribution step is rolled back; it is detached from the WO or batch, and `Part.stockCount` is not decremented. To prevent the same overage being counted into stock again on redistribute, Routing Rollback of a Complete Distribution step caps the latest counted step before Distribution at current demand: batch → `ProductionBatchStepRecord.goodQty = min(goodQty, batch demand)`; standalone → that step's `completedQty = min(completedQty, WO demand)`. The rollback's audit entry records the cap (`newValue.overageDetached`: step, count before/after, detached quantity, "N units of overage left in stock, detached from WO/batch"). Rolling back past Distribution to an earlier step is unchanged: batch records at and after the target are deleted and stock is untouched.
 
@@ -744,14 +748,28 @@ Receipt (addendum):
 
 **Receipt:**
 - `lib/primitives/rollback.ts` — cap and audit payload
-- `lib/batching/step-count.ts` — `capLatestCountedBefore`
+- `lib/batching/step-count.ts` — `capLatestCountedBefore` (removed by addendum F2)
 - Supersedes the fix/batch-step-count-review R3 proposal (reverse the stock increase with a conditional decrement / 409).
 
 ### Entry 51 addendum — dissolution transfers all counts; cap on any Distribution reopen; audit states only recorded stock (consultant, 2026-12-21)
 
 - **D2 — dissolution:** before a batch is deleted (Cancel, Return-to-Stock, Skip-and-Fulfill), EVERY `ProductionBatchStepRecord` is copied onto the surviving WO's step at the same index: `completedQty`/`scrapQty` = the record's `goodQty`/`scrapQty`, **uncapped**. Physical parts follow the surviving unit; any excess over its demand becomes overage at Distribution. This carries a held partial and a below-demand count left by Correct Qty on an earlier step. All transfers are recorded in the `BatchDissolved` entry (`batchCountsTransferred`). Replaces the held-step-only transfer.
-- **D3 — cap trigger:** the cap applies whenever a rollback reopens a Complete Distribution step, whatever the target: the latest counted step that survives the rollback (`stepIndex <` target) is capped at current demand. Supersedes "rolling back past Distribution to an earlier step: unchanged" above. Records at and after the target are still deleted and stock is still untouched.
+- **D3 — cap trigger (superseded by F2):** the cap applies whenever a rollback reopens a Complete Distribution step, whatever the target: the latest counted step that survives the rollback (`stepIndex <` target) is capped at current demand. Supersedes "rolling back past Distribution to an earlier step: unchanged" above. Records at and after the target are still deleted and stock is still untouched.
 - **D1 — audit accuracy:** `overageDetached` states the amount actually sent to stock only where state records it — for a batch, the deleted Distribution record's `goodQty` − current batch demand. A standalone Distribution step records the WO's demand, not the produced quantity, so for a standalone WO the entry states only the cap (before/after count) and `stockSentAtDistribution` is null.
-- **E1 — accepted interim limitation (consultant, 2026-12-21):** on a routing with Paint between the last counted step and Distribution, a standalone WO's Distribution reads the Paint step, which holds the WO's demand. So a count transferred on dissolution (D2) or capped by D3 at an earlier step does not reach Distribution: an above-demand count's excess does not go to stock, and a below-demand count is hidden. Resolved by the next branch, Paint count confirmation (BUILD_ALIGNMENT close-gate list, "Paint count confirmation"). No change on this branch.
-- **E2 — audit states stored facts only (supersedes D1):** `overageDetached` records `distributionRecordGoodQty` (the batch's deleted Distribution record goodQty; null for a standalone WO), `demandAtRollback`, `cappedStepIndex`, `countBefore`, `countAfter`, and a message describing the cap only. It states no amount sent to stock: the D1 formula (record − current demand) is wrong once batch membership changes after Distribution, and demand at Distribution time is not stored as state. `stockSentAtDistribution` is removed.
+- **E1 — accepted interim limitation (consultant, 2026-12-21; resolved by F3):** on a routing with Paint between the last counted step and Distribution, a standalone WO's Distribution reads the Paint step, which holds the WO's demand. So a count transferred on dissolution (D2) or capped by D3 at an earlier step does not reach Distribution: an above-demand count's excess does not go to stock, and a below-demand count is hidden. Resolved by the next branch, Paint count confirmation (BUILD_ALIGNMENT close-gate list, "Paint count confirmation"). No change on this branch.
+- **E2 — audit states stored facts only (supersedes D1; payload fields replaced by F2):** `overageDetached` records `distributionRecordGoodQty` (the batch's deleted Distribution record goodQty; null for a standalone WO), `demandAtRollback`, `cappedStepIndex`, `countBefore`, `countAfter`, and a message describing the cap only. It states no amount sent to stock: the D1 formula (record − current demand) is wrong once batch membership changes after Distribution, and demand at Distribution time is not stored as state. `stockSentAtDistribution` is removed.
 - **E3 — Distribution record skipped only on a Complete step (amends D2; narrowed 2026-12-21):** dissolution skips the batch's Distribution record only when the survivor's Distribution step is Complete; the survivor keeps its own value there, so a Complete standalone Distribution step keeps recording the WO's demand. In any other state the record is copied: Blocked (a held partial from a shortfall at Distribution), as R1 requires, so the partial survives and Correct Qty works on it; and Ready (a cleared hold whose record remains).
+
+### Entry 51 addendum 2 — Distribution's own count comes first; the cap sits on Distribution (owner, 2026-12-21; built 2026-12-22, feat/paint-count)
+
+- **F1 — produced count:** `distribute()`, the Distribution Lens and the detail panel use the latest recorded count at or before Distribution. Distribution's own count takes precedence, whether held, cleared, or carried by a rollback: the batch's Distribution record, or the standalone step's `completedQty`. Skipped steps are excluded. The rule is the same for standalone and batch. Previously only earlier steps were read, so a cleared hold (Machine 30, Distribution 24) distributed 30. A batch with no record still uses the sum of its members' counts. Shared function: `deriveProducedCount` in `lib/distribution/produced.ts`.
+- **F2 — cap on Distribution only (supersedes the Entry 51 cap, D3, and E2's payload fields):** the old cap overwrote a standalone Receive count, which must match its supply order line (reviewer Medium on bf398c5). A rollback now never edits an earlier step. When the target is a Complete Distribution step, that step carries min(latest count before Distribution, demand). When the target is earlier, nothing is carried and the redone steps recount. `overageDetached` records `carriedCount`, `demandAtRollback`, `latestEarlierCount`, `latestEarlierStepIndex` and a message, and no amount sent to stock.
+- **F3 — E1 resolved:** Paint now stores a real count, so counts copied on dissolution or entered at Paint reach Distribution on a Machine → Paint → Distribution routing.
+- **Open — two gaps in F1/F2, found during the build and not fixed (owner decision needed):**
+  1. *Second rollback from Blocked.* After a rollback the carried count is the only thing preventing a double count. If the reopened Distribution step is then blocked and rolled back again as a Blocked step, the carried count is cleared as a partial, `distribute()` reads the earlier 35 again, and the overage goes to stock twice (reproduced: stock 10 instead of 5).
+  2. *Correcting an earlier step.* A carried count hides a later Correct Completed Qty on an earlier step. With Distribution carrying 30, correcting Machine 35 → 28 creates a blocker, but clearing it and distributing completes the WO at 30 (reproduced). Correcting the Distribution step itself works.
+
+**Receipt:**
+- `lib/distribution/produced.ts`, `lib/distribution/service.ts`, `lib/primitives/rollback.ts`
+- `lib/detail/batch-detail-service.ts`, `lib/detail/wo-detail-service.ts`
+- `tests/integration/paint-count.int.test.ts`

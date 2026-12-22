@@ -663,25 +663,30 @@ model ProductionBatchStepRecord {
 - One row per batch step holding the **current** count — upserted, never appended.
   History stays in AuditLog.
 - Written in the same transaction as: batch completion in Machining, Weld, 3D Print,
-  Assembly (good + scrap), Blacken (good = received qty, scrap 0) and Distribution
+  Assembly, Paint (good + scrap), Blacken (good = received qty, scrap 0) and Distribution
   (good = confirmed or derived produced qty, scrap 0); a batch shortfall hold (the
   held partial lives **only** here — member steps stay null while held); Correct
   Completed Qty on a batch step.
-- Not written for Paint (no count entered yet — owed, see BUILD_ALIGNMENT), Purchase
-  or Receive (the supply order line holds that count).
+- Not written for Purchase or Receive (the supply order line holds that count).
+- Distribution's produced count is the latest recorded count at or before the
+  Distribution step; Distribution's own count (held, cleared, or carried) takes
+  precedence, and Skipped steps are excluded. A standalone WO follows the same rule on
+  its steps' `completedQty`. When a batch has no record, produced is the sum of the
+  members' latest counts before Distribution (Entry 51 addendum F1).
 - Routing Rollback on a batch deletes records with `stepIndex >=` the target index.
-  Any rollback that reopens a Complete Distribution step also caps the latest record
-  surviving the rollback (`stepIndex <` target) at the batch's current demand; overage
-  already sent to stock stays there, detached (DECISION_LOG Entry 51 + addendum). The
-  rollback audit entry carries the deleted counts and, in `overageDetached`, only
-  stored facts: the Distribution record's goodQty (null for a standalone WO), demand
-  at rollback, and the cap (step, before/after count). It states no amount sent to
-  stock (addendum E2).
+  When the target is a Complete Distribution step, that step then carries a count =
+  min(latest count before Distribution, current demand): the batch's Distribution
+  record, or a standalone step's `completedQty`. Earlier steps are never edited. With an
+  earlier target nothing is carried; the redone steps recount. Overage already sent to
+  stock stays there, detached (Entry 51 + addendum F2). The rollback audit entry carries
+  the deleted counts and, in `overageDetached`, only stored facts: the carried count,
+  demand at rollback, and the latest earlier count. It states no amount sent to stock.
 - Dissolution copies every record onto the surviving WO's step at the same index
   (completedQty/scrapQty, uncapped) before the batch is deleted, recorded in the
   BatchDissolved audit entry. Exception: the Distribution record is skipped when the
-  survivor's Distribution step is Complete (it keeps its own value); a Blocked
-  Distribution step (held partial) receives it (Entry 51 addendum D2, E3).
+  survivor's Distribution step is Complete (it keeps its own value); in any other state
+  — Blocked (held partial) or Ready (cleared hold or carried count) — it receives it
+  (Entry 51 addendum D2, E3).
 - Dissolution hard-deletes the batch; remaining records cascade with it.
 - Read only through `lib/batching/step-count.ts` (`getBatchStepCount`,
   `getLatestCountedBatchStep`). No code reads batch counts from AuditLog.

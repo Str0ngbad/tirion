@@ -3884,6 +3884,8 @@ batch tests updated to assert the record instead of the lead member's step.
 
 ## 2026-12-21 — Distribution rollback caps batch count at demand; overage stays in stock
 
+> **Cap superseded by feat/paint-count (Entry 51 addendum F2, 2026-12-22):** a rollback no longer caps an earlier step; the reopened Distribution step carries the count.
+>
 > **Partly superseded by 4211038 (Entry 51 addendum D3):** the cap now applies whenever a rollback reopens a Complete Distribution step, not only when Distribution is the target; "rolling back to an earlier step is unchanged" below no longer holds.
 
 **Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
@@ -3922,6 +3924,8 @@ rollback-past-Distribution cases).
 
 ## 2026-12-21 — Dissolution copies all batch counts; cap on any Distribution reopen
 
+> **D3 superseded by feat/paint-count (Entry 51 addendum F2, 2026-12-22).**
+>
 > **Partly superseded by dacbe71 (Entry 51 addendum E2, E3):** dissolution no longer copies the Distribution record onto a Complete Distribution step (E3, as narrowed in c1d51f1), and the rollback audit no longer states an amount sent to stock (E2 replaces D1).
 
 **Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
@@ -3961,6 +3965,8 @@ Return-to-Stock / Skip-and-Fulfill including uncapped 35, D3 Paint rollback).
 
 ## 2026-12-21 — Rollback overage audit states stored facts only; Distribution record kept
 
+> **E1 resolved and E2 payload fields replaced by feat/paint-count (Entry 51 addendum F2, F3, 2026-12-22).**
+>
 > **Partly superseded by c1d51f1 (E3 narrowed):** the Distribution record is skipped only when the survivor's Distribution step is Complete; otherwise (Blocked or Ready) it is copied.
 
 **Phase:** Phase 9 — Project View / WIP Details + Batching Open Row Validation
@@ -4018,8 +4024,8 @@ and Correct Qty failed with `CorrectQtyStepNoRecordedQtyError` — a regression 
 ### Resolution
 
 E3 narrowed: the Distribution record is skipped only when the survivor's Distribution
-step is Complete (it keeps its own value, demand); a Blocked Distribution step receives
-the record. Entry 51 addendum E3 line and spec/schema.md updated.
+step is Complete (it keeps its own value, demand); in any other state, Blocked (held
+partial) or Ready (cleared hold), it receives the record. Entry 51 addendum E3 line and spec/schema.md updated.
 
 ### Files affected
 
