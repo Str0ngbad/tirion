@@ -1,6 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { Prisma } from "@prisma/client";
 
+// Batch step counts are covered by tests/integration/paint-count.int.test.ts.
+vi.mock("@/lib/batching/step-count", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/batching/step-count")>()),
+  getBatchStepCountsForBatches: vi.fn().mockResolvedValue(new Map()),
+  recordBatchStepCount: vi.fn().mockResolvedValue(undefined),
+}));
+
 vi.mock("@/lib/db/client", () => ({
   prisma: {
     workOrder: { findUnique: vi.fn(), findMany: vi.fn() },
@@ -120,7 +127,7 @@ describe("completePaint", () => {
     const wo = makeWO({ paintStepState: "Ready" });
     mockPrisma.workOrder.findUnique.mockResolvedValue(wo);
 
-    await completePaint(1, 42);
+    await completePaint(1, new Prisma.Decimal(10), new Prisma.Decimal(0), 42);
 
     expect(mockCompleteStep).toHaveBeenCalledOnce();
     expect(mockCompleteStep).toHaveBeenCalledWith(
@@ -137,18 +144,18 @@ describe("completePaint", () => {
     const wo = makeWO({ paintStepState: "Waiting" });
     mockPrisma.workOrder.findUnique.mockResolvedValue(wo);
 
-    await expect(completePaint(1, 42)).rejects.toThrow(PaintStepNotInStateError);
+    await expect(completePaint(1, new Prisma.Decimal(10), new Prisma.Decimal(0), 42)).rejects.toThrow(PaintStepNotInStateError);
   });
 
   it("throws WONotPaintCandidateError when WO not found", async () => {
     mockPrisma.workOrder.findUnique.mockResolvedValue(null);
-    await expect(completePaint(999, 42)).rejects.toThrow(WONotPaintCandidateError);
+    await expect(completePaint(999, new Prisma.Decimal(10), new Prisma.Decimal(0), 42)).rejects.toThrow(WONotPaintCandidateError);
   });
 
   it("throws PaintStepNotFoundError when WO has no Paint step", async () => {
     const wo = { ...makeWO(), steps: [PURCHASE_STEP, RECEIVE_STEP] };
     mockPrisma.workOrder.findUnique.mockResolvedValue(wo);
-    await expect(completePaint(1, 42)).rejects.toThrow(PaintStepNotFoundError);
+    await expect(completePaint(1, new Prisma.Decimal(10), new Prisma.Decimal(0), 42)).rejects.toThrow(PaintStepNotFoundError);
   });
 
   it("batch path: completes all member Paint steps and writes ONE batch-scoped audit", async () => {
@@ -167,7 +174,7 @@ describe("completePaint", () => {
     mockPrisma.workOrder.findUnique.mockResolvedValue(wo);
     mockPrisma.workOrder.findMany.mockResolvedValue([member1, member2]);
 
-    await completePaint(1, 42);
+    await completePaint(1, new Prisma.Decimal(20), new Prisma.Decimal(0), 42);
 
     expect(mockCompleteStep).toHaveBeenCalledTimes(2);
     expect(mockPrisma.auditLog.create).toHaveBeenCalledOnce();

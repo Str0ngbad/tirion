@@ -31,6 +31,7 @@ import {
   Table as TableIcon,
 } from "lucide-react";
 import { BlockDialog } from "@/components/lens/block-dialog";
+import { StepQuantityDialog, type ShortfallCategory } from "@/components/lens/step-quantity-dialog";
 import { LensCardView } from "@/components/lens/lens-card-view";
 import ProcessTypeChip from "@/components/process-type-chip";
 import type { ProcessTypeKey } from "@/lib/process-types";
@@ -280,6 +281,7 @@ export default function PaintPage() {
   const [openRowId, setOpenRowId] = useState<string | null>(null);
   const [openEntityInitialSection, setOpenEntityInitialSection] = useState<string | undefined>(undefined);
   const [blockTarget, setBlockTarget] = useState<PaintRowWire | null>(null);
+  const [completeTarget, setCompleteTarget] = useState<PaintRowWire | null>(null);
   const [visibleCols, setVisibleCols] = useState<Set<string>>(DEFAULT_VISIBLE);
   const [columnOrder, setColumnOrder] = useState<string[]>(() => PAINT_COLUMNS.map((c) => c.id));
   const [includeWaiting, setIncludeWaiting] = useState(true);
@@ -323,11 +325,24 @@ export default function PaintPage() {
     setOpenEntityInitialSection("section-blocker");
   }, []);
 
-  const handleComplete = useCallback((row: PaintRowWire) => {
+  const handleComplete = useCallback((
+    row: PaintRowWire,
+    values: Record<string, number>,
+    shortfall?: { note: string; category: ShortfallCategory | null },
+  ) => {
+    setCompleteTarget(null);
     completePaint.mutate(
-      { workOrderId: row.workOrderIds[0]!, batchId: row.batchId },
       {
-        onSuccess: () => toast.success(`Paint complete: ${row.partNumber}`),
+        workOrderId: row.workOrderIds[0]!,
+        batchId: row.batchId,
+        completedQty: values.goodQty!,
+        scrapQty: values.scrapQty!,
+        shortfallNote: shortfall?.note,
+        shortfallCategory: shortfall?.category ?? undefined,
+      },
+      {
+        onSuccess: () =>
+          toast.success(shortfall ? `Paint held with shortfall: ${row.partNumber}` : `Paint complete: ${row.partNumber}`),
         onError: (err) => toast.error(`Failed: ${err.message}`),
       }
     );
@@ -406,7 +421,7 @@ export default function PaintPage() {
         return (
           <ProcessStateCell
             row={row}
-            onComplete={handleComplete}
+            onComplete={setCompleteTarget}
             onBlock={(r) => setBlockTarget(r)}
             onOpenAtBlocker={handleOpenAtBlocker}
           />
@@ -498,7 +513,7 @@ export default function PaintPage() {
                   row={row}
                   isOpen={openRowId === row.rowId}
                   onRowClick={handleRowClick}
-                  onComplete={handleComplete}
+                  onComplete={setCompleteTarget}
                   onBlock={(r) => setBlockTarget(r)}
                   onOpenAtBlocker={handleOpenAtBlocker}
                 />
@@ -522,6 +537,22 @@ export default function PaintPage() {
           </div>
         )}
       </div>
+
+      {/* Complete dialog — mounted per row so its fields start from that row's demand */}
+      {completeTarget && (
+        <StepQuantityDialog
+          key={completeTarget.rowId}
+          open
+          onOpenChange={(v) => { if (!v) setCompleteTarget(null); }}
+          variant="complete"
+          processName="Paint"
+          demand={parseFloat(completeTarget.demandQty)}
+          stepCompletedQty={completeTarget.stepCompletedQty !== null ? parseFloat(completeTarget.stepCompletedQty) : null}
+          stepScrapQty={completeTarget.stepScrapQty !== null ? parseFloat(completeTarget.stepScrapQty) : null}
+          onConfirm={(values, shortfall) => handleComplete(completeTarget, values, shortfall)}
+          isPending={completePaint.isPending}
+        />
+      )}
 
       {/* Block dialog */}
       {blockTarget && (

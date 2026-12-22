@@ -324,6 +324,9 @@ function CurrentStepActionCell({ row, onOpenAtBlocker }: ProcessActionProps) {
       case "WELD":
         completeWeld.mutate({ workOrderId: woId, completedQty: values.goodQty!, scrapQty: values.scrapQty!, shortfallNote: shortfall?.note, shortfallCategory: shortfall?.category ?? undefined });
         break;
+      case "PAINT":
+        completePaint.mutate({ workOrderId: woId, batchId: row.batchId, completedQty: values.goodQty!, scrapQty: values.scrapQty!, shortfallNote: shortfall?.note, shortfallCategory: shortfall?.category ?? undefined });
+        break;
       case "ASSEMBLE":
         completeAssembly.mutate({ workOrderId: woId, completedQty: values.goodQty!, scrapQty: values.scrapQty!, shortfallNote: shortfall?.note, shortfallCategory: shortfall?.category ?? undefined });
         break;
@@ -375,17 +378,30 @@ function CurrentStepActionCell({ row, onOpenAtBlocker }: ProcessActionProps) {
     );
   }
 
-  // PAINT: Ready → Complete (1-click, no dialog)
+  // PAINT: Ready → Complete (dialog; single-stage, no Start)
   if (processCode === "PAINT" && state === "Ready") {
     return (
-      <button
-        type="button"
-        className="text-xs px-2 py-0.5 rounded bg-primary/10 hover:bg-primary/20 text-primary transition-colors"
-        onClick={(e) => { e.stopPropagation(); completePaint.mutate({ workOrderId: woId, batchId: row.batchId }); }}
-        disabled={completePaint.isPending}
-      >
-        Complete
-      </button>
+      <>
+        <button
+          type="button"
+          className="text-xs px-2 py-0.5 rounded bg-primary/10 hover:bg-primary/20 text-primary transition-colors"
+          onClick={(e) => { e.stopPropagation(); setDialogVariant("complete"); setDialogOpen(true); }}
+          disabled={completePaint.isPending}
+        >
+          Complete
+        </button>
+        <StepQuantityDialog
+          open={dialogOpen}
+          onOpenChange={setDialogOpen}
+          variant="complete"
+          processName={processName}
+          demand={demand}
+          stepCompletedQty={row.stepCompletedQty}
+          stepScrapQty={row.stepScrapQty}
+          onConfirm={handleConfirm}
+          isPending={completePaint.isPending}
+        />
+      </>
     );
   }
 

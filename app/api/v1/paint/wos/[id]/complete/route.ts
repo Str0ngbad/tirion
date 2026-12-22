@@ -1,9 +1,19 @@
 import { type NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { Prisma } from "@prisma/client";
 import { completePaint } from "@/lib/paint/service";
 import { requireUser } from "@/lib/api/auth";
 import { handleApiError } from "@/lib/api/errors";
+import { validationError } from "@/lib/api/validation-error";
 
 type RouteParams = { params: Promise<{ id: string }> };
+
+const BodySchema = z.object({
+  completedQty: z.number().nonnegative(),
+  scrapQty: z.number().nonnegative().default(0),
+  shortfallNote: z.string().min(1).max(500).optional(),
+  shortfallCategory: z.enum(["Local", "Escalated"]).optional(),
+});
 
 export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
@@ -17,7 +27,23 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    await completePaint(workOrderId, userId);
+    const body = BodySchema.safeParse(await request.json());
+    if (!body.success) {
+      return NextResponse.json(
+        validationError(body.error),
+        { status: 400 }
+      );
+    }
+
+    await completePaint(
+      workOrderId,
+      new Prisma.Decimal(body.data.completedQty),
+      new Prisma.Decimal(body.data.scrapQty),
+      userId,
+      body.data.shortfallNote
+        ? { shortfallNote: body.data.shortfallNote, shortfallCategory: body.data.shortfallCategory }
+        : undefined,
+    );
     return new NextResponse(null, { status: 204 });
   } catch (err) {
     return handleApiError(err);

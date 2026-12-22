@@ -18,7 +18,10 @@ export type PaintRowWire = {
   nextProcess: string | null;
   projectNumbers: string[];
   projectColors: Record<string, string | null>;
-  quantity: string;         // Decimal → string
+  quantity: string;         // Decimal → string (effective planned)
+  demandQty: string;        // Decimal → string
+  stepCompletedQty: string | null;
+  stepScrapQty: string | null;
   priority: number | null;
   dueDate: string | null;   // ISO
   paintStepId: number;
@@ -62,10 +65,11 @@ function invalidatePaintAndPanel(
 
 export function useCompletePaint() {
   const qc = useQueryClient();
-  return useMutation<void, Error, { workOrderId: number; batchId?: number | null }>({
-    mutationFn: ({ workOrderId }) =>
+  return useMutation<void, Error, { workOrderId: number; batchId?: number | null; completedQty: number; scrapQty: number; shortfallNote?: string; shortfallCategory?: "Local" | "Escalated" }>({
+    mutationFn: ({ workOrderId, completedQty, scrapQty, shortfallNote, shortfallCategory }) =>
       apiFetch(`/api/v1/paint/wos/${workOrderId}/complete`, {
         method: "POST",
+        body: JSON.stringify({ completedQty, scrapQty, shortfallNote, shortfallCategory }),
       }),
     onSuccess: (_, { workOrderId, batchId }) => {
       invalidatePaintAndPanel(qc, workOrderId, batchId);
