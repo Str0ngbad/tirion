@@ -52,6 +52,15 @@ artifact match the decision.
 
 - **Status:** Done — migration `20260710000001_rename_distributed_to_staged`. All source, tests, and spec docs reconciled.
 
+### State-edit modal is not built *(owed — WS3 Prompt 9)*
+
+- **Spec:** `operations_lens_spec.md` ("handled via the state-edit modal") and BUILD_ROADMAP
+  Phase 9 workstream 3 route corrective moves and blocker management through this modal.
+- **Build:** no such modal exists yet. "Resolve…" on a Blocked step opens the detail panel at its
+  Blocker section.
+- **Spec text:** leave it as written; it describes the planned surface.
+- **Provenance:** reviewer [Low] on a397a03; owner decision 2026-12-22.
+
 ### Definition-change flag resolution is not built *(owed)*
 
 - **Spec:** `definition_change_flag_spec.md` § Resolution Workflows (Dismiss / Accept Change), from
@@ -434,3 +443,22 @@ fix pattern, and its provenance commit.
   codes in `operations-lens-actions.test.ts`.
 - **Provenance:** fix/ops-lens-action-codes report; owner decision 2026-12-22.
 - **Status:** Owed — fix before phase close.
+
+### Blacken short return cannot be recorded from Operations or the Blacken lens
+
+- **Issue:** `receiveFromBlackener` requires a shortfall note when received is below **demand**,
+  but both dialogs compare received with **sent**:
+  - **Operations Lens:** the receive dialog has no note field and rejects a count below sent, so
+    no short return can be recorded.
+  - **Blacken lens:** it asks for a note only below sent. If fewer than demand were sent (send 8
+    of 10, receive 8), no note is requested and the server rejects the receive. A return below
+    the sent quantity works.
+- **Fix pattern:** owner decision pending on the rule (is a return short against demand, against
+  sent, or both?). Then apply it in the service and both dialogs, and add a note field to the
+  Operations dialog.
+- **Spec:** correct `spec/operations_lens_spec.md` lines 239–240 with the fix. They say
+  receivedQty defaults to demand and may be 0; the dialog defaults to sent (demand if sent is
+  missing) and the API rejects 0.
+- **Provenance:** reviewer [Medium] ×2 on a397a03 (2026-12-22); predates that commit. Found by
+  reading the code, not reproduced.
+- **Status:** Owed — owner decision on the rule, then fix before phase close.
