@@ -1,94 +1,198 @@
 /**
- * Operations Lens — action dispatch mapping tests.
- * Pure unit tests: no rendering, no server calls.
+ * Operations Lens — action cell tests.
+ * Renders the real CurrentStepActionCell with mocked mutation hooks; no DB, no server calls.
  */
 
-import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { createElement, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CurrentStepActionCell } from "@/app/(operations-view)/operations/_components/current-step-action-cell";
+import { PanelProcessSection } from "@/components/detail-panel/sections/panel-process-section";
+import type { AssemblyProcessData } from "@/lib/detail/types";
+import type { OperationsShapedRow } from "@/lib/operations-view/view-shaping";
+import { PROCESS_CODES, isProcessCode, type ProcessCode } from "@/lib/process-types";
 
-// ─── Action dispatch mapping ──────────────────────────────────────────────────
-// Mirrors the CurrentStepActionCell dispatch logic.
+const mutations = vi.hoisted(() => ({
+  startMachining: vi.fn(),
+  completeMachining: vi.fn(),
+  startWeld: vi.fn(),
+  completeWeld: vi.fn(),
+  startAssembly: vi.fn(),
+  completeAssembly: vi.fn(),
+  startPrint3D: vi.fn(),
+  completePrint3D: vi.fn(),
+  completePaint: vi.fn(),
+  sendToBlackener: vi.fn(),
+  receiveFromBlackener: vi.fn(),
+}));
 
-type StepState = "Ready" | "Started" | "Waiting" | "Blocked";
-type ProcessCode = "MACH" | "3DPRINT" | "ASSEMBLE" | "WELD" | "PAINT" | "BLACKEN" | "DIST" | "PURCHASE" | "RECEIVE";
+vi.mock("@/lib/api/operations-view", () => {
+  const hook = (mutate: () => void) => () => ({ mutate, isPending: false });
+  return {
+    useOvStartMachining: hook(mutations.startMachining),
+    useOvCompleteMachining: hook(mutations.completeMachining),
+    useOvStartWeld: hook(mutations.startWeld),
+    useOvCompleteWeld: hook(mutations.completeWeld),
+    useOvStartAssembly: hook(mutations.startAssembly),
+    useOvCompleteAssembly: hook(mutations.completeAssembly),
+    useOvStartPrint3D: hook(mutations.startPrint3D),
+    useOvCompletePrint3D: hook(mutations.completePrint3D),
+    useOvCompletePaint: hook(mutations.completePaint),
+    useOvSendToBlackener: hook(mutations.sendToBlackener),
+    useOvReceiveFromBlackener: hook(mutations.receiveFromBlackener),
+  };
+});
 
-type ActionKind =
-  | { kind: "start" }
-  | { kind: "complete-dialog" }
-  | { kind: "send-dialog" }
-  | { kind: "receive-dialog" }
-  | { kind: "link"; href: string }
-  | { kind: "none" };
+beforeEach(() => vi.clearAllMocks());
 
-function dispatchAction(processCode: ProcessCode, state: StepState): ActionKind {
-  if (state === "Waiting" || state === "Blocked") return { kind: "none" };
+// ─── Seed parity ──────────────────────────────────────────────────────────────
 
-  if (processCode === "DIST") return { kind: "link", href: "/distribution" };
-  if (processCode === "PURCHASE") return { kind: "link", href: "/purchasing" };
-  if (processCode === "RECEIVE") return { kind: "link", href: "/receiving" };
-
-  if (processCode === "PAINT") {
-    return state === "Ready" ? { kind: "complete-dialog" } : { kind: "none" };
-  }
-
-  if (processCode === "BLACKEN") {
-    if (state === "Ready") return { kind: "send-dialog" };
-    if (state === "Started") return { kind: "receive-dialog" };
-    return { kind: "none" };
-  }
-
-  const startStop: ProcessCode[] = ["MACH", "3DPRINT", "ASSEMBLE", "WELD"];
-  if (startStop.includes(processCode)) {
-    if (state === "Ready") return { kind: "start" };
-    if (state === "Started") return { kind: "complete-dialog" };
-  }
-
-  return { kind: "none" };
+/** Read from source: prisma/seed.ts runs the seed on import, so it can't be imported here. */
+function seededProcessCodes(): string[] {
+  const seed = readFileSync(resolve(__dirname, "../prisma/seed.ts"), "utf8");
+  const list = /const processTypes = \[([\s\S]*?)\];/.exec(seed);
+  if (!list) throw new Error("processTypes list not found in prisma/seed.ts");
+  return [...list[1]!.matchAll(/processCode: "([^"]+)"/g)].map((m) => m[1]!);
 }
 
-describe("dispatchAction — processCode × state → action", () => {
-  const startStopCodes: ProcessCode[] = ["MACH", "3DPRINT", "ASSEMBLE", "WELD"];
+describe("PROCESS_CODES", () => {
+  it("every shared code exists in the seed, and every seeded code is shared", () => {
+    const seeded = seededProcessCodes();
+    expect(seeded).toHaveLength(9);
+    expect(Object.values(PROCESS_CODES).sort()).toEqual([...seeded].sort());
+  });
 
-  for (const code of startStopCodes) {
-    it(`${code} Ready → start`, () => {
-      expect(dispatchAction(code, "Ready")).toEqual({ kind: "start" });
+  it("isProcessCode rejects the unseeded codes that hid the actions", () => {
+    for (const code of ["MACH", "3DPRINT", "DIST", "ASSEMBLY"]) {
+      expect(isProcessCode(code)).toBe(false);
+    }
+    // @ts-expect-error — an unseeded code must fail typecheck
+    const unseeded: ProcessCode = "MACH";
+    expect(isProcessCode(unseeded)).toBe(false);
+  });
+});
+
+// ─── Action cell ──────────────────────────────────────────────────────────────
+
+type StepState = "Ready" | "Started" | "Waiting" | "Blocked";
+
+const WO_ID = 41;
+
+function makeRow(processCode: string, state: StepState): OperationsShapedRow {
+  return {
+    memberWorkOrderIds: [WO_ID],
+    batchId: null,
+    demand: "10",
+    sentQty: null,
+    stepCompletedQty: null,
+    stepScrapQty: null,
+    currentStep: { processCode, processName: processCode, state },
+  } as unknown as OperationsShapedRow;
+}
+
+/** Renders the cell; also returns its element tree so handlers can be invoked without a DOM. */
+function renderCell(processCode: string, state: StepState) {
+  let tree: ReactNode = null;
+  function Capture() {
+    tree = CurrentStepActionCell({ row: makeRow(processCode, state) });
+    return tree;
+  }
+  const html = renderToStaticMarkup(createElement(Capture));
+  return { html, text: html.replace(/<[^>]+>/g, ""), tree };
+}
+
+type HandlerProps = {
+  children?: ReactNode;
+  onClick?: (e: { stopPropagation: () => void }) => void;
+  onConfirm?: (values: Record<string, number>) => void;
+};
+
+function clickStart(tree: ReactNode) {
+  (tree as ReactElement<HandlerProps>).props.onClick!({ stopPropagation: () => {} });
+}
+
+function confirmDialog(tree: ReactNode, values: Record<string, number>) {
+  const [, dialog] = (tree as ReactElement<HandlerProps>).props.children as ReactElement<HandlerProps>[];
+  dialog!.props.onConfirm!(values);
+}
+
+describe("CurrentStepActionCell — seeded processCode × state → action", () => {
+  const startStop = [
+    { code: "MACHINE", start: mutations.startMachining, complete: mutations.completeMachining },
+    { code: "PRINT_3D", start: mutations.startPrint3D, complete: mutations.completePrint3D },
+    { code: "ASSEMBLE", start: mutations.startAssembly, complete: mutations.completeAssembly },
+    { code: "WELD", start: mutations.startWeld, complete: mutations.completeWeld },
+  ];
+
+  for (const { code, start, complete } of startStop) {
+    it(`${code} Ready → Start, calling its own start mutation`, () => {
+      const { text, tree } = renderCell(code, "Ready");
+      expect(text).toBe("Start");
+      clickStart(tree);
+      expect(start).toHaveBeenCalledExactlyOnceWith({ workOrderId: WO_ID });
     });
-    it(`${code} Started → complete-dialog`, () => {
-      expect(dispatchAction(code, "Started")).toEqual({ kind: "complete-dialog" });
-    });
-    it(`${code} Waiting → none`, () => {
-      expect(dispatchAction(code, "Waiting")).toEqual({ kind: "none" });
-    });
-    it(`${code} Blocked → none`, () => {
-      expect(dispatchAction(code, "Blocked")).toEqual({ kind: "none" });
+
+    it(`${code} Started → Complete, calling its own complete mutation`, () => {
+      const { text, tree } = renderCell(code, "Started");
+      expect(text).toBe("Complete");
+      confirmDialog(tree, { goodQty: 9, scrapQty: 1 });
+      expect(complete).toHaveBeenCalledTimes(1);
+      expect(complete.mock.calls[0]![0]).toMatchObject({ workOrderId: WO_ID, completedQty: 9, scrapQty: 1 });
     });
   }
 
-  it("PAINT Ready → complete-dialog (good/scrap count, no Start)", () => {
-    expect(dispatchAction("PAINT", "Ready")).toEqual({ kind: "complete-dialog" });
+  it("PAINT Ready → Complete, calling the paint mutation", () => {
+    const { text, tree } = renderCell("PAINT", "Ready");
+    expect(text).toBe("Complete");
+    confirmDialog(tree, { goodQty: 10, scrapQty: 0 });
+    expect(mutations.completePaint).toHaveBeenCalledTimes(1);
   });
-  it("PAINT Started → none (PAINT has no Started state in practice)", () => {
-    expect(dispatchAction("PAINT", "Started")).toEqual({ kind: "none" });
-  });
-
-  it("BLACKEN Ready → send-dialog", () => {
-    expect(dispatchAction("BLACKEN", "Ready")).toEqual({ kind: "send-dialog" });
-  });
-  it("BLACKEN Started → receive-dialog", () => {
-    expect(dispatchAction("BLACKEN", "Started")).toEqual({ kind: "receive-dialog" });
-  });
-  it("BLACKEN Waiting → none", () => {
-    expect(dispatchAction("BLACKEN", "Waiting")).toEqual({ kind: "none" });
+  it("PAINT Started → no action (single-stage)", () => {
+    expect(renderCell("PAINT", "Started").html).toBe("");
   });
 
-  it("DIST → link /distribution (regardless of state)", () => {
-    expect(dispatchAction("DIST", "Ready")).toEqual({ kind: "link", href: "/distribution" });
-    expect(dispatchAction("DIST", "Started")).toEqual({ kind: "link", href: "/distribution" });
+  it("BLACKEN Ready → Send", () => {
+    expect(renderCell("BLACKEN", "Ready").text).toBe("Send");
   });
-  it("PURCHASE → link /purchasing", () => {
-    expect(dispatchAction("PURCHASE", "Ready")).toEqual({ kind: "link", href: "/purchasing" });
+  it("BLACKEN Started → Receive", () => {
+    expect(renderCell("BLACKEN", "Started").text).toBe("Receive");
   });
-  it("RECEIVE → link /receiving", () => {
-    expect(dispatchAction("RECEIVE", "Ready")).toEqual({ kind: "link", href: "/receiving" });
+
+  const links = [
+    { code: "DISTRIBUTION", href: "/distribution", label: "Distribution →" },
+    { code: "PURCHASE", href: "/purchasing", label: "Purchasing →" },
+    { code: "RECEIVE", href: "/receiving", label: "Receiving →" },
+  ];
+  for (const { code, href, label } of links) {
+    it(`${code} → link ${href} (Ready and Started)`, () => {
+      for (const state of ["Ready", "Started"] as const) {
+        const { html, text } = renderCell(code, state);
+        expect(text).toBe(label);
+        expect(html).toContain(`href="${href}"`);
+      }
+    });
+  }
+
+  for (const code of Object.values(PROCESS_CODES)) {
+    it(`${code} Waiting → no action; Blocked → Resolve…`, () => {
+      expect(renderCell(code, "Waiting").html).toBe("");
+      expect(renderCell(code, "Blocked").text).toBe("Resolve…");
+    });
+  }
+});
+
+// ─── Detail panel ─────────────────────────────────────────────────────────────
+
+describe("PanelProcessSection — Assembly section", () => {
+  it("renders for the seeded ASSEMBLE code (management surface passes the step's code)", () => {
+    const element = PanelProcessSection({
+      process: { ASSEMBLY: {} as AssemblyProcessData },
+      activeProcessCode: "ASSEMBLE",
+      workOrderId: WO_ID,
+    }) as ReactElement<{ id: string }> | null;
+    expect(element?.props.id).toBe("section-assembly");
   });
 });
 

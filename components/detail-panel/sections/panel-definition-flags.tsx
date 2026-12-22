@@ -3,13 +3,14 @@
 import { useState } from "react";
 import { CollapsibleSection } from "./collapsible-section";
 import { CURRENT_USER_ID } from "@/lib/api/client";
+import { PROCESS_CODES, type ProcessCode } from "@/lib/process-types";
 import type { DetailDefinitionFlag } from "@/lib/detail/types";
 
 type Props = {
   flags: DetailDefinitionFlag[];
   /** When provided and WO is Assembly, resolution buttons call the DCF seam endpoint. */
   workOrderId?: number;
-  processCode?: string;
+  processCode?: ProcessCode | null;
 };
 
 function DcfFlagCard({
@@ -19,12 +20,12 @@ function DcfFlagCard({
 }: {
   flag: DetailDefinitionFlag;
   workOrderId?: number;
-  processCode?: string;
+  processCode?: ProcessCode | null;
 }) {
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
-  const isAssembly = processCode === "ASSEMBLE";
+  const isAssembly = processCode === PROCESS_CODES.ASSEMBLE;
   const canResolve = true; // role enforcement deferred to Rev 2 — see ADR-016
 
   async function handleResolve(action: "Dismiss" | "AcceptChange") {
