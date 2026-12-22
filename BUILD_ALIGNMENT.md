@@ -451,8 +451,10 @@ fix pattern, and its provenance commit.
   - **Operations Lens:** the receive dialog has no note field and rejects a count below sent, so
     no short return can be recorded.
   - **Blacken lens:** it asks for a note only below sent. If fewer than demand were sent (send 8
-    of 10, receive 8), no note is requested and the server rejects the receive. A return below
-    the sent quantity works.
+    of 10, receive 8), no note is requested and the server rejects the receive. If more than
+    demand were sent (send 12 for 10, receive 11), the note is required and the button reads
+    "Hold with shortfall", but the server completes the step and discards the note. A return
+    below both sent and demand is held correctly.
 - **Fix pattern:** owner decision pending on the rule (is a return short against demand, against
   sent, or both?). Then apply it in the service and both dialogs, and add a note field to the
   Operations dialog.
